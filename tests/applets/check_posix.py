@@ -100,3 +100,16 @@ with tempfile.TemporaryDirectory() as tmp:
     run("umount", missing, status=1)
 if Path("/proc/sys/kernel/ctrl-alt-del").exists():
     assert run("ctrlaltdel") in ("hard", "soft")
+
+import pty
+master, slave = pty.openpty()
+try:
+    run("stty", "-echo", stdin=slave)
+    assert "-echo" in run("stty", "-a", stdin=slave).split()
+    run("stty", "echo", stdin=slave)
+    assert "echo" in run("stty", stdin=slave).split()
+    p = subprocess.run([sys.argv[1], "mesg"], stderr=slave, stdout=subprocess.PIPE)
+    assert (p.returncode, p.stdout.strip()) in ((0, b"is y"), (1, b"is n"))
+finally:
+    os.close(slave)
+    os.close(master)

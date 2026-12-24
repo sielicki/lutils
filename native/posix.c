@@ -296,3 +296,40 @@ Result lu_mount_op(Arg action, Arg target, lean_obj_arg world) {
     return failure("requires Linux mount operations");
 #endif
 }
+
+#include <termios.h>
+
+Result lu_terminal(Arg request, lean_obj_arg world) {
+    const char *op = lean_string_cstr(request);
+    if (!strcmp(op, "mesg") || !strcmp(op, "y") || !strcmp(op, "n")) {
+        int fd = STDERR_FILENO;
+        if (!isatty(fd)) return failure("standard error is not a terminal");
+        struct stat st;
+        if (fstat(fd, &st)) return sys_error();
+        if (!strcmp(op, "mesg")) return text((st.st_mode & S_IWGRP) ? "y" : "n");
+        mode_t bits = st.st_mode & 0777;
+        if (*op == 'y') bits |= S_IWGRP;
+        else bits &= ~(S_IWGRP | S_IWOTH);
+        return fchmod(fd, bits) ? sys_error() : text("");
+    }
+    char buf[128];
+    if (!strcmp(op, "size")) {
+        struct winsize ws;
+        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws)) return sys_error();
+        snprintf(buf, sizeof buf, "%u %u", ws.ws_row, ws.ws_col);
+        return text(buf);
+    }
+    struct termios t;
+    if (tcgetattr(STDIN_FILENO, &t)) return sys_error();
+    if (!strcmp(op, "flags")) {
+        snprintf(buf, sizeof buf, "%secho %sicanon %sisig %sixon %sopost",
+            t.c_lflag & ECHO ? "" : "-", t.c_lflag & ICANON ? "" : "-",
+            t.c_lflag & ISIG ? "" : "-", t.c_iflag & IXON ? "" : "-",
+            t.c_oflag & OPOST ? "" : "-");
+        return text(buf);
+    }
+    if (!strcmp(op, "echo")) t.c_lflag |= ECHO;
+    else if (!strcmp(op, "-echo")) t.c_lflag &= ~ECHO;
+    else return failure("invalid terminal operation");
+    return tcsetattr(STDIN_FILENO, TCSANOW, &t) ? sys_error() : text("");
+}

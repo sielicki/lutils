@@ -128,3 +128,9 @@ namespace Lutils.Posix
 @[extern "lu_mount_op"] opaque mountOp (op path : @& String) : IO Unit
 
 end Lutils.Posix
+
+namespace Lutils.Posix
+
+@[extern "lu_terminal"] opaque terminal (op : @& String) : IO String
+
+end Lutils.Posix
