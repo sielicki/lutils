@@ -17,19 +17,33 @@ private def uuidText (hex : String) (version : Char) : String := Id.run do
     i := i + 1
   return out
 
-/-- Generate random version 4 UUIDs or DNS namespace version 3 UUIDs. -/
+private def uuidNamespace? (key : String) : Option ByteArray :=
+  -- The standard namespace UUIDs differ only in their fourth byte.
+  let bytes (tag : UInt8) := ByteArray.mk #[0x6b, 0xa7, 0xb8, tag, 0x9d, 0xad, 0x11, 0xd1,
+      0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8]
+  match key with
+  | "@dns" => some (bytes 0x10)
+  | "@url" => some (bytes 0x11)
+  | "@oid" => some (bytes 0x12)
+  | "@x500" | "@x.500" => some (bytes 0x14)
+  | _ => none
+
+/-- `uuidgen [-r]` generates a random v4 UUID. `uuidgen -n NS -N NAME -m` generates
+a v3 UUID for `@dns`, `@url`, `@oid`, `@x500` or `@x.500`. Long forms are also accepted. -/
 def runUuidgen : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "uuidgen [-r | -n @dns -N NAME -m]" args then return code
+  let usage := "uuidgen [-r | -n NS -N NAME -m]\n  NS is @dns, @url, @oid, @x500 or @x.500"
+  if let some code ← handleMetaFlags prog usage args then return code
   try
     match args with
     | [] | ["-r"] | ["--random"] =>
         IO.println (uuidText (hexEncode (← IO.getRandomBytes 16)) '4')
-    | ["--namespace", "@dns", "--name", name, "--md5"] | ["-n", "@dns", "-N", name, "-m"] =>
-        let dns := ByteArray.mk #[0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1,
-            0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8]
-        IO.println (uuidText (Md5.digest (dns ++ name.toUTF8)) '3')
+    | ["--namespace", key, "--name", name, "--md5"] | ["-n", key, "-N", name, "-m"] =>
+        let some ns := uuidNamespace? key | do
+          reportError prog s!"unknown namespace alias: '{key}'"
+          return exitFail
+        IO.println (uuidText (Md5.digest (ns ++ name.toUTF8)) '3')
     | _ =>
-        reportError prog "expected -r or -n @dns -N NAME -m"
+        reportError prog "expected -r or -n NS -N NAME -m"
         return exitFail
     return exitOk
   catch e =>
