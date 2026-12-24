@@ -8,14 +8,21 @@ open Posix
 @[extern "lu_signal_named"] private opaque signalNamed (pid sig : UInt32)
     (name : @& String) : IO Bool
 
-/-- Exact comm names only. Require -x to make the selection explicit. -/
-def runPkill : Applet := command "pkill [-SIGNAL] -x NAME" fun args => do
-  let (signal, name) ← match args with
-    | ["-x", name] => pure ("TERM", name)
-    | [flag, "-x", name] =>
-        if !flag.startsWith "-" then invalid "expected -SIGNAL"
-        pure ((flag.drop 1).toString, name)
-    | _ => invalid "expected [-SIGNAL] -x NAME"
+/-- pkill [-SIGNAL | --signal SIGNAL | --signal=SIGNAL] (-x | --exact) NAME.
+Require an explicit, literal match of the Linux comm name. -/
+def runPkill : Applet := command
+    "pkill [-SIGNAL | --signal SIGNAL | --signal=SIGNAL] (-x | --exact) NAME" fun args => do
+  let (signal, exactFlag, name) ← match args with
+    | [flag, name] => pure ("TERM", flag, name)
+    | ["--signal", sig, flag, name] => pure (sig, flag, name)
+    | [opt, flag, name] =>
+        if opt.startsWith "--signal=" then
+          pure ((opt.drop "--signal=".length).toString, flag, name)
+        else if opt.startsWith "-" then
+          pure ((opt.drop 1).toString, flag, name)
+        else invalid "expected -SIGNAL or --signal SIGNAL"
+    | _ => invalid "expected an optional signal followed by -x or --exact and a name"
+  unless exactFlag == "-x" || exactFlag == "--exact" do invalid "expected -x or --exact"
   if name.isEmpty then invalid "empty name"
   let sig ← signalNumber signal
   let self ← IO.Process.getPID
