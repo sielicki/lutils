@@ -1,12 +1,14 @@
-/- Placeholder for the `arch` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
 
 namespace Lutils
 
-/-- `arch` is tracked in the README and awaits implementation. -/
-def runArch : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `arch`. -/
+def runArch : Applet := linuxApplet "arch" fun args => do
+  unless args.isEmpty do usageError
+  IO.println architecture
+  return exitOk
+
 abbrev ArchApplet := AppletTag "arch" runArch
 
 end Lutils

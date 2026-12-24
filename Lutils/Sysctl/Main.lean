@@ -1,12 +1,22 @@
-/- Placeholder for the `sysctl` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
 
 namespace Lutils
 
-/-- `sysctl` is tracked in the README and awaits implementation. -/
-def runSysctl : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `sysctl`. -/
+def runSysctl : Applet := linuxApplet "sysctl [-n] KEY..." fun args => do
+  let (hide, keys) := match args with
+    | "-n" :: rest | "--values" :: rest => (true, rest)
+    | _ => (false, args)
+  if keys.isEmpty then usageError
+  for key in keys do
+    unless key.toList.all (fun c => c.isAlphanum || "._-/".contains c) do usageError
+    let path := key.replace "." "/"
+    unless (path.splitOn "/").all (fun part => !part.isEmpty) do usageError
+    let value ← textAt ("/proc/sys/" ++ path)
+    IO.println (if hide then value else s!"{key} = {value}")
+  return exitOk
+
 abbrev SysctlApplet := AppletTag "sysctl" runSysctl
 
 end Lutils
