@@ -235,6 +235,51 @@ def sliceHeadTail (kind : HeadTailKind) (opts : HeadTailOpts) (data : ByteArray)
           | .plain n | .negative n => total - min total n
         data.extract (boundary selected) data.size
 
+/-- Copy the prefix in bounded reads. Lean uses fread, which can block
+until the entire request is filled. For stdin and special files we can
+safely request at most as many bytes as there are records left, since
+every byte might be a delimiter. This also preserves input for later "-". -/
+private def streamHead (input : IO.FS.Stream) (regular : Bool) (count : Nat)
+    (delimiter : Option UInt8) : IO Unit := do
+  let output ← IO.getStdout
+  let mut remaining := count
+  let chunkSize := 64 * 1024
+  while remaining > 0 do
+    let size := if regular && delimiter.isSome then chunkSize else min chunkSize remaining
+    let data ← input.read size.toUSize
+    if data.isEmpty then break
+    match delimiter with
+    | none =>
+        output.write data
+        remaining := remaining - data.size
+    | some byte =>
+        let (selected, rest) := headLineChunk data byte remaining
+        output.write selected
+        remaining := rest
+  output.flush
+
+/-- Open before printing the header, including for zero counts. -/
+private def preparePrefix (path : String) (count : Nat)
+    (delimiter : Option UInt8) : IO (IO Unit) := do
+  if path == "-" then
+    return streamHead (← IO.getStdin) false count delimiter
+  let file : System.FilePath := path
+  let metadata ← file.metadata
+  if metadata.type == .dir then throw (IO.userError "Is a directory")
+  let handle ← IO.FS.Handle.mk file .read
+  return streamHead (IO.FS.Stream.ofHandle handle) (metadata.type == .file) count delimiter
+
+private def prepareHeadTail (kind : HeadTailKind) (opts : HeadTailOpts) (path : String) :
+    IO (IO Unit) := do
+  match kind, opts.mode with
+  | .head, .bytes (.plain n) | .head, .bytes (.plus n) =>
+      preparePrefix path n none
+  | .head, .lines (.plain n) | .head, .lines (.plus n) =>
+      preparePrefix path n (some (if opts.zeroTerminated then 0 else 10))
+  | _, _ =>
+      let data ← readOperandBytes path
+      return writeStdout (sliceHeadTail kind opts data)
+
 def runHeadTail (kind : HeadTailKind) : Applet := fun prog args => do
   let usage := s!"{prog} [OPTION]... [FILE]..."
   if let some code ← handleMetaFlags prog usage args then return code
@@ -247,13 +292,13 @@ def runHeadTail (kind : HeadTailKind) : Applet := fun prog args => do
       let mut first := true
       for file in files do
         try
-          let data ← readOperandBytes file
+          let emit ← prepareHeadTail kind opts file
           if showHeaders then
             if !first then putStr "\n"
             let name := if file == "-" then "standard input" else file
             putStr s!"==> {name} <==\n"
           first := false
-          writeStdout (sliceHeadTail kind opts data)
+          emit
         catch e =>
           if isBrokenPipe e then
             return exitOk
