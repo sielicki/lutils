@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     shred("--iterations=0", "input")
     assert target.read_bytes() == original
-    shred("--zero", "--iterations", "0", "input")
+    shred("--zero", "--iterations", "0", "--exact", "input")
     assert target.read_bytes() == bytes(len(original))
 
     target.write_bytes(original)
