@@ -46,7 +46,7 @@ jobs:
         run: |
           nix develop --command xargs -P 4 -L 1 python3 tests/conformance.py --no-build <<'CASES'
           --util b2sum --util basename --util cmp --util false
-          --util base32 --util basenc --util dirname --util true
+          --util base32 --util basenc --util dirname --util mv --util true
           --util base64 --util comm --util cut --util paste --util sort
           --util cksum --util expand --util grep --util head --util printenv
           --util md5sum --util rev --util rm --util rmdir --util tac
