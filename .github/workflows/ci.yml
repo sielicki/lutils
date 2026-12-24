@@ -59,6 +59,14 @@ jobs:
           --util ls --util sha1sum --util sha224sum --util tee --util tr --util uniq
           --util realpath --util sha256sum --util sha384sum --util tail --util unexpand
           --util sha512sum --util sleep --util sum --util unlink --util yes
+          --util [ --util arch --util chgrp --util chmod --util csplit --util date --util dd
+          --util diff --util diff3 --util dir --util env --util expr --util factor --util fmt
+          --util fold --util groups --util hexdump --util hostid --util hostname --util id --util install
+          --util join --util ln --util logname --util mkfifo --util mknod --util more --util mountpoint
+          --util nice --util nl --util nohup --util nologin --util nproc --util numfmt --util od
+          --util pidof --util printf --util ps --util readlink --util setpgid --util setsid --util shuf
+          --util split --util stat --util stdbuf --util sysctl --util test --util timeout --util touch
+          --util truncate --util tsort --util tty --util uname --util uuidgen --util vdir --util whoami
           --source behavior --util cp
           CASES
 
