@@ -48,7 +48,7 @@ jobs:
           --util b2sum --util basename --util cmp --util false
           --util base32 --util basenc --util dirname --util true
           --util base64 --util comm --util cut --util paste --util sort
-          --util cksum --util expand --util grep --util head --util printenv
+          --util cksum --util expand --util grep --util head --util printenv --util pwd
           --util md5sum --util rev --util rm --util rmdir --util tac
           --util sha1sum --util sha224sum --util tee --util tr --util uniq
           --util sha256sum --util sha384sum --util tail --util unexpand
