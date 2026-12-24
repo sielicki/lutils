@@ -2,6 +2,8 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
+@[extern "lu_tar_extract"] private opaque writeTarFile (name : @& String)
+    (contents : @& ByteArray) (mode : UInt32) : IO Unit
 
 private def tarText (header : ByteArray) (start width : Nat) : IO String := do
   let bytes := (header.extract start (start + width)).toList.takeWhile (· != 0)
@@ -50,17 +52,31 @@ private def tarDisplayName (name : String) : String := Id.run do
       else out := out.push c
   return out
 
-/-- `tar -tf ARCHIVE [MEMBER]...` lists entries. `tar -xOf ARCHIVE [MEMBER]...`
-copies regular file contents to stdout. Each operand selects that name and
-its descendants in archive order. No archive member is opened on disk. -/
+private def extractTarFile (header : ByteArray) (name : String) (contents : ByteArray) : IO Unit := do
+  -- Require a single component, a completely empty USTAR prefix, and only
+  -- zero padding after the name. tarText stops at the first NUL.
+  if name.isEmpty || name == "." || name == ".." || name.contains '/' || name.contains '\\' ||
+      name.toList.any (fun c => c.toNat < 32 || (127 ≤ c.toNat && c.toNat < 160)) ||
+      (header.extract 345 500).toList.any (· != 0) ||
+      (header.extract name.utf8ByteSize 100).toList.any (· != 0) then
+    throw (IO.userError "unsafe tar member name")
+  let permissions ← tarOctal (← tarText header 100 8)
+  try
+    writeTarFile name contents permissions.toUInt32
+  catch e =>
+    throw (IO.userError s!"{name}: {describeError e}")
+
+/-- List entries, stream regular files to stdout, or extract new regular
+files with single-component names in the current directory. -/
 def runTar : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "tar -tf|-xOf ARCHIVE [MEMBER]..." args then return code
+  if let some code ← handleMetaFlags prog "tar -tf|-xOf|-xf ARCHIVE [MEMBER]..." args then return code
   let mode :: archive :: names := args | do
-    reportError prog "expected -tf or -xOf followed by an archive"
+    reportError prog "expected -tf, -xOf or -xf followed by an archive"
     return exitFail
   let listing := mode == "-tf" || mode == "tf"
-  unless listing || mode == "-xOf" || mode == "xOf" do
-    reportError prog "only listing and extraction to stdout are supported"
+  let extract := mode == "-xf" || mode == "xf"
+  unless listing || extract || mode == "-xOf" || mode == "xOf" do
+    reportError prog "expected -tf, -xOf or -xf"
     return exitFail
   try
     let data ← readOperandBytes archive
@@ -83,7 +99,11 @@ def runTar : Applet := fun prog args => do
       if names.isEmpty || names.any (tarMemberMatches name) then
         missing := missing.filter (fun operand => !tarMemberMatches name operand)
         if listing then IO.println (tarDisplayName name)
-        else if kind == 0 || kind == 48 then writeStdout (data.extract offset (offset + length))
+        else if kind == 0 || kind == 48 then
+          let contents := data.extract offset (offset + length)
+          if extract then extractTarFile header name contents
+          else writeStdout contents
+        else if extract then throw (IO.userError "expected a regular tar member")
       offset := offset + ((length + 511) / 512) * 512
     if let first :: _ := missing then throw (IO.userError s!"{first}: not in archive")
     return exitOk
