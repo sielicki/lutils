@@ -39,3 +39,6 @@ check("more", data=b"a\x00b\n", out=b"a\x00b\n")
 check("od", "-An", "-tx1", data=b"A\xff", out=b" 41 ff\n")
 check("hexdump", "-C", data=b"ABC\x00",
       out=b"00000000  41 42 43 00" + b" " * 39 + b"|ABC.|\n00000004\n")
+
+check("printf", r"%s:%d%%\n", "a", "10", "b", "20", out=b"a:10%\nb:20%\n")
+check("ptx", "-w", "17", data=b"one two\n", out=b"          one two\n    one   two\n")

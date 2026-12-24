@@ -19,3 +19,6 @@ as UTF-8 using the repository's fallback for malformed data.
 - `more` provides noninteractive byte output for pipes with headers for multiple files. Terminal paging is pending.
 
 - `od` displays byte or little-endian word dumps with `-t x1|x2|o1|o2`, `-A` and `-v`. `hexdump` shares that engine and supports `-C` with ASCII alongside the byte values.
+
+- `printf` repeats formats containing `%s`, `%c`, `%b`, `%d`, `%i`, `%%` and text escapes.
+- `ptx` builds a keyword-in-context index per line, with `-w` width and `-f` case folding.
