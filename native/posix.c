@@ -406,3 +406,35 @@ Result lu_account_shell(Arg mode, Arg name, Arg command) {
     }
     return sys_error();
 }
+
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
+
+// Bind the signal to a specific process before checking its name. A task
+// exiting during the lookup cannot redirect the signal to a reused PID.
+Result lu_signal_named(uint32_t pid, uint32_t sig, Arg name) {
+#if defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
+    if (pid <= 1 || pid > INT32_MAX) return failure("invalid PID");
+    int pfd = syscall(SYS_pidfd_open, pid, 0);
+    if (pfd < 0) return errno == ESRCH ? lean_io_result_mk_ok(lean_box(0)) : sys_error();
+    char path[64], comm[64];
+    snprintf(path, sizeof path, "/proc/%u/comm", pid);
+    int fd = open(path, O_RDONLY);
+    ssize_t n = fd < 0 ? -1 : read(fd, comm, sizeof comm);
+    if (fd >= 0) close(fd);
+    const char *target = lean_string_cstr(name);
+    int matched = n > 0 && comm[n-1] == '\n' && (size_t)n == strlen(target) + 1 &&
+                  !memcmp(comm, target, n - 1);
+    if (matched && syscall(SYS_pidfd_send_signal, pfd, sig, NULL, 0) < 0) {
+        int cause = errno;
+        close(pfd);
+        if (cause == ESRCH) return lean_io_result_mk_ok(lean_box(0));
+        return failure(strerror(cause));
+    }
+    close(pfd);
+    return lean_io_result_mk_ok(lean_box(matched));
+#else
+    return failure("requires Linux pidfd support");
+#endif
+}

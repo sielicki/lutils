@@ -5,6 +5,9 @@ namespace Lutils
 
 open Posix
 
+@[extern "lu_signal_named"] private opaque signalNamed (pid sig : UInt32)
+    (name : @& String) : IO Bool
+
 /-- Exact comm names only. Require -x to make the selection explicit. -/
 def runPkill : Applet := command "pkill [-SIGNAL] -x NAME" fun args => do
   let (signal, name) ← match args with
@@ -20,10 +23,7 @@ def runPkill : Applet := command "pkill [-SIGNAL] -x NAME" fun args => do
   for entry in ← System.FilePath.readDir "/proc" do
     let some pid := entry.fileName.toNat? | continue
     if pid == self.toNat || pid <= 1 then continue
-    let .ok comm ← (IO.FS.readFile (entry.path / "comm")).toBaseIO | continue
-    if comm == name ++ "\n" then
-      sendSignal pid.toUInt32 sig
-      count := count + 1
+    if ← signalNamed pid.toUInt32 sig name then count := count + 1
   if count == 0 then invalid "no matching processes"
 
 /-- Multicall registration for `pkill`. -/
