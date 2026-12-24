@@ -179,6 +179,23 @@ Result lu_group_name(uint32_t gid) {
     return g ? text(g->gr_name) : number(gid);
 }
 
+// None means stdin. Lean's IO.FS.Handle wraps a borrowed FILE *.
+Result lu_cat_check_input(Arg handle) {
+    int fd = STDIN_FILENO;
+    if (!lean_is_scalar(handle)) {
+        FILE *file = lean_get_external_data(lean_ctor_get(handle, 0));
+        fd = fileno(file);
+    }
+    struct stat in, out;
+    if (fd < 0 || fstat(fd, &in) || fstat(STDOUT_FILENO, &out)) return sys_error();
+    if (S_ISDIR(in.st_mode)) return failure(strerror(EISDIR));
+    // An empty file or an input already at EOF cannot feed its own output.
+    if (S_ISREG(out.st_mode) && in.st_dev == out.st_dev && in.st_ino == out.st_ino
+        && lseek(fd, 0, SEEK_CUR) < in.st_size)
+        return failure("input file is output file");
+    return done();
+}
+
 Result lu_statvfs(Arg path) {
     struct statvfs s;
     if (statvfs(lean_string_cstr(path), &s)) return sys_error();
