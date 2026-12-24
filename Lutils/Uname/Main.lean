@@ -4,7 +4,8 @@ namespace Lutils
 
 open Linux
 
-def runUname : Applet := linuxApplet "uname [-asnrvm]" fun args => do
+/-- Usage: `uname [-asnrvmo]`. Select the operating system with `-o` or `--operating-system`. -/
+def runUname : Applet := linuxApplet "uname [-asnrvmo]" fun args => do
   let mut flags := ""
   for arg in args do
     match arg with
@@ -14,10 +15,11 @@ def runUname : Applet := linuxApplet "uname [-asnrvm]" fun args => do
     | "--kernel-release" => flags := flags.push 'r'
     | "--kernel-version" => flags := flags.push 'v'
     | "--machine" => flags := flags.push 'm'
+    | "--operating-system" => flags := flags.push 'o'
     | _ =>
         unless arg.startsWith "-" && arg.length > 1 do usageError
         for c in arg.toList.tail do
-          unless "asnrvm".contains c do usageError
+          unless "asnrvmo".contains c do usageError
           flags := flags.push c
   let all := flags.contains 'a'
   let mut fields := #[]
@@ -26,7 +28,7 @@ def runUname : Applet := linuxApplet "uname [-asnrvm]" fun args => do
   if all || flags.contains 'r' then fields := fields.push (← kernelValue "osrelease")
   if all || flags.contains 'v' then fields := fields.push (← kernelValue "version")
   if all || flags.contains 'm' then fields := fields.push architecture
-  if all then fields := fields.push "GNU/Linux"
+  if all || flags.contains 'o' then fields := fields.push "GNU/Linux"
   IO.println (" ".intercalate fields.toList)
   return exitOk
 
