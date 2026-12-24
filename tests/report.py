@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pandas>=2.2,<4", "tabulate>=0.9,<1"]
+# dependencies = ["tabulate>=0.9,<1"]
 # ///
 """Generate a complete per-project utility status table from current conformance tests."""
 
@@ -91,7 +91,7 @@ def tally(binary: Path) -> tuple[dict, dict[str, int], dict[str, list[int]]]:
 
 
 def status_table(rows: list[tuple[str, str, str]], counts: dict) -> str:
-    import pandas as pd
+    from tabulate import tabulate
 
     records = []
     for project, util, implemented in rows:
@@ -118,9 +118,7 @@ def status_table(rows: list[tuple[str, str, str]], counts: dict) -> str:
             "Total": f"{passed}/{total}" if total else "—",
             "Result": "Untested" if total == 0 else "Passing" if passed == total else "Failing",
         })
-    return pd.DataFrame.from_records(records).to_markdown(
-        index=False, tablefmt="github", disable_numparse=True,
-    )
+    return tabulate(records, headers="keys", tablefmt="github", disable_numparse=True)
 
 
 def case_key(case: Case) -> tuple:
