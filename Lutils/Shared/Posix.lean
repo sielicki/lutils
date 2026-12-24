@@ -144,3 +144,9 @@ def replaceAcl (spec : String) (paths : List String) : IO Unit := do
   forPaths paths fun path => discard (accessAcl path spec)
 
 end Lutils.Posix
+
+namespace Lutils.Posix
+
+@[extern "lu_account_shell"] opaque accountShell (mode name cmd : @& String) : IO Unit
+
+end Lutils.Posix

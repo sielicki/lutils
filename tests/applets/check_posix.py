@@ -121,3 +121,10 @@ with tempfile.NamedTemporaryFile() as f:
     assert "group::r--" in run("chacl", "-l", f.name)
     run("chacl", "u::rw-,g::---,o::---", f.name)
     assert stat.S_IMODE(os.stat(f.name).st_mode) == 0o600
+
+user = pwd.getpwuid(os.getuid()).pw_name
+assert run("su", user, "-c", "printf shell") == "shell"
+run("su", "no-such-account-lutils", "-c", "exit 0", status=1)
+run("login", "-f", "no-such-account-lutils", status=1)
+assert run("newgrp", grp.getgrgid(os.getgid()).gr_name, input=b"printf grouped\n") == "grouped"
+assert run("login", "-f", user, input=b'printf "%s" "$LOGNAME"\n').endswith(user)

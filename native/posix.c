@@ -373,3 +373,36 @@ Result lu_access_acl(Arg file, Arg spec, lean_obj_arg world) {
     return failure("Linux access ACLs required");
 #endif
 }
+
+// No authentication and no privileged installation. This launcher never
+// changes the account, and setgid is checked by the kernel as the caller.
+Result lu_account_shell(Arg mode, Arg name, Arg command, lean_obj_arg world) {
+    if (getuid() != geteuid() || getgid() != getegid())
+        return failure("refusing set-id execution");
+    const char *op = lean_string_cstr(mode), *requested = lean_string_cstr(name);
+    if (!strcmp(op, "group")) {
+        struct group *group = getgrnam(requested);
+        if (!group) return failure("unknown group");
+        if (setgid(group->gr_gid)) return sys_error();
+    }
+    struct passwd *pw = getpwuid(getuid());
+    if (!pw) return failure("unknown current account");
+    if (strcmp(op, "group") && strcmp(pw->pw_name, requested))
+        return failure("only the current account is supported");
+    const char *shell = pw->pw_shell[0] ? pw->pw_shell : "/bin/sh";
+    if (!strcmp(op, "command")) {
+        execl(shell, shell, "-c", lean_string_cstr(command), (char *)NULL);
+    } else if (!strcmp(op, "login")) {
+        const char *base = strrchr(shell, '/');
+        char *arg0;
+        if (asprintf(&arg0, "-%s", base ? base + 1 : shell) < 0) return sys_error();
+        if (chdir(pw->pw_dir) || setenv("HOME", pw->pw_dir, 1) ||
+            setenv("USER", pw->pw_name, 1) || setenv("LOGNAME", pw->pw_name, 1) ||
+            setenv("SHELL", shell, 1)) { free(arg0); return sys_error(); }
+        execl(shell, arg0, (char *)NULL);
+        free(arg0);
+    } else {
+        execl(shell, shell, (char *)NULL);
+    }
+    return sys_error();
+}
