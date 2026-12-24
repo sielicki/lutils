@@ -3,19 +3,33 @@ import Lutils.Shared.TextApplet
 
 namespace Lutils
 
+/-- Take whole words nearest the keyword first. The right field always includes
+the keyword, even when it alone exceeds the available space. -/
+private def ptxField (words : List String) (room : Nat) (isLeft : Bool) : String := Id.run do
+  let mut kept : List String := []
+  let mut used := 0
+  for word in words do
+    if used + word.length > room && (isLeft || !kept.isEmpty) then
+      return if isLeft then "/" ++ " ".intercalate kept else " ".intercalate kept.reverse ++ "/"
+    kept := word :: kept
+    used := used + word.length + 1
+  return " ".intercalate (if isLeft then kept else kept.reverse)
+
 /-- Emit each word in its original line context, sorted by keyword. -/
 def runPtx : Applet := TextApplet.run "ptx [-f] [-w WIDTH] [FILE]..." fun args => do
   let opts ← TextApplet.parse args ["-f"] ["-w"]
   let width ← TextApplet.width opts "72"
+  -- The three-space gap belongs to the left half. GNU reserves two
+  -- columns in each half for possible truncation marks.
+  let half := width / 2
+  let leftWidth := half - 3
   let mut entries : List (String × String) := []
   for line in (linesOf (← TextApplet.readText opts.operands)).1 do
     let words := wordsOf line
     for (word, i) in words.zipIdx do
-      let left := " ".intercalate (words.take i)
-      let right := " ".intercalate (words.drop i)
-      let half := (width - 3) / 2
-      let context := padLeft half ' ' (left.takeEnd half).copy ++ "   " ++
-        (right.take (width - half - 3)).copy
+      let left := ptxField (words.take i).reverse (leftWidth - 2) true
+      let right := ptxField (words.drop i) (half - 2) false
+      let context := padLeft leftWidth ' ' left ++ "   " ++ right
       let key := if opts.has "-f" then word.toLower else word
       entries := (key, context) :: entries
   for entry in entries.reverse.mergeSort (fun a b => a.1 ≤ b.1) do

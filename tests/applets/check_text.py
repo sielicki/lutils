@@ -41,7 +41,7 @@ check("hexdump", "-C", data=b"ABC\x00",
       out=b"00000000  41 42 43 00" + b" " * 39 + b"|ABC.|\n00000004\n")
 
 check("printf", r"%s:%d%%\n", "a", "10", "b", "20", out=b"a:10%\nb:20%\n")
-check("ptx", "-w", "17", data=b"one two\n", out=b"          one two\n    one   two\n")
+check("ptx", "-w", "17", data=b"one two\n", out=b"        one/\n  one   two\n")
 
 check("shuf", "-n", "1", "-e", "single", out=b"single\n")
 check("tsort", data=b"b c\na b\n", out=b"a\nb\nc\n")
