@@ -331,6 +331,25 @@ Result lu_shred_close(uint32_t fd) { return close(fd) ? sys_error() : done(); }
 #include <utmpx.h>
 #endif
 
+Result lu_pr_timestamp(Arg path) {
+    const char *name = lean_string_cstr(path);
+    time_t seconds;
+    if (!strcmp(name, "-")) {
+        seconds = time(NULL);
+        if (seconds == (time_t)-1) return sys_error();
+    } else {
+        struct stat st;
+        if (stat(name, &st)) return sys_error();
+        seconds = st.st_mtime;
+    }
+    struct tm local;
+    char stamp[64];
+    if (!localtime_r(&seconds, &local)) return sys_error();
+    if (!strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M", &local))
+        return failure("cannot format page timestamp");
+    return text(stamp);
+}
+
 // Short pinky needs only the name, never other GECOS fields, home or shell.
 Result lu_pinky_name(Arg name) {
     struct passwd *p = getpwnam(lean_string_cstr(name));
