@@ -67,6 +67,15 @@ jobs:
           --util pidof --util printf --util ps --util readlink --util setpgid --util setsid --util shuf
           --util split --util stat --util stdbuf --util sysctl --util test --util timeout --util touch
           --util truncate --util tsort --util tty --util uname --util uuidgen --util vdir --util whoami
+          --util blockdev --util cal --util chacl --util chcpu --util chown --util chroot
+          --util ctrlaltdel --util df --util dircolors --util dmesg --util du --util fdisk
+          --util fsfreeze --util getfacl --util hugetop --util kill --util last --util locate
+          --util lscpu --util lsipc --util lslocks --util lsmem --util lsns --util mcookie
+          --util mesg --util mount --util newgrp --util pathchk --util pgrep --util pidwait
+          --util pinky --util pmap --util pr --util ptx --util pwdx --util renice
+          --util sdiff --util setfacl --util skill --util snice --util stty --util sync
+          --util tload --util top --util umount --util uptime --util users --util watch
+          --util who --util xargs
           --source behavior --util cp
           CASES
 
