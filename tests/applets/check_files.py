@@ -51,3 +51,18 @@ with tempfile.TemporaryDirectory() as work:
     run("timeout", "0.1", "/bin/sh", "-c", "sleep 2", status=124)
     assert run("xargs", "-n", "2", data=b"a 'b c' d\n") == b"a b c\nd\n"
     assert run("xargs", "-0", "printf", "[%s]", data=b"a b\0c\0") == b"[a b][c]"
+
+    run("touch", "new")
+    assert Path("new").read_bytes() == b""
+    run("touch", "input", status=1)
+    assert Path("input").read_bytes() == b"abcd"
+    run("install", "-d", "stage/bin")
+    run("install", "input", "stage/bin")
+    installed = Path("stage/bin/input")
+    assert installed.read_bytes() == b"abcd" and installed.stat().st_mode & 0o777 == 0o755
+    run("truncate", "-s", "2", installed)
+    assert installed.read_bytes() == b"ab"
+    run("truncate", "-s", "5", installed)
+    assert installed.read_bytes() == b"ab\0\0\0"
+    run("shred", "-n", "1", "-z", installed)
+    assert installed.read_bytes() == bytes(5)
