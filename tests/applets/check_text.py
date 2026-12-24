@@ -53,3 +53,7 @@ check("cal", "2", "2000", out=(
     b"   February 2000\nSu Mo Tu We Th Fr Sa\n"
     b"       1  2  3  4  5\n 6  7  8  9 10 11 12\n"
     b"13 14 15 16 17 18 19\n20 21 22 23 24 25 26\n27 28 29\n"))
+
+check("pathchk", "-p", "bin/ok-name")
+check("dircolors", "-b", "-", data=b"DIR 01;34\n.txt 31\n",
+      out=b"LS_COLORS='di=01;34:*.txt=31:';\nexport LS_COLORS\n")

@@ -28,3 +28,6 @@ as UTF-8 using the repository's fallback for malformed data.
 
 - `date` displays UTC now or `-d @SECONDS`, with common numeric date/time, weekday and month format codes. It does not set the clock.
 - `cal` displays a Gregorian month, the current UTC month or a year as stacked months.
+
+- `pathchk` checks static length limits plus `-p` and `-P` portability rules. It does not probe each filesystem.
+- `dircolors` emits sh or csh assignments from a small built-in table or simple keyword and extension rules.
