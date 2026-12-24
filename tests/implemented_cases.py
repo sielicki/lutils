@@ -283,6 +283,21 @@ def implemented_cases() -> list[Case]:
          files=[("source", b"data")], links=[("alias", "source")])
     both("mv", "no-clobber", ["-n", "source", "target"],
          files=[("source", b"new"), ("target", b"old")])
+    both("mv", "no-clobber-in-directory", ["--no-clobber", "one", "two", "dest"],
+         files=[("one", b"keep"), ("two", b"move"), ("dest/one", b"old")])
+    out.append(Case("gnu", "mv", "no-clobber-dangling-link", ("-n", "source", "target"),
+                    files=(("source", b"keep"),), links=(("target", "missing"),)))
+    out.append(Case("gnu", "mv", "no-clobber-missing-source", ("-n", "absent", "target"),
+                    files=(("target", b"old"),)))
+    for name, flags, answer in [
+        ("no-clobber-after-force", "-fn", b""),
+        ("force-after-no-clobber", "-nf", b""),
+        ("interactive-after-no-clobber", "-ni", b"n\n"),
+        ("no-clobber-after-interactive", "-in", b"y\n"),
+        ("update-newer-target", "-u", b""),
+    ]:
+        out.append(Case("gnu", "mv", name, (flags, "source", "target"), stdin=answer,
+                        files=(("source", b"new"), ("target", b"old"))))
     both("mv", "leading-dash-operand", ["--", "-source", "moved"],
          files=[("-source", b"dash")])
     both("mv", "missing-source", ["absent", "target"])
