@@ -30,3 +30,17 @@ with tempfile.TemporaryDirectory() as work:
     assert Path("input").samefile("second")
     Path("alias").symlink_to("input")
     assert run("readlink", "-f", "alias") == os.fsencode(Path("input").resolve()) + b"\n"
+
+    assert re.fullmatch(rb"[0-9a-f]{32}\n", run("mcookie"))
+    assert uuid.UUID(run("uuidgen").decode().strip()).version == 4
+    name = run("uuidgen", "--namespace", "@dns", "--name", "example.com", "--md5")
+    assert uuid.UUID(name.decode().strip()) == uuid.uuid3(uuid.NAMESPACE_DNS, "example.com")
+    for opts in ((), ("-d",)):
+        path = Path(os.fsdecode(run("mktemp", *opts).rstrip(b"\n")))
+        assert path.stat().st_mode & 0o077 == 0
+        if opts:
+            path.rmdir()
+        else:
+            path.unlink()
+    assert run("tty", status=1) == b"not a tty\n"
+    assert run("nologin", status=1) == b"This account is currently not available.\n"

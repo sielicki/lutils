@@ -1,10 +1,12 @@
-/- Placeholder for the `nologin` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Common
 
 namespace Lutils
 
-/-- `nologin` is tracked in the README and awaits implementation. -/
-def runNologin : Applet := unimplementedApplet
+
+/-- Refuse login regardless of the supplied shell arguments. -/
+def runNologin : Applet := fun _ _ => do
+  IO.println "This account is currently not available."
+  return exitFail
 
 /-- Multicall registration for `nologin`. -/
 abbrev NologinApplet := AppletTag "nologin" runNologin
