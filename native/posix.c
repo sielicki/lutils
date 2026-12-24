@@ -195,6 +195,45 @@ Result lu_du_blocks(Arg path) {
     return lean_io_result_mk_ok(lean_box_uint64((uint64_t)s.st_blocks));
 }
 
+// Keep partial copies private. Never resolve the destination path again after
+// exclusive creation, even for chmod or cleanup after a failed copy.
+Result lu_install_new(Arg src, Arg dest) {
+    int input = open(lean_string_cstr(src), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (input < 0) return sys_error();
+    int output = -1;
+    struct stat st;
+    if (fstat(input, &st)) goto error;
+    if (!S_ISREG(st.st_mode)) {
+        close(input);
+        return failure("expected a regular file");
+    }
+    output = open(lean_string_cstr(dest), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (output < 0) goto error;
+
+    char buf[65536];
+    for (;;) {
+        ssize_t n = read(input, buf, sizeof buf);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) goto error;
+        if (!n) break;
+        for (ssize_t pos = 0; pos < n; ) {
+            ssize_t written = write(output, buf + pos, n - pos);
+            if (written < 0 && errno == EINTR) continue;
+            if (!written) errno = EIO;
+            if (written <= 0) goto error;
+            pos += written;
+        }
+    }
+    if (fchmod(output, 0755)) goto error;
+    close(input);
+    return close(output) ? sys_error() : done();
+error:;
+    Result result = sys_error();
+    close(input);
+    if (output >= 0) close(output);
+    return result;
+}
+
 Result lu_group_name(uint32_t gid) {
     struct group *g = getgrgid(gid);
     return g ? text(g->gr_name) : number(gid);
