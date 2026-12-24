@@ -1,4 +1,4 @@
-/- diff utility implementation. -/
+/- Usage: diff [-i|--ignore-case] [-b] [-q|--brief] [-u] [--label NAME]... FILE1 FILE2 -/
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -11,8 +11,12 @@ private def diffRange (base n : Nat) : String :=
 private def unifiedRange (n : Nat) : String :=
   if n == 0 then "0,0" else if n == 1 then "1" else s!"1,{n}"
 
-/-- One replacement region bounded by the longest common prefix and suffix. -/
-private def diffText (left right : Array String) (unified : Bool) : IO Unit := do
+/-- Compare normalized lines while keeping their original spelling for output. -/
+private def diffKeys (lines : Array String) (ignoreCase ignoreSpace : Bool) : Array String :=
+  let keys := if ignoreCase then lines.map String.toLower else lines
+  if ignoreSpace then keys.map (fun line => " ".intercalate (wordsOf line)) else keys
+
+private def diffBounds (left right : Array String) : Nat × Nat := Id.run do
   let mut beginAt := 0
   let limit := min left.size right.size
   while beginAt < limit && left[beginAt]? == right[beginAt]? do
@@ -21,6 +25,10 @@ private def diffText (left right : Array String) (unified : Bool) : IO Unit := d
   while beginAt + shared < limit &&
       left[left.size - 1 - shared]? == right[right.size - 1 - shared]? do
     shared := shared + 1
+  return (beginAt, shared)
+
+/-- One replacement region bounded by the longest common prefix and suffix. -/
+private def diffText (left right : Array String) (beginAt shared : Nat) (unified : Bool) : IO Unit := do
   let removed := left.size - beginAt - shared
   let added := right.size - beginAt - shared
   if unified then
@@ -48,12 +56,14 @@ private def diffLines (text : String) : Array String := Id.run do
 
 def runDiff : Applet := fun prog args => do
   try
-    let opts ← TextApplet.parse args ["-u", "-q", "-b", "--brief"] ["--label"]
+    let opts ← TextApplet.parse args ["-u", "-q", "-b", "--brief", "-i", "--ignore-case"] ["--label"]
     let [a, b] := opts.operands | throw (IO.userError "expected two files")
     let left := diffLines (← readOperandText a)
     let right := diffLines (← readOperandText b)
-    if left == right then return exitOk
-    if opts.has "-b" && left.map wordsOf == right.map wordsOf then return exitOk
+    let ignoreCase := opts.has "-i" || opts.has "--ignore-case"
+    let leftKeys := diffKeys left ignoreCase (opts.has "-b")
+    let rightKeys := diffKeys right ignoreCase (opts.has "-b")
+    if leftKeys == rightKeys then return exitOk
     if opts.has "-q" || opts.has "--brief" then
       putStr s!"Files {a} and {b} differ\n"
     else
@@ -62,7 +72,8 @@ def runDiff : Applet := fun prog args => do
         let original := (labels[0]?).getD a
         let revised := (labels[1]?).getD b
         putStr s!"--- {original}\n+++ {revised}\n"
-      diffText left right (opts.has "-u")
+      let (beginAt, shared) := diffBounds leftKeys rightKeys
+      diffText left right beginAt shared (opts.has "-u")
     return exitFail
   catch e =>
     reportError prog (describeError e)
