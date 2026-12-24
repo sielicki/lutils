@@ -44,3 +44,10 @@ with tempfile.TemporaryDirectory() as work:
             path.unlink()
     assert run("tty", status=1) == b"not a tty\n"
     assert run("nologin", status=1) == b"This account is currently not available.\n"
+
+    assert run("env", "-i", "A=b=c") == b"A=b=c\n"
+    assert run("env", "-i", "A=changed", "/bin/sh", "-c", 'printf "%s" "$A"') == b"changed"
+    assert run("timeout", "1", "/bin/sh", "-c", "printf ok") == b"ok"
+    run("timeout", "0.1", "/bin/sh", "-c", "sleep 2", status=124)
+    assert run("xargs", "-n", "2", data=b"a 'b c' d\n") == b"a b c\nd\n"
+    assert run("xargs", "-0", "printf", "[%s]", data=b"a b\0c\0") == b"[a b][c]"
