@@ -1,4 +1,5 @@
 /- Mkdir utility implementation. -/
+import Lutils.Shared.Link
 import Lutils.Shared.Path
 import Lutils.Shared.TextApplet
 
@@ -16,6 +17,20 @@ private def permissionBits (mode : String) : Option UInt32 := do
     guard (bits <= 0o777)
   return bits.toUInt32
 
+private def mkdirFailure (operand : String) (parents : Bool) (e : IO.Error) :
+    IO (String × String) := do
+  match e with
+  | .alreadyExists (some path) _ _ =>
+    -- createDirAll reports the component where it stopped. GNU diagnoses
+    -- traversal of a non-directory parent, but keeps EEXIST for dangling links.
+    if parents && path != stripTrailingSlashes operand then
+      if ← (System.FilePath.mk path).pathExists then
+        return (path, "Not a directory")
+      return (path, describeError e)
+  | .inappropriateType _ _ _ => return (operand, "Not a directory")
+  | _ => pure ()
+  return (operand, describeError e)
+
 /-- `mkdir [-p] [-m OCTAL] DIRECTORY...` -/
 def runMkdir : Applet := fun prog args => do
   let usage := "mkdir [-p] [-m OCTAL] DIRECTORY..."
@@ -29,7 +44,7 @@ def runMkdir : Applet := fun prog args => do
   let mut mode : Option UInt32 := none
   if let some (_, raw) := opts.options.head? then
     let some bits := permissionBits raw | do
-      reportError prog s!"invalid mode '{raw}'"
+      reportError prog s!"invalid mode {← linkQuote raw}"
       return exitFail
     mode := some bits
   if opts.operands.isEmpty then
@@ -48,7 +63,8 @@ def runMkdir : Applet := fun prog args => do
       else if parents then IO.FS.createDirAll d
       else IO.FS.createDir d
     catch e =>
-      reportError prog s!"cannot create directory '{d}': {describeError e}"
+      let (path, reason) ← mkdirFailure d parents e
+      reportError prog s!"cannot create directory {← linkQuote path}: {reason}"
       status := exitFail
   return status
 
