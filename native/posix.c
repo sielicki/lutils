@@ -268,9 +268,13 @@ Result lu_touch(Arg path, uint8_t no_create, uint8_t access, uint8_t modify) {
 static Result sync_path(Arg path, int (*flush)(int)) {
     int fd = open(lean_string_cstr(path), O_RDONLY | O_NONBLOCK);
     if (fd < 0) return sys_error();
-    Result r = flush(fd) ? sys_error() : done();
+    // Distinguish flush failures from open failures and preserve errno across close.
+    int err = flush(fd) ? errno : 0;
     close(fd);
-    return r;
+    if (err)
+        return lean_io_result_mk_error(
+            lean_mk_io_error_other_error(err, lean_mk_string(strerror(err))));
+    return done();
 }
 
 Result lu_fdatasync(Arg path) {
