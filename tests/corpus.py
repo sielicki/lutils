@@ -102,7 +102,8 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
             add(family, util, "multiple", ["-a", "a/b", "x/y"] if util == "basename" else ["a/b", "x/y"])
         for i, args in enumerate([[], ["hello"], ["-n", "hello"], ["hello", "world"],
                                   ["-e", "a\\tb"], ["-e", "a\\nb"], ["-e", "\\x41"],
-                                  ["-E", "a\\tb"], ["-n", "-e", "hi\\n"], ["--", "-n"]]):
+                                  ["-E", "a\\tb"], ["-n", "-e", "hi\\n"], ["--", "-n"],
+                                  ["--"], ["-n", "--"], ["-e", "--", "a\\tb"]]):
             add(family, "echo", f"args-{i}", args)
         for i, args in enumerate([["3"], ["0"], ["1", "5"], ["5", "-1", "1"],
                                   ["-s", ",", "2", "5"], ["-w", "8", "12"],
@@ -116,6 +117,19 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
                             ["-c", "0"], ["-n", "+2"]]
             elif util == "cat":
                 variants = [[], ["-n"], ["-b"], ["-s"], ["-E"], ["-T"]]
+                for opt in ("-v", "-A", "-e", "-t", "--show-nonprinting", "--show-all"):
+                    add(family, util, f"binary{opt}", [opt], bytes(range(256)))
+                add(family, util, "raw-high-bytes", ["-nT"], b"\xff\t\x80\n\x00")
+                add(family, util, "number-continuation", ["-n", "one", "two"],
+                    files=[("one", b"first"), ("two", b" line\nnext")])
+                add(family, util, "squeeze-across-files", ["-nbs", "one", "two"],
+                    files=[("one", b"a\n\n"), ("two", b"\n\nb\n")])
+                if family == "gnu":
+                    add(family, util, "show-ends-split-crlf", ["-E"],
+                        b"x" * (64 * 1024 - 1) + b"\r\ny\rz\r")
+                    add(family, util, "show-ends-across-files", ["-E", "one", "two"],
+                        files=[("one", b"x\r"), ("two", b"\ny")])
+                    add(family, util, "nonblank-with-ends", ["-be"], b"x\n\ny\n")
             elif util == "wc":
                 variants = [[], ["-l"], ["-w"], ["-c"], ["-m"]]
             elif util == "sort":

@@ -155,6 +155,10 @@ def implemented_cases() -> list[Case]:
     both("uniq", "group-separate", ["--group"], stdin=b"a\na\nb\n")
     both("uniq", "output-operand", ["input", "output"],
          files=[("input", b"x\nx\ny\n")])
+    both("uniq", "long-run", ["-c"], stdin=b"same\n" * 20000 + b"last")
+    both("uniq", "many-groups", ["--group"], stdin=b"a\nb\n" * 5000)
+    both("uniq", "distinct-records-same-key", ["-iD"], stdin=b"One\none\nONE\nsingle\nTwo\ntwo")
+    both("uniq", "skip-past-empty", ["-f", "1000000"], stdin=b"\nfirst\nsecond\n")
     both("uniq", "missing-file", ["missing"])
     both("uniq", "binary-input", stdin=b"a\xffb\na\xfeb\na\xffb\n")
 
@@ -172,6 +176,12 @@ def implemented_cases() -> list[Case]:
     out.append(Case("gnu", "cut", "no-list", (), b"a\n"))
     out.append(Case("gnu", "cut", "decreasing-range", ("-c", "3-2"), b"a\n"))
     out.append(Case("gnu", "cut", "two-lists", ("-c", "1", "-f", "1"), b"a\n"))
+
+    both("tac", "binary-records", stdin=b"a\x00b\n\xff\n\x80c\n")
+    both("tac", "unterminated-after-blank", stdin=b"first\n\nlast")
+    both("tac", "single-unterminated", stdin=b"\xfe\0")
+    both("tac", "separate-files", ["first", "empty", "second"],
+         files=[("first", b"a\nb"), ("empty", b""), ("second", b"c\nd\n")])
 
     # Translation tables pair expanded set elements; deletion and squeezing
     # act on set membership.
@@ -206,6 +216,18 @@ def implemented_cases() -> list[Case]:
     both("sum", "sysv-flag", ["-s", "data"], files=[("data", b"a" * 1234)])
     both("sum", "several-files", ["a", "b"], files=[("a", b"abc"), ("b", b"")])
 
+    # Snapshots compare inode groups, so copying bytes cannot satisfy these cases.
+    both("link", "regular-file", ["input", "alias"], files=[("input", b"data")])
+    both("link", "nested-destination", ["input", "dir/alias"],
+         files=[("input", b"data")], dirs=["dir"])
+    both("link", "leading-dash", ["--", "-input", "-alias"], files=[("-input", b"data")])
+    out.append(Case("gnu", "link", "existing-destination", ("src", "dst"),
+                    files=(("src", b"new"), ("dst", b"keep"))))
+    out.append(Case("gnu", "link", "missing-source", ("missing", "dst")))
+    out.append(Case("gnu", "link", "missing-destination", ("src",)))
+    out.append(Case("gnu", "link", "extra-operand", ("src", "dst", "extra"),
+                    files=(("src", b"data"),)))
+
     # Copying an existing target, several sources, trees, and links has
     # different behavior from copying one regular file to a new name.
     both("cp", "overwrite-file", ["source", "target"],
@@ -224,6 +246,27 @@ def implemented_cases() -> list[Case]:
          files=[("source", b"contents")], links=[("alias", "source")])
     both("cp", "no-clobber", ["-n", "source", "target"],
          files=[("source", b"new"), ("target", b"old")])
+    protected = (("source", b"new"), ("target", b"old"))
+    for reference in ("gnu", "uutils"):
+        out.append(Case("behavior", "cp", f"no-clobber-{reference}",
+                        ("--no-clobber", "source", "target"), files=protected,
+                        reference=reference))
+    out.append(Case("behavior", "cp", "no-clobber-tree", ("-Rn", "tree", "dest"),
+                    files=(("tree/old", b"new"), ("tree/new", b"create"),
+                           ("dest/tree/old", b"keep")), reference="gnu"))
+    out.append(Case("behavior", "cp", "no-clobber-several", ("-n", "a", "b", "dest"),
+                    files=(("a", b"new"), ("b", b"copy"), ("dest/a", b"keep")),
+                    reference="gnu"))
+    out.append(Case("behavior", "cp", "no-clobber-self", ("-n", "source", "source"),
+                    files=protected, reference="gnu"))
+    for name, flags, answer in [
+        ("force-after-no-clobber", "-nf", b""),
+        ("no-clobber-after-interactive", "-in", b"y\n"),
+        ("interactive-after-no-clobber-yes", "-ni", b"y\n"),
+        ("interactive-after-no-clobber-no", "-ni", b"n\n"),
+    ]:
+        out.append(Case("behavior", "cp", name, (flags, "source", "target"),
+                        stdin=answer, files=protected, reference="gnu"))
     both("cp", "leading-dash-operand", ["--", "-source", "copy"],
          files=[("-source", b"dash")])
     both("cp", "missing-source", ["absent", "target"])
@@ -285,6 +328,14 @@ def implemented_cases() -> list[Case]:
     both("mkdir", "parent-is-file", ["-p", "file/child"],
          files=[("file", b"ordinary")])
     both("mkdir", "leading-dash-operand", ["--", "-directory"])
+
+    both("head", "delimiter-at-read-boundary", ["-n", "1", "input"],
+         files=[("input", b"a" * 65535 + b"\nextra")])
+    both("head", "nul-record-spanning-reads", ["-z", "-n", "2", "input"],
+         files=[("input", b"one\0" + b"b" * 65536 + b"\0extra")])
+    both("head", "byte-prefix-spanning-reads", ["-c", "65537", "input"],
+         files=[("input", b"a" * 65536 + b"\xffextra")])
+    both("head", "unterminated-final-line", ["-n", "3"], stdin=b"first\nlast")
 
     lines = b"one\ntwo\nthree\nfour\nfive\n"
     both("tail", "empty-input", stdin=b"")
@@ -526,6 +577,15 @@ def implemented_cases() -> list[Case]:
     both("realpath", "no-symlinks", ["-s", "alias"],
          files=[("target", b"data")], links=[("alias", "target")])
     both("realpath", "missing-default", ["absent"])
+    both("realpath", "missing-leaf-through-link", ["alias/future"],
+         dirs=["tree"], links=[("alias", "tree")])
+    both("realpath", "physical-parent-after-link", ["-m", "alias/../new/file"],
+         dirs=["tree/child"], links=[("alias", "tree/child")])
+    both("realpath", "lexical-missing", ["-s", "-m", "alias/new/file"],
+         dirs=["tree"], links=[("alias", "tree")])
+    out.append(Case("gnu", "realpath", "reject-missing-parent", ("absent/new",)))
+    out.append(Case("gnu", "realpath", "existing-overrides-missing", ("-m", "-e", "absent")))
+    out.append(Case("gnu", "realpath", "missing-overrides-existing", ("-e", "-m", "new/file")))
     both("realpath", "leading-dash-operand", ["--", "-file"],
          files=[("-file", b"data")])
 

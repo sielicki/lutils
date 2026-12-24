@@ -65,4 +65,24 @@ theorem baseNameOf_singleComponent (path : String) :
     · right
       simp [trimmed, ht, ← String.revAll_bool_eq, String.Slice.revAll_copy]
 
+open System (FilePath)
+
+/-- Resolve existing path components while retaining missing destination components.
+Resolve each prefix before handling the next ".." so links can change its parent. -/
+def prospectiveRealPath (path : FilePath) : IO FilePath := do
+  let cwd ← IO.Process.getCurrentDir
+  let absolute := if path.isAbsolute then path else cwd / path
+  let mut resolved : FilePath := "/"
+  for part in absolute.components do
+    if part.isEmpty || part == "." then
+      continue
+    if part == ".." then
+      resolved := resolved.parent.getD resolved
+    else
+      let next := resolved / part
+      match ← (IO.FS.realPath next).toBaseIO with
+      | .ok canonical => resolved := canonical
+      | .error _ => resolved := next
+  return resolved
+
 end Lutils
