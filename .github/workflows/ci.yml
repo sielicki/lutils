@@ -36,6 +36,9 @@ jobs:
           build: true
           build-args: -f lakefile.ci.toml lutils
 
+      - name: Check head against open pipes
+        run: python3 tests/head_pipe.py
+
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
       - name: Run GNU suites and imported uutils tests
