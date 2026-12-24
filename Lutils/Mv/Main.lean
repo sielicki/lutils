@@ -28,7 +28,7 @@ private def moveOne (prog : String) (src dst : FilePath)
         if overwrite == .skip then return exitOk
         if update && compare source.modified dest.modified != .gt then return exitOk
         if !(← confirmIf (overwrite == .ask) s!"{prog}: overwrite '{target}'? ") then
-          return exitOk
+          return exitFail
     | .error (.noFileOrDirectory ..) => pure ()
     | .error e =>
         reportError prog s!"cannot stat '{target}': {describeError e}"
