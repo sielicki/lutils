@@ -27,6 +27,18 @@ private structure CatState where
   prevBlank : Bool := false
   pendingCR : Bool := false
 
+@[extern "lu_cat_check_input"] private opaque checkCatInput
+    (handle : @& Option IO.FS.Handle) : IO Unit
+
+/-- Check the same open file we will read, even if its path is replaced. -/
+private def catOpen (path : String) : IO IO.FS.Stream := do
+  if path == "-" then
+    checkCatInput none
+    return ← IO.getStdin
+  let handle ← IO.FS.Handle.mk path .read
+  checkCatInput (some handle)
+  return IO.FS.Stream.ofHandle handle
+
 /-- Render a byte in cat -v notation. Tabs and newlines are handled by the caller. -/
 private def catVisible (output : ByteArray) (byte : UInt8) : ByteArray :=
   let (out, low) := if byte >= 128 then
@@ -122,14 +134,16 @@ def runCat : Applet := fun prog args => do
   let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
   for file in operandsOrStdin files do
     try
+      let input ← catOpen file
+      -- Give the shared runner the checked stream without reopening the path.
       if plain then
-        runByteStream file ByteChunkSize.fourMiB ByteStreamTransducer.identity
+        IO.withStdin input <| runByteStream "-" ByteChunkSize.fourMiB ByteStreamTransducer.identity
       else
         let transducer : ByteStreamTransducer CatState CatState :=
           { initial := state
             step := catChunk opts
             finish := fun current => (ByteArray.empty, current) }
-        state ← runByteStream file chunk transducer
+        state ← IO.withStdin input <| runByteStream "-" chunk transducer
     catch e =>
       if isBrokenPipe e then return exitOk
       reportFileError prog file e

@@ -1,6 +1,6 @@
 /-
 Usage: sed [-n] SCRIPT [FILE]... or sed [-n] -e SCRIPT [-e SCRIPT]... [FILE]...
-Supports p, d, literal s (optional g), and q with at most one numeric address.
+Supports p, d, literal s (optional g and p flags), and q with at most one numeric address.
 -/
 import Lutils.Shared.TextApplet
 
@@ -10,7 +10,7 @@ private inductive SedOp where
   | print
   | delete
   | quit
-  | replace (needle replacement : String) (all : Bool)
+  | replace (needle replacement : String) (all printOnMatch : Bool)
 
 private structure SedCommand where
   first : Nat
@@ -38,12 +38,13 @@ private def parseSed (script : String) : IO SedCommand := do
     | 's' :: delim :: body => do
         let [needle, replacement, flags] := (String.ofList body).splitOn (String.singleton delim)
           | throw (IO.userError "invalid substitution")
-        if needle.isEmpty || (flags != "" && flags != "g") then
+        if needle.isEmpty || !["", "g", "p", "gp", "pg"].contains flags then
           throw (IO.userError "unsupported substitution")
         if needle.toList.any (fun c => ".^$*[\\".toList.contains c) ||
             replacement.contains '\\' then
           throw (IO.userError "expected a literal substitution")
-        pure (SedOp.replace needle (replacement.replace "&" needle) (flags == "g"))
+        pure (SedOp.replace needle (replacement.replace "&" needle)
+          (flags.contains 'g') (flags.contains 'p'))
     | _ => throw (IO.userError "unsupported command")
   return ⟨first, last, op⟩
 
@@ -66,7 +67,11 @@ private def sedCycle (commands : List SedCommand) (silent : Bool) (number : Nat)
         quit := true
         break
     | .print => output := output.push line
-    | .replace needle replacement all => line := sedReplace line needle replacement all
+    | .replace needle replacement all printOnMatch =>
+        -- Even an identity substitution such as s/x/&/p counts as a match.
+        let shouldPrint := printOnMatch && line.contains needle
+        line := sedReplace line needle replacement all
+        if shouldPrint then output := output.push line
   if !silent then output := output.push line
   return (output.toList, quit)
 

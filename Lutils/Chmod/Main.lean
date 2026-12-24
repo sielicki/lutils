@@ -6,7 +6,11 @@ namespace Lutils
 open Posix
 
 def runChmod : Applet := command "chmod MODE FILE..." fun args => do
-  let mode :: paths := args | invalid "missing mode"
+  let (mode, paths) ← match args with
+    | [] | ["--"] => invalid "missing mode"
+    -- Pass the separator on to forPaths so every path remains literal.
+    | "--" :: mode :: paths => pure (mode, "--" :: paths)
+    | mode :: paths => pure (mode, paths)
   let mut bits := 0
   if mode.isEmpty then invalid "expected an octal mode"
   for digit in mode.toList do

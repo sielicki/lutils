@@ -77,7 +77,7 @@ def formatScaled (value : Int) (scale : Nat) : String :=
 
 inductive SeqFormatKind where
   | fixed
-  | general
+  | general (upper : Bool)
 
 structure SeqFormat where
   leading : String
@@ -88,7 +88,7 @@ structure SeqFormat where
   plus : Bool := false
   space : Bool := false
   zero : Bool := false
-  kind : SeqFormatKind := .general
+  kind : SeqFormatKind := .general false
 
 /-- The three required numbers after applying `seq`'s positional defaults. -/
 structure SeqRange where
@@ -163,7 +163,8 @@ def parseSeqFormat (format : String) : Except String SeqFormat := Id.run do
         return .error s!"format '{format}' ends in %"
       let kind ← match chars[i]? with
         | some 'f' => pure SeqFormatKind.fixed
-        | some 'g' => pure SeqFormatKind.general
+        | some 'g' => pure (SeqFormatKind.general false)
+        | some 'G' => pure (SeqFormatKind.general true)
         | _ => return .error s!"format '{format}' has an unknown % directive"
       i := i + 1
       spec := some { leading := before, trailing := "", width := widthDigits.toNat?.getD 0,
@@ -172,18 +173,42 @@ def parseSeqFormat (format : String) : Except String SeqFormat := Id.run do
   | none => return .error s!"format '{format}' has no % directive"
   | some s => return .ok { s with trailing := after }
 
+/-- Drop low decimal digits, rounding exact halfway cases to even. -/
+private def roundSeqDigits (value dropped : Nat) : Nat :=
+  let divisor := 10 ^ dropped
+  let whole := value / divisor
+  let twiceRest := 2 * (value % divisor)
+  if twiceRest > divisor || (twiceRest == divisor && whole % 2 == 1) then whole + 1
+  else whole
+
+private def compactSeqDecimal (value scale : Nat) : String :=
+  if scale == 0 then toString value
+  else (((formatScaled value scale).dropEndWhile '0').dropEndWhile '.').copy
+
+/-- Choose %g notation after rounding, since a carry can change the exponent. -/
+private def renderSeqGeneral (value scale precision : Nat) (upper : Bool) : String :=
+  if value == 0 then "0"
+  else
+    let precision := max 1 precision
+    let dropped := (toString value).length - precision
+    let rounded := roundSeqDigits value dropped
+    let places := (toString rounded).length - 1
+    let exponent : Int := (places : Int) + dropped - scale
+    if exponent < -4 || exponent >= (precision : Int) then
+      let marker := if upper then "E" else "e"
+      let sign := if exponent < 0 then "-" else "+"
+      compactSeqDecimal rounded places ++ marker ++ sign ++ padLeft 2 '0' (toString exponent.natAbs)
+    else
+      compactSeqDecimal (rounded * 10 ^ (dropped - scale)) (scale - dropped)
+
 def renderSeqFormat (spec : SeqFormat) (value : Int) (scale : Nat)
     (negativeZero : Bool) : String :=
-  let precision := match spec.kind with
-    | .fixed => spec.precision.getD 6
-    | .general => scale
-  let absValue : Nat := value.natAbs
-  let rounded : Nat :=
-    if scale > precision then
-      let divisor := 10 ^ (scale - precision)
-      (absValue + divisor / 2) / divisor
-    else absValue * 10 ^ (precision - scale)
-  let body := formatScaled rounded precision
+  let precision := spec.precision.getD 6
+  let body := match spec.kind with
+    | .fixed =>
+        let rounded := roundSeqDigits value.natAbs (scale - precision)
+        formatScaled (rounded * 10 ^ (precision - scale)) precision
+    | .general upper => renderSeqGeneral value.natAbs scale precision upper
   let sign := if value < 0 || negativeZero then "-"
               else if spec.plus then "+" else if spec.space then " " else ""
   let signed := sign ++ body
