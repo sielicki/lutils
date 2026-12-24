@@ -5,13 +5,20 @@ namespace Lutils
 
 open Linux
 
-def runLscpu : Applet := linuxApplet "lscpu [--parse=CPU]" fun args => do
-  let online ← cpuSet "online"
+/-- Show a CPU summary, parse online CPU IDs, or list all present IDs in an extended table. -/
+def runLscpu : Applet := linuxApplet "lscpu [-p=CPU | --parse=CPU | -e=CPU | --extended=CPU]" fun args => do
   match args with
   | ["--parse=CPU"] | ["-p=CPU"] =>
+      let online ← cpuSet "online"
       IO.println "# CPU"
       for n in ← cpuIds online do IO.println n
+  | ["--extended=CPU"] | ["-e=CPU"] =>
+      let present ← cpuIds (← cpuSet "present")
+      let labels := "CPU" :: present.map toString
+      let width := labels.foldl (fun w label => max w label.length) 0
+      for label in labels do IO.println (padLeft width ' ' label)
   | [] =>
+      let online ← cpuSet "online"
       let info ← rows "/proc/cpuinfo"
       IO.println s!"Architecture: {architecture}"
       IO.println s!"CPU(s): {(← cpuIds (← cpuSet "present")).length}"
