@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
 mem = Path("/proc/meminfo").read_text().splitlines()
 total_kib = int(next(line for line in mem if line.startswith("MemTotal:")).split()[1])
 assert int(run("free", "-b").splitlines()[1].split()[1]) == total_kib * 1024
-assert f"{total_kib} K MemTotal" in run("vmstat", "-s")
+assert run("vmstat", "-s").splitlines()[0] == f"{total_kib:13d} K total memory"
 assert "HugePages_Total:" in run("hugetop", "-o")
 with tempfile.TemporaryDirectory() as directory:
     slab = Path(directory) / "slabinfo"
