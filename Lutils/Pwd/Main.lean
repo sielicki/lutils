@@ -8,12 +8,22 @@ inductive PwdMode where
   | physical
   deriving BEq
 
-/-- `pwd [-L | -P]`: print the working directory. `-L` (default) prefers a
-sane `$PWD`; `-P` always uses the physical directory. -/
+/-- Preserve a logical spelling only when it resolves to the current directory. -/
+private def logicalPwd (cwd : System.FilePath) : IO String := do
+  let some pwd ← IO.getEnv "PWD" | return toString cwd
+  let path : System.FilePath := pwd
+  if !path.isAbsolute || path.components.any (fun part => part == "." || part == "..") then
+    return toString cwd
+  match ← (IO.FS.realPath path).toBaseIO with
+  | .ok resolved => return if resolved == cwd then pwd else toString cwd
+  | .error _ => return toString cwd
+
+/-- GNU `pwd` defaults to physical paths unless POSIXLY_CORRECT is set. -/
 def runPwd : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "pwd [-LP]" args then return code
   let (opts, pos) := splitDoubleDash args
-  let mut mode := PwdMode.logical
+  let mut mode := if (← IO.getEnv "POSIXLY_CORRECT").isSome then
+    PwdMode.logical else PwdMode.physical
   let mut hasOperand := !pos.isEmpty
   for a in opts do
     if a == "-P" || a == "--physical" then
@@ -29,18 +39,8 @@ def runPwd : Applet := fun prog args => do
   if hasOperand then
     reportError prog "ignoring non-option arguments"
   try
-    let dir ←
-      if mode == .physical then
-        pure (toString (← IO.Process.getCurrentDir))
-      else
-        match ← IO.getEnv "PWD" with
-        | some pwd =>
-            let sane ← if pwd.startsWith "/" then System.FilePath.isDir pwd else pure false
-            if sane then
-              pure pwd
-            else
-              pure (toString (← IO.Process.getCurrentDir))
-        | none => pure (toString (← IO.Process.getCurrentDir))
+    let cwd ← IO.Process.getCurrentDir
+    let dir ← if mode == .logical then logicalPwd cwd else pure (toString cwd)
     IO.println dir
     return exitOk
   catch e =>
