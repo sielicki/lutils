@@ -54,3 +54,9 @@ subset of the supported behavior on the GitHub Linux runner.
 
 - `watch` executes a command directly without a shell. It prints successive snapshots to stdout. Use `-t` to suppress titles, `-n` for the interval (minimum 100 ms), and `--count N` to stop after N runs and return the last command’s exit code.
 - `dmesg -F FILE` displays a saved syslog-format kernel log, stripping leading priority tags unless `-r` is given. Reading the live ring buffer is unsupported.
+
+## Device tables
+
+- `lsblk` lists device names, major/minor numbers and KiB counts from the partitions table. `-b` converts those KiB counts to bytes. The output is flat.
+- `fdisk -l` reports Linux disk sector counts. With files or devices it reads only the first sector and lists nonempty MBR entries, with decimal partition types. GPT decoding, extended partitions and all writes are unsupported.
+- `lsmem` shows unmerged physical memory block ranges in decimal bytes and their states from sysfs. `-o RANGE` selects just the intervals.

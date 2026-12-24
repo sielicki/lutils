@@ -83,3 +83,22 @@ with tempfile.TemporaryDirectory() as directory:
     log.write_bytes(b"<6>[1] booted\n<3>failure > detail\n")
     assert run("dmesg", "--file", log) == "[1] booted\nfailure > detail\n"
     assert run("dmesg", "-r", "-F", log) == log.read_text()
+
+partitions = Path("/proc/partitions").read_text().splitlines()
+devices = {line.split()[-1] for line in partitions[1:] if line.strip()}
+assert devices and {line.split()[0] for line in run("lsblk").splitlines()[1:]} == devices
+with tempfile.TemporaryDirectory() as directory:
+    image = Path(directory) / "disk.img"
+    mbr = bytearray(512)
+    mbr[510:] = b"\x55\xaa"
+    mbr[450] = 0x83
+    mbr[454:458] = (2048).to_bytes(4, "little")
+    mbr[458:462] = (4096).to_bytes(4, "little")
+    image.write_bytes(mbr)
+    assert "1 2048 6143 4096 131" in run("fdisk", "-l", image)
+    assert image.read_bytes() == mbr
+ranges = run("lsmem", "-o", "RANGE").splitlines()
+assert ranges[0] == "RANGE" and len(ranges) > 1
+first, last = map(int, ranges[1].split("-"))
+size = int(Path("/sys/devices/system/memory/block_size_bytes").read_text(), 16)
+assert last - first + 1 == size
