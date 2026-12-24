@@ -25,10 +25,22 @@ private def ctrlaltdelMode (args : List String) : IO Unit := do
 def runCtrlaltdel : Applet := fun prog args => do
   let (before, _) := splitDoubleDash args
   if let some opt := before.find? (fun a => a.startsWith "-" && a != "-") then
-    if opt == "--help" || opt.startsWith "-h" then return ← helpAndExit prog ctrlaltdelUsage
-    if opt == "--version" || opt.startsWith "-V" then return ← versionAndExit prog
+    if opt.startsWith "-h" then return ← helpAndExit prog ctrlaltdelUsage
+    if opt.startsWith "-V" then return ← versionAndExit prog
     if opt.startsWith "--" then
-      reportError prog s!"unrecognized option '{opt}'"
+      let name := (opt.splitOn "=").headD opt
+      match ["--version", "--help"].filter (·.startsWith name) with
+      | [] => reportError prog s!"unrecognized option '{opt}'"
+      | [full] =>
+          if name != opt then
+            reportError prog s!"option '{full}' doesn't allow an argument"
+          else if full == "--help" then
+            return ← helpAndExit prog ctrlaltdelUsage
+          else
+            return ← versionAndExit prog
+      | choices =>
+          let names := " ".intercalate (choices.map fun s => s!"'{s}'")
+          reportError prog s!"option '{opt}' is ambiguous; possibilities: {names}"
     else
       reportError prog s!"invalid option -- '{(opt.drop 1).take 1}'"
     IO.eprintln s!"Try '{prog} --help' for more information."
