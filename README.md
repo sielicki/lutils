@@ -54,8 +54,8 @@ implementations and published project examples, rather than every command the
 original suite has ever provided.
 
 “Yes” means the applet has working command-specific behavior. For example,
-`tar` can list an archive or stream a member to stdout. Extraction to disk
-is still unsupported. The coverage column describes the reference corpus.
+`tar` can list an archive, stream a member to stdout, or extract new regular
+files in the current directory. The coverage column describes the reference corpus.
 A basic case may exercise only argument validation. The
 [reference report](tests/STATUS.md) records observed results including failures.
 [Focused applet checks](tests/applets) run separately on pull requests.

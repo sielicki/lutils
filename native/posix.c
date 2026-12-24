@@ -297,6 +297,34 @@ error:;
     return result;
 }
 
+// Lean has checked the single-component name. Keep incomplete files private
+// and never look up the destination again, even on failure.
+Result lu_tar_extract(Arg path, Arg contents, uint32_t mode) {
+    int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC;
+    int fd = open(lean_string_cstr(path), flags, 0000);
+    if (fd < 0) return sys_error();
+
+    const uint8_t *bytes = lean_sarray_cptr(contents);
+    size_t left = lean_sarray_size(contents);
+    while (left) {
+        ssize_t n = write(fd, bytes, left);
+        if (n < 0 && errno == EINTR) continue;
+        if (!n) errno = EIO;
+        if (n <= 0) goto error;
+        bytes += n;
+        left -= n;
+    }
+    // The applet runs serially. Briefly tighten the mask to read its value.
+    mode_t mask = umask(0777);
+    umask(mask);
+    if (fchmod(fd, mode & 0777 & ~mask)) goto error;
+    return close(fd) ? sys_error() : done();
+error:;
+    Result error = sys_error();
+    close(fd);
+    return error;
+}
+
 Result lu_group_name(uint32_t gid) {
     struct group *g = getgrgid(gid);
     return g ? text(g->gr_name) : number(gid);
