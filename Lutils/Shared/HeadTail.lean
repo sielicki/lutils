@@ -160,16 +160,21 @@ def parseHeadTail (kind : HeadTailKind) (prog : String) (args : List String) :
   opts := { opts with files := filesRev.reverse }
   return .ok opts
 
-/-- The first `n` delimiter-terminated lines, or all bytes if fewer occur. -/
-def headLinePrefix (data : ByteArray) (delimiter : UInt8) (n : Nat) : ByteArray := Id.run do
-  if n == 0 then return ByteArray.empty
-  let mut seen := 0
+/-- Select through the requested delimiter and carry the remaining count
+to the next chunk. A delimiter at the very end can also finish the read. -/
+private def headLineChunk (data : ByteArray) (delimiter : UInt8) (n : Nat) :
+    ByteArray × Nat := Id.run do
+  if n == 0 then return (ByteArray.empty, 0)
+  let mut remaining := n
   for h : i in [:data.size] do
     if data[i] == delimiter then
-      seen := seen + 1
-      if seen == n then
-        return data.extract 0 (i + 1)
-  return data
+      remaining := remaining - 1
+      if remaining == 0 then return (data.extract 0 (i + 1), 0)
+  return (data, remaining)
+
+/-- The first `n` delimiter-terminated lines, or all bytes if fewer occur. -/
+def headLinePrefix (data : ByteArray) (delimiter : UInt8) (n : Nat) : ByteArray :=
+  (headLineChunk data delimiter n).1
 
 /-- The last `n` lines, scanning backward without storing every line end. -/
 def tailLineSuffix (data : ByteArray) (delimiter : UInt8) (n : Nat) : ByteArray := Id.run do
