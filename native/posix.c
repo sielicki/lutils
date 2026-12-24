@@ -152,6 +152,16 @@ Result lu_statvfs(Arg path) {
     return text(buf);
 }
 
+// Compare identities because a bind mount of / has its own canonical path.
+Result lu_rm_check_directory(Arg path) {
+    struct stat dir, root;
+    if (stat("/", &root) || lstat(lean_string_cstr(path), &dir)) return sys_error();
+    if (!S_ISDIR(dir.st_mode)) return failure("Not a directory");
+    if (dir.st_dev == root.st_dev && dir.st_ino == root.st_ino)
+        return failure("refusing to remove the root directory");
+    return done();
+}
+
 Result lu_sync_all(void) {
     sync();
     return done();
