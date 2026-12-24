@@ -9,6 +9,11 @@ full corpus for applets listed in the workflow. Add an applet to that list
 when its reference cases pass in both locales. The explicit list keeps a
 regression visible even if the status report is regenerated.
 
+The Lean action restores `.lake` from a previous build with the same platform,
+toolchain and manifest. Lake then checks which targets need rebuilding.
+The reference tests run on every PR update, with up to four groups at once.
+Each line in the workflow’s applet list is one group.
+
 The optimized LLVM build and the full corpus remain separate checks.
 
 ## Full conformance run
