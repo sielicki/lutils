@@ -396,7 +396,16 @@ Result lu_launch(Arg mode, Arg option, Arg args) {
     } else if (!strcmp(op, "nohup")) {
         if (detach_tty()) goto error;
     } else if (!strcmp(op, "chroot")) {
-        if (chroot(value) || chdir("/")) goto error;
+        if (chroot(value)) goto error;
+        // After changing root, never return to the runtime with a different filesystem.
+        if (chdir("/")) {
+            dprintf(STDERR_FILENO, "chroot: cannot chdir to root directory: %s\n", strerror(errno));
+            _exit(125);
+        }
+        execvp(argv[0], argv);
+        int err = errno;
+        dprintf(STDERR_FILENO, "chroot: failed to run command '%s': %s\n", argv[0], strerror(err));
+        _exit(err == ENOENT ? 127 : 126);
     } else {
         free(argv);
         return failure("unsupported launch mode");
