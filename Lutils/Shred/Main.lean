@@ -2,18 +2,22 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
+@[extern "lu_shred_open"] private opaque openTarget (path : @& String) : IO (UInt32 × UInt64)
+@[extern "lu_shred_write"] private opaque writeChunk (fd : UInt32) (size offset : UInt64)
+    (bytes : @& ByteArray) : IO Unit
+@[extern "lu_shred_sync"] private opaque syncTarget (fd : UInt32) : IO Unit
+@[extern "lu_shred_close"] private opaque closeTarget (fd : UInt32) : IO Unit
 
-private def overwritePass (h : IO.FS.Handle) (size : Nat) (zero : Bool) : IO Unit := do
-  h.rewind
-  let mut remaining := size
-  while remaining > 0 do
-    let count := min 65536 remaining
+private def overwritePass (fd : UInt32) (size : UInt64) (zero : Bool) : IO Unit := do
+  let mut offset := 0
+  while offset < size.toNat do
+    let count := min 65536 (size.toNat - offset)
     let bytes ← if zero then pure (ByteArray.mk (Array.replicate count 0))
       else IO.getRandomBytes count.toUSize
     unless bytes.size == count do throw (IO.userError "short random read")
-    h.write bytes
-    remaining := remaining - count
-  h.flush
+    writeChunk fd size offset.toUInt64 bytes
+    offset := offset + count
+  syncTarget fd
 
 private def parseIterations (raw : String) : IO Nat := do
   let some n := raw.toNat? | throw (IO.userError "invalid iteration count")
@@ -44,13 +48,12 @@ def runShred : Applet := fun prog args => do
       | [] => break
     let [file] := rest | throw (IO.userError "missing file")
     if file.startsWith "-" then throw (IO.userError "expected a file operand")
-    let path : System.FilePath := file
-    let md ← path.symlinkMetadata
-    unless md.type == .file && md.numLinks == 1 do
-      throw (IO.userError "requires a regular file with one link")
-    let h ← IO.FS.Handle.mk path .readWrite
-    for _ in [:count] do overwritePass h md.byteSize.toNat false
-    if zero then overwritePass h md.byteSize.toNat true
+    let (fd, size) ← openTarget file
+    try
+      for _ in [:count] do overwritePass fd size false
+      if zero then overwritePass fd size true
+    finally
+      closeTarget fd
     return exitOk
   catch e =>
     reportError prog (describeError e)
