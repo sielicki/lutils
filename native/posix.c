@@ -137,6 +137,13 @@ Result lu_groups(void) {
     return r;
 }
 
+// Linux reports st_blocks in 512-byte units, including for symlinks.
+Result lu_du_blocks(Arg path) {
+    struct stat s;
+    if (lstat(lean_string_cstr(path), &s)) return sys_error();
+    return lean_io_result_mk_ok(lean_box_uint64((uint64_t)s.st_blocks));
+}
+
 Result lu_group_name(uint32_t gid) {
     struct group *g = getgrgid(gid);
     return g ? text(g->gr_name) : number(gid);
