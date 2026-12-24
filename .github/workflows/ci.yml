@@ -44,12 +44,15 @@ jobs:
       - name: Run GNU suites and imported uutils tests
         run: nix develop --command python3 tests/conformance.py --no-build --source legacy
 
+      # NetBSD cat -be pads blank lines. Gate the GNU and uutils behavior here.
       # One invocation per line. Every case runs in a fresh temporary directory.
       - name: Check applets with passing reference suites
         run: |
           nix develop --command xargs -P 4 -L 1 python3 tests/conformance.py --no-build <<'CASES'
           --util b2sum --util basename --util cmp --util echo --util false
           --util base32 --util basenc --util dirname --util true
+          --source gnu --util cat
+          --source uutils --util cat
           --util base64 --util comm --util cut --util paste --util sort
           --util cksum --util expand --util grep --util head --util printenv
           --util md5sum --util rev --util rm --util rmdir --util tac
