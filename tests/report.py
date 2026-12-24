@@ -182,7 +182,7 @@ def render(counts: dict, suite_cases: dict[str, int],
                   if {case.family for case in all_cases if case.util == util} == {"basic"}}
     lines = ["# Utility test status", "",
              f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} "
-             "with `nix develop --command uv run tests/report.py --output tests/STATUS.md`.", "",
+             "by [the full conformance report generator](report.py).", "",
              f"**{totals[0]}/{totals[1]} checks pass.** "
              f"Coverage: {len(tested)}/{len(unique)} distinct utilities have tests; "
              f"{len(implemented & tested)}/{len(implemented)} implemented utilities "

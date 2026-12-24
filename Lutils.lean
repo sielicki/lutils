@@ -3,8 +3,6 @@ lutils: Unix utilities reimplemented in Lean 4.
 
 This root module re-exports each tracked utility and provides the dispatch
 table used by the multicall binary (`Main.lean`) and by `lutils --list`.
-Unimplemented utilities dispatch to a failing stub so conformance tests can
-invoke them before their implementation is written.
 -/
 import Lutils.Arch.Main
 import Lutils.B2sum.Main
