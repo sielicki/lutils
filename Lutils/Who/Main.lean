@@ -1,16 +1,32 @@
-/- who [-q|--count] [FILE] lists login sessions, or their names and total count. -/
+/- who [-q|--count] [--] [FILE] lists login sessions, or their names and total count. -/
 import Lutils.Shared.Posix
 
 namespace Lutils
 
 open Posix
 
-def runWho : Applet := command "who [-q|--count] [FILE]" fun args => do
+private def whoOptionError (message : String) : IO Unit :=
+  invalid s!"{message}\nTry 'who --help' for more information."
+
+def runWho : Applet := command "who [-q|--count] [--] [FILE]" fun args => do
   let (before, after) := splitDoubleDash args
-  let (flags, files) := before.partition fun arg => arg == "-q" || arg == "--count"
-  if files.any (fun arg => arg.startsWith "-" && arg != "-") then invalid "unsupported option"
-  let rows ← sessions (files ++ after) false
-  if flags.isEmpty then
+  let mut count := false
+  let mut files : List String := []
+  for arg in before do
+    if arg == "-" || !arg.startsWith "-" then
+      files := arg :: files
+    else if arg == "--count" then
+      count := true
+    else if arg.startsWith "--count=" then
+      whoOptionError "option '--count' doesn't allow an argument"
+    else if arg.startsWith "--" then
+      whoOptionError s!"unrecognized option '{arg}'"
+    else
+      for c in arg.toList.drop 1 do
+        if c != 'q' then whoOptionError s!"invalid option -- '{c}'"
+        count := true
+  let rows ← sessions (files.reverse ++ after) false
+  if !count then
     for line in rows do IO.println line
   else
     let names := rows.map fun row => ((row.splitOn "\t").headD "").trimAsciiEnd.copy
