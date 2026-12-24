@@ -6,12 +6,13 @@ namespace Lutils
 
 open System (FilePath)
 
-/-- `cp [-rRf] SOURCE... DEST` (subset: no symlinks/preserve yet). -/
+/-- `cp [-rRfin] SOURCE... DEST` (subset: no symlinks/preserve yet). -/
 def runCp : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "cp [OPTION]... SOURCE... DEST" args then
     return code
   let (before, positional) := splitDoubleDash args
   let mut recursive := false
+  let mut policy := CopyPolicy.overwrite
   let mut filesRev : List String := []
   for a in before do
     if a == "-" then
@@ -21,7 +22,8 @@ def runCp : Applet := fun prog args => do
       | "--recursive" => recursive := true
       | "--force" => pure ()
       | "--verbose" => pure ()
-      | "--interactive" => pure ()
+      | "--interactive" => policy := .interactive
+      | "--no-clobber" => policy := .noClobber
       | "--archive" => recursive := true
       | _ =>
           reportError prog s!"invalid option -- '{a}'"
@@ -30,7 +32,9 @@ def runCp : Applet := fun prog args => do
       for c in a.toList.drop 1 do
         match c with
         | 'r' | 'R' | 'a' => recursive := true
-        | 'f' | 'i' | 'v' | 'n' | 'u' => pure ()
+        | 'i' => policy := .interactive
+        | 'n' => policy := .noClobber
+        | 'f' | 'v' | 'u' => pure ()
         | _ =>
             reportError prog s!"invalid option -- '{c}'"
             return exitFail
@@ -67,13 +71,14 @@ def runCp : Applet := fun prog args => do
               let target ← copyDest p dstPath
               match ← copyConflict? p target md.type with
               | some .sameFile =>
+                  if policy == .noClobber && md.type == .file then continue
                   reportError prog s!"'{src}' and '{target}' are the same file"
                   status := exitFail
               | some .insideSource =>
                   reportError prog s!"cannot copy '{src}' into itself, '{target}'"
                   status := exitFail
               | none =>
-                  let code ← copyRecursive prog p target
+                  let code ← copyRecursive prog p target policy
                   if code != exitOk then status := exitFail
       return status
 
