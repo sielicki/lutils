@@ -6,10 +6,28 @@ namespace Lutils
 
 open Linux
 
-def runPgrep : Applet := linuxApplet "pgrep [-x] [-l] [-c] PATTERN" fun args => do
-  let pattern :: revFlags := args.reverse | usageError
-  if pattern.startsWith "-" then usageError
-  unless revFlags.all (fun arg => ["-x", "-l", "-c"].contains arg) do usageError
+/-- Match process names, optionally limiting results to direct children of the
+    PIDs given by `-P` or `--parent`. A parent list can be used without a pattern. -/
+def runPgrep : Applet := linuxApplet "pgrep [-x] [-l] [-c] [-P PID[,PID...]] [PATTERN]" fun args => do
+  let mut rest := args
+  let mut parents : List String := []
+  let mut exactName := false
+  let mut listName := false
+  let mut countOnly := false
+  repeat
+    match rest with
+    | "-x" :: tail => exactName := true; rest := tail
+    | "-l" :: tail => listName := true; rest := tail
+    | "-c" :: tail => countOnly := true; rest := tail
+    | "-P" :: ids :: tail | "--parent" :: ids :: tail =>
+        let pids ← (ids.splitOn ",").mapM number
+        parents := pids.map toString ++ parents
+        rest := tail
+    | _ => break
+  let pattern ← match rest with
+    | [] => if parents.isEmpty then usageError else pure ".*"
+    | [arg] => if arg.startsWith "-" then usageError else pure arg
+    | _ => usageError
   let regex ← match grepCompileRegex true pattern.toUTF8 with
     | .ok value => pure value
     | .error msg => throw (IO.userError msg)
@@ -17,15 +35,16 @@ def runPgrep : Applet := linuxApplet "pgrep [-x] [-l] [-c] PATTERN" fun args => 
   let mut count := 0
   for row in ← processes do
     if row.pid == self then continue
+    if !parents.isEmpty && !parents.contains row.ppid then continue
     let bytes := row.name.toUTF8
-    let ok := if revFlags.contains "-x" then
+    let ok := if exactName then
       ({regex with startAnchor := true, endAnchor := true} : GrepRegex).matches bytes
       else regex.matches bytes
     if ok then
       count := count + 1
-      unless revFlags.contains "-c" do
-        IO.println (if revFlags.contains "-l" then s!"{row.pid} {row.name}" else toString row.pid)
-  if revFlags.contains "-c" then IO.println count
+      unless countOnly do
+        IO.println (if listName then s!"{row.pid} {row.name}" else toString row.pid)
+  if countOnly then IO.println count
   return if count == 0 then exitFail else exitOk
 
 abbrev PgrepApplet := AppletTag "pgrep" runPgrep
