@@ -19,7 +19,7 @@ private def ptxField (words : List String) (room : Nat) (isLeft : Bool) : String
 def runPtx : Applet := TextApplet.run "ptx [-f] [-w WIDTH] [FILE]..." fun args => do
   let opts ← TextApplet.parse args ["-f"] ["-w"]
   let width ← TextApplet.width opts "72"
-  -- The three-space gap belongs to the left half. GNU reserves two
+  -- GNU emits a leading gap even without reference text, and reserves two
   -- columns in each half for possible truncation marks.
   let half := width / 2
   let leftWidth := half - 3
@@ -29,7 +29,7 @@ def runPtx : Applet := TextApplet.run "ptx [-f] [-w WIDTH] [FILE]..." fun args =
     for (word, i) in words.zipIdx do
       let left := ptxField (words.take i).reverse (leftWidth - 2) true
       let right := ptxField (words.drop i) (half - 2) false
-      let context := padLeft leftWidth ' ' left ++ "   " ++ right
+      let context := "   " ++ padLeft leftWidth ' ' left ++ "   " ++ right
       let key := if opts.has "-f" then word.toLower else word
       entries := (key, context) :: entries
   for entry in entries.reverse.mergeSort (fun a b => a.1 ≤ b.1) do
