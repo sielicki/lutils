@@ -47,6 +47,58 @@ Result lu_readlink(Arg path) {
     return failure("symbolic link target too long");
 }
 
+#include <limits.h>
+#include <regex.h>
+
+// Each sed substitution owns one compiled ERE for the lifetime of the script.
+static void sed_regex_free(void *data) {
+    regfree(data);
+    free(data);
+}
+
+static void sed_regex_foreach(void *data, Arg visit) {} // No Lean references.
+static lean_external_class sed_regex_class = {sed_regex_free, sed_regex_foreach};
+
+Result lu_sed_compile(Arg pattern, uint8_t last_group) {
+    regex_t *re = malloc(sizeof *re);
+    if (!re) return failure("out of memory");
+    int rc = regcomp(re, lean_string_cstr(pattern), REG_EXTENDED);
+    if (rc) {
+        char message[256];
+        regerror(rc, re, message, sizeof message);
+        free(re);
+        return failure(message);
+    }
+    if (last_group > re->re_nsub) {
+        sed_regex_free(re);
+        return failure("invalid back-reference in substitution");
+    }
+    return lean_io_result_mk_ok(lean_alloc_external(&sed_regex_class, re));
+}
+
+// Return byte offsets for the whole match followed by captures 1 through 9.
+// REG_STARTEND keeps offsets relative to the original line on repeat searches.
+Result lu_sed_find(Arg regex, Arg line, size_t start) {
+    size_t size = lean_string_size(line) - 1;
+    if (size > INT_MAX || start > size) return failure("invalid regex search range");
+    regex_t *re = lean_get_external_data(regex);
+    regmatch_t groups[10];
+    size_t count = re->re_nsub < 9 ? re->re_nsub + 1 : 10;
+    groups[0].rm_so = start;
+    groups[0].rm_eo = size;
+    int flags = REG_STARTEND | (start ? REG_NOTBOL : 0);
+    int rc = regexec(re, lean_string_cstr(line), count, groups, flags);
+    if (rc == REG_NOMATCH) return lean_io_result_mk_ok(lean_mk_empty_array());
+    if (rc) return failure("regex search failed");
+    lean_object *bounds = lean_alloc_array(2 * count, 2 * count);
+    for (size_t i = 0; i < count; i++) {
+        // An optional group that did not participate expands to the empty string.
+        lean_array_set_core(bounds, 2 * i, lean_box(groups[i].rm_so < 0 ? 0 : groups[i].rm_so));
+        lean_array_set_core(bounds, 2 * i + 1, lean_box(groups[i].rm_eo < 0 ? 0 : groups[i].rm_eo));
+    }
+    return lean_io_result_mk_ok(bounds);
+}
+
 Result lu_identity(Arg field) {
     const char *key = lean_string_cstr(field);
     if (!strcmp(key, "login")) {
