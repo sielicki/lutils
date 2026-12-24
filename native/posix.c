@@ -66,6 +66,10 @@ static int numeric_id(const char *s, unsigned *value) {
     return 1;
 }
 
+Result lu_symlink(Arg target, Arg path) {
+    return symlink(lean_string_cstr(target), lean_string_cstr(path)) ? sys_error() : done();
+}
+
 Result lu_chown(Arg path, Arg owner, Arg group) {
     const char *user = lean_string_cstr(owner), *grp = lean_string_cstr(group);
     unsigned uid = -1, gid = -1;
