@@ -60,3 +60,9 @@ check("dircolors", "-b", "-", data=b"DIR 01;34\n.txt 31\n",
 
 check("sed", "-n", "2,3p", data=b"a\nb\nc\nd\n", out=b"b\nc\n")
 check("sed", "-e", "1d", "-e", "s/a/A/g", data=b"a\naba\na", out=b"AbA\nA")
+
+files = {"a": b"same\none\n", "b": b"same\ntwo\n"}
+check("diff", "a", "b", files=files, code=1, out=b"2c2\n< one\n---\n> two\n")
+check("diff", "-u", "a", "b", files=files, code=1,
+      out=b"--- a\n+++ b\n@@ -1,2 +1,2 @@\n same\n-one\n+two\n")
+check("sdiff", "-s", "-w", "15", "a", "b", files=files, code=1, out=b"one    | two\n")

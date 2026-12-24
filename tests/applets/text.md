@@ -33,3 +33,6 @@ as UTF-8 using the repository's fallback for malformed data.
 - `dircolors` emits sh or csh assignments from a small built-in table or simple keyword and extension rules.
 
 - `sed` accepts `-n`, repeated `-e`, numeric addresses and ranges, `p`, `d` and literal `s/old/new/g` with optional `g`. In-place edits and regular expressions are unsupported.
+
+- `diff` detects equality, supports brief mode and renders one changed region in normal or full-context unified format. `-b` checks whitespace-normalized equality.
+- `sdiff` compares corresponding line numbers with a configurable display width and optional common-line suppression. These tools do not compute a minimal edit script.
