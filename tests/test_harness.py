@@ -12,11 +12,18 @@ from unittest.mock import patch
 from corpus import Case, permute_locales, run_cases
 from differential import compare, decode_case, encode_case, mutate
 from reference import ExecutionTimeout, execute, snapshot
-from report import check_case
+from report import case_key, check_case
 import random
 
 
 class HarnessTests(unittest.TestCase):
+    def test_report_distinguishes_logical_working_directories(self):
+        logical = Case("gnu", "pwd", "logical", ("-L",), pwd_suffix="alias")
+        stale = Case("gnu", "pwd", "stale", ("-L",), pwd_suffix="other")
+        same = Case("uutils", "pwd", "logical", ("-L",), pwd_suffix="alias")
+        self.assertNotEqual(case_key(logical), case_key(stale))
+        self.assertEqual(case_key(logical), case_key(same))
+
     def test_case_round_trip_preserves_binary_inputs(self):
         case = Case("gnu", "cat", "binary", stdin=b"a\x00\xff\n",
                     files=(("input", b"\x00\xff"),), dirs=("empty",),
