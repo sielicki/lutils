@@ -69,6 +69,11 @@ with subprocess.Popen(["sleep", "15"]) as child:
         pid = str(child.pid)
         run("kill", "-0", pid)
         run("skill", "-0", "-p", pid)
+        run("skill", pid, "-p", pid, status=1)
+        assert child.poll() is None
+        old = os.getpriority(os.PRIO_PROCESS, child.pid)
+        run("renice", "19", pid, "invalid", status=1)
+        assert os.getpriority(os.PRIO_PROCESS, child.pid) == old
         run("kill", "-0", "0", status=1)
         level = min(19, os.getpriority(os.PRIO_PROCESS, child.pid) + 1)
         run("renice", "-n", str(level), "-p", pid)
@@ -82,6 +87,7 @@ name = f"lut{os.getpid()}"
 assert libc.prctl(15, name.encode(), 0, 0, 0) == 0
 run("pkill", "-0", "-x", name)
 
+assert run("nohup", "printf", "%s", "--help") == "--help"
 assert run("nice") == str(os.getpriority(os.PRIO_PROCESS, 0))
 assert run("nice", "-n", "0", "printf", "ok") == "ok"
 assert run("nohup", "sh", "-c", "kill -HUP $$; printf alive") == "alive"

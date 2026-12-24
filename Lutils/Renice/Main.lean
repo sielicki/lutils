@@ -10,7 +10,9 @@ def runRenice : Applet := command "renice [-n] PRIORITY [-p] PID..." fun args =>
   let level :: ids := rest | invalid "missing priority"
   let pids := if ids.head? == some "-p" then ids.drop 1 else ids
   if pids.isEmpty then invalid "missing process ID"
-  for pid in pids do changePriority pid level
+  let shifted ← priority level
+  let targets ← pids.mapM processId
+  for pid in targets do setPriority pid shifted
 
 /-- Multicall registration for `renice`. -/
 abbrev ReniceApplet := AppletTag "renice" runRenice

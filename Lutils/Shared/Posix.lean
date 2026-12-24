@@ -6,7 +6,7 @@ namespace Lutils.Posix
 
 /-- Centralize help, version, and reporting of errors from the OS. -/
 def command (usage : String) (body : List String → IO Unit) : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog usage args then return code
+  if let some code ← handleMetaFlags prog usage (args.take 1) then return code
   try
     body args
     return exitOk
