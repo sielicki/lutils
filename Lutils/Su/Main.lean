@@ -1,22 +1,21 @@
 /- su utility. -/
 import Lutils.Shared.Posix
+import Lutils.Shared.TextApplet
 
 namespace Lutils
 
 open Posix
 
-/-- `su CURRENT_USER [-c COMMAND | --command COMMAND | --command=COMMAND]`.
-The option may also precede the user. No authentication or account changes. -/
-def runSu : Applet := command "su CURRENT_USER [-c COMMAND | --command COMMAND | --command=COMMAND]" fun args => do
-  match args with
-  | [user] => accountShell "shell" user ""
-  | ["-c", cmd, user] | ["--command", cmd, user]
-  | [user, "-c", cmd] | [user, "--command", cmd] => accountShell "command" user cmd
-  | [a, b] =>
-      let (flag, user) := if a.startsWith "--command=" then (a, b) else (b, a)
-      unless flag.startsWith "--command=" do invalid "expected --command=COMMAND"
-      accountShell "command" user (flag.drop "--command=".length).toString
-  | _ => invalid "expected a user and optional -c or --command argument"
+/-- Run the current account's shell. The command option may precede or
+follow the required user name. No authentication or account changes. -/
+def runSu : Applet := command "su [-c COMMAND | -cCOMMAND | --command COMMAND | --command=COMMAND] [--] CURRENT_USER" fun args => do
+  let opts ← TextApplet.parse args [] ["-c", "--command"]
+  let [user] := opts.operands | invalid "expected exactly one user"
+  if user.isEmpty || user == "-" then invalid "expected a user name"
+  match opts.options with
+  | [] => accountShell "shell" user ""
+  | [(_, cmd)] => accountShell "command" user cmd
+  | _ => invalid "expected at most one command"
 
 /-- Multicall registration for `su`. -/
 abbrev SuApplet := AppletTag "su" runSu
