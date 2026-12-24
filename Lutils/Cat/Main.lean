@@ -19,12 +19,22 @@ private structure CatOptions where
   squeeze : Bool
   showEnds : Bool
   showTabs : Bool
+  showNonprinting : Bool
 
 private structure CatState where
   lineNo : Nat := 1
   atStart : Bool := true
   prevBlank : Bool := false
   pendingCR : Bool := false
+
+/-- Render a byte in cat -v notation. Tabs and newlines are handled by the caller. -/
+private def catVisible (output : ByteArray) (byte : UInt8) : ByteArray :=
+  let (out, low) := if byte >= 128 then
+      ((output.push 77).push 45, byte - 128) -- M-
+    else (output, byte)
+  if low < 32 then (out.push 94).push (low + 64)
+  else if low == 127 then (out.push 94).push 63 -- ^?
+  else out.push low
 
 /-- File and read boundaries can split a line, a run of blanks, or even a CRLF. -/
 private def catChunk (opts : CatOptions) (state : CatState) (input : ByteArray) :
@@ -50,10 +60,12 @@ private def catChunk (opts : CatOptions) (state : CatState) (input : ByteArray) 
     if newline then
       if opts.showEnds then out := out.push 36
       out := out.push 10
-    else if byte == 13 && opts.showEnds then
+    else if byte == 13 && opts.showEnds && !opts.showNonprinting then
       pendingCR := true
-    else if byte == 9 && opts.showTabs then
-      out := (out.push 94).push 73
+    else if byte == 9 then
+      out := if opts.showTabs then (out.push 94).push 73 else out.push byte
+    else if opts.showNonprinting then
+      out := catVisible out byte
     else
       out := out.push byte
   return (⟨lineNo, atStart, prevBlank, pendingCR⟩, out)
@@ -67,6 +79,7 @@ def runCat : Applet := fun prog args => do
   let mut squeeze := false
   let mut showEnds := false
   let mut showTabs := false
+  let mut showNonprinting := false
   let mut filesRev : List String := []
   for a in before do
     if a == "-" then
@@ -78,7 +91,8 @@ def runCat : Applet := fun prog args => do
       | "--squeeze-blank" => squeeze := true
       | "--show-ends" => showEnds := true
       | "--show-tabs" => showTabs := true
-      | "--show-all" => do showEnds := true; showTabs := true
+      | "--show-nonprinting" => showNonprinting := true
+      | "--show-all" => do showEnds := true; showTabs := true; showNonprinting := true
       | _ =>
           reportError prog s!"invalid option -- '{a}'"
           return exitFail
@@ -90,19 +104,19 @@ def runCat : Applet := fun prog args => do
         | 's' => squeeze := true
         | 'E' => showEnds := true
         | 'T' => showTabs := true
-        | 'A' => do showEnds := true; showTabs := true
-        | 'e' => showEnds := true
-        | 't' => showTabs := true
+        | 'A' => do showEnds := true; showTabs := true; showNonprinting := true
+        | 'e' => do showEnds := true; showNonprinting := true
+        | 't' => do showTabs := true; showNonprinting := true
         | 'u' => pure ()  -- accepted and ignored, as in GNU
-        | 'v' => pure ()  -- non-printing display not implemented yet
+        | 'v' => showNonprinting := true
         | _ =>
             reportError prog s!"invalid option -- '{c}'"
             return exitFail
     else
       filesRev := a :: filesRev
   let files := filesRev.reverse ++ positional
-  let plain := numbering == .none && !squeeze && !showEnds && !showTabs
-  let opts : CatOptions := ⟨numbering, squeeze, showEnds, showTabs⟩
+  let plain := numbering == .none && !squeeze && !showEnds && !showTabs && !showNonprinting
+  let opts : CatOptions := ⟨numbering, squeeze, showEnds, showTabs, showNonprinting⟩
   let mut status := exitOk
   let mut state : CatState := {}
   let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
