@@ -2,13 +2,19 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
+private def isTtyQuietOption (arg : String) : Bool :=
+  arg == "--silent" || arg == "--quiet" ||
+    (arg.startsWith "-s" && (arg.toList.drop 2).all (· == 's'))
 
+/-- `tty [-s|--silent|--quiet]... [--]` reports the terminal on stdin.
+Repeated or grouped quiet flags suppress output without changing the status. -/
 def runTty : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "tty [-s]" args then return code
-  let quiet := args == ["-s"] || args == ["--silent"] || args == ["--quiet"]
-  if !quiet && !args.isEmpty then
+  if let some code ← handleMetaFlags prog "tty [-s|--silent|--quiet]... [--]" args then return code
+  let (options, operands) := splitDoubleDash args
+  unless operands.isEmpty && options.all isTtyQuietOption do
     reportError prog "expected no operands"
     return exitUsage
+  let quiet := !options.isEmpty
   unless ← (← IO.getStdin).isTty do
     if !quiet then IO.println "not a tty"
     return exitFail
