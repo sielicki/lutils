@@ -206,6 +206,18 @@ def implemented_cases() -> list[Case]:
     both("sum", "sysv-flag", ["-s", "data"], files=[("data", b"a" * 1234)])
     both("sum", "several-files", ["a", "b"], files=[("a", b"abc"), ("b", b"")])
 
+    # Snapshots compare inode groups, so copying bytes cannot satisfy these cases.
+    both("link", "regular-file", ["input", "alias"], files=[("input", b"data")])
+    both("link", "nested-destination", ["input", "dir/alias"],
+         files=[("input", b"data")], dirs=["dir"])
+    both("link", "leading-dash", ["--", "-input", "-alias"], files=[("-input", b"data")])
+    out.append(Case("gnu", "link", "existing-destination", ("src", "dst"),
+                    files=(("src", b"new"), ("dst", b"keep"))))
+    out.append(Case("gnu", "link", "missing-source", ("missing", "dst")))
+    out.append(Case("gnu", "link", "missing-destination", ("src",)))
+    out.append(Case("gnu", "link", "extra-operand", ("src", "dst", "extra"),
+                    files=(("src", b"data"),)))
+
     # Copying an existing target, several sources, trees, and links has
     # different behavior from copying one regular file to a new name.
     both("cp", "overwrite-file", ["source", "target"],
