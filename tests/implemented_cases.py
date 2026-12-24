@@ -173,6 +173,12 @@ def implemented_cases() -> list[Case]:
     out.append(Case("gnu", "cut", "decreasing-range", ("-c", "3-2"), b"a\n"))
     out.append(Case("gnu", "cut", "two-lists", ("-c", "1", "-f", "1"), b"a\n"))
 
+    both("tac", "binary-records", stdin=b"a\x00b\n\xff\n\x80c\n")
+    both("tac", "unterminated-after-blank", stdin=b"first\n\nlast")
+    both("tac", "single-unterminated", stdin=b"\xfe\0")
+    both("tac", "separate-files", ["first", "empty", "second"],
+         files=[("first", b"a\nb"), ("empty", b""), ("second", b"c\nd\n")])
+
     # Translation tables pair expanded set elements; deletion and squeezing
     # act on set membership.
     both("tr", "case-map", ["a-z", "A-Z"], stdin=b"hello\n")
