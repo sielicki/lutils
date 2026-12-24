@@ -17,6 +17,7 @@ def runUpdatedb : Applet := fun prog args => do
     walkEntries (← IO.FS.realPath root) fun p _ =>
       entries.modify fun data => (data.fastAppend p.toString.toUTF8).push 0
     let out ← IO.FS.Handle.mk db .writeNew
+    IO.setAccessRights db { user := { read := true, write := true } }
     out.write (← entries.get)
     out.flush
     return exitOk

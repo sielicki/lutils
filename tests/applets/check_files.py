@@ -64,6 +64,14 @@ with tempfile.TemporaryDirectory() as work:
     run("install", "input", "stage/bin")
     installed = Path("stage/bin/input")
     assert installed.read_bytes() == b"abcd" and installed.stat().st_mode & 0o777 == 0o755
+    run("truncate", "-s", "0", "alias", status=1)
+    run("truncate", "-s", "0", "second", status=1)
+    run("shred", "-n", "1", "alias", status=1)
+    run("shred", "-n", "1", "second", status=1)
+    run("install", "new", "input", status=1)
+    assert Path("input").read_bytes() == b"abcd"
+    run("truncate", "-s", "3", "fresh")
+    assert Path("fresh").read_bytes() == bytes(3)
     run("truncate", "-s", "2", installed)
     assert installed.read_bytes() == b"ab"
     run("truncate", "-s", "5", installed)
@@ -76,15 +84,20 @@ with tempfile.TemporaryDirectory() as work:
     assert run("du", "-sb", "input") == b"4\tinput\n"
     assert run("stat", "-c", "%s %n %h", "input") == b"4 input 2\n"
     run("updatedb", "-U", "stage", "-o", "paths.db")
+    assert Path("paths.db").stat().st_mode & 0o077 == 0
+    run("updatedb", "-U", "stage", "-o", "paths.db", status=1)
     assert run("locate", "-d", "paths.db", "bin/input") == os.fsencode(installed.resolve()) + b"\n"
     run("locate", "-d", "paths.db", "no-such-entry", status=1)
 
     assert run("dd", "bs=2", "count=2", "status=none", data=b"\0bcdef") == b"\0bcd"
     run("dd", "if=input", "of=dup", "status=none")
+    run("dd", "of=dup", "status=none", data=b"oops", status=1)
     assert Path("dup").read_bytes() == b"abcd"
     run("split", "-b", "2", "-", data=b"abcde")
+    run("split", "-", data=b"oops", status=1)
     assert [Path("xa" + c).read_bytes() for c in "abc"] == [b"ab", b"cd", b"e"]
     assert run("csplit", "-", "/^b/", data=b"a\nb\nc") == b"2\n3\n"
+    run("csplit", "-", "2", data=b"oops\nno", status=1)
     assert Path("xx00").read_bytes() == b"a\n"
     assert Path("xx01").read_bytes() == b"b\nc"
 

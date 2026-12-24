@@ -7,14 +7,16 @@ open System (FilePath)
 
 /-- Advance to the requested size in bounded reads, then shrink or zero-fill. -/
 private def resizeFile (path : FilePath) (size : Nat) : IO Unit := do
-  match ← path.symlinkMetadata.toBaseIO with
-  | .ok md =>
-      unless md.type == .file do throw (IO.userError "expected a regular file")
-  | .error (.noFileOrDirectory ..) => discard <| IO.FS.Handle.mk path .writeNew
-  | .error e => throw e
-  let h ← IO.FS.Handle.mk path .readWrite
+  let result ← path.symlinkMetadata.toBaseIO
+  let h ← match result with
+    | .ok md =>
+        unless md.type == .file && md.numLinks == 1 do
+          throw (IO.userError "requires a regular file with one link")
+        IO.FS.Handle.mk path .readWrite
+    | .error (.noFileOrDirectory ..) => IO.FS.Handle.mk path .writeNew
+    | .error e => throw e
   let mut remaining := size
-  while remaining > 0 do
+  while result.isOk && remaining > 0 do
     let bytes ← h.read (min remaining 65536).toUSize
     if bytes.isEmpty then break
     remaining := remaining - bytes.size

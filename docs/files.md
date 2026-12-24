@@ -14,13 +14,17 @@ The smoke checks in `tests/applets/check_files.py` cover these forms.
 - `xargs` buffers UTF-8 input and supports quoting, `-0`, `-n N`, `-r` and simple line replacement with `-I`. Default output joins arguments with spaces.
 - `touch` creates missing files. `-c` skips missing paths. Updating an existing timestamp reports an error.
 - `install` copies one regular file to a new executable file with mode 0755. `-d` creates directories using the process umask.
-- `truncate -s SIZE` shrinks or extends regular files by absolute byte count, reading to the new position and writing zeros for extensions.
+- `truncate -s SIZE` creates, shrinks or extends single-link regular files by absolute byte count, reading to the new position and writing zeros for extensions.
 - `shred [-n N] [-z] FILE` overwrites the visible bytes of a single regular file with one link. Use only in trusted directories. It provides no guarantee of secure erasure, synced storage, or removal of old copies.
 - `find` walks one path without following symlinks, with optional `-maxdepth`, `-type f|d|l`, `-empty`, a name containing at most one `*`, and final `-print` or `-print0`.
 - `du` prints one apparent-size summary per operand in KiB, or bytes with `-b`. Each entry counts independently, including hard links. `stat -c` supports %s, %n, %h, %X, %Y, %F and %%.
-- `updatedb -U ROOT -o NEW_DATABASE` builds a NUL-delimited list of full paths in memory. `locate -d DATABASE TEXT` searches it for literal substrings. This private format differs from plocate. Keep the database in a private directory because all stored names are visible to readers.
+- `updatedb -U ROOT -o NEW_DATABASE` builds a NUL-delimited list of full paths in memory. `locate -d DATABASE TEXT` searches it for literal substrings. This private format differs from plocate. The new database is set to mode 0600. Keep it in a private directory because all stored names are visible to readers.
 - `dd` accepts `if=`, `of=`, decimal `bs=` up to 16 MiB, `count=` and `status=none`.
 - `split [-b N|-l N] [FILE [PREFIX]]` uses two-letter suffixes. `csplit FILE LINE|/PATTERN/` splits once at a line number or a supported grep pattern. Both buffer the input.
 - These three commands create new output files exclusively. A failed operation can leave partial output files.
 - `tar -tf ARCHIVE` lists an uncompressed USTAR archive. `tar -xOf ARCHIVE [MEMBER]...` writes selected regular-file contents to stdout. The archive is buffered in memory. No extraction to disk.
 - `diff3 -m LEFT BASE RIGHT` merges aligned lines of newline-terminated UTF-8 text. One-sided changes may add or remove lines. When both sides change, equal line numbers must correspond. Conflicts produce markers and status 1.
+
+Use trusted directories for file operations. The runtime provides separate
+metadata checks and opens, so callers must prevent concurrent path changes.
+An interrupted overwrite can leave partial data.
