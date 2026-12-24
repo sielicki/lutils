@@ -38,3 +38,13 @@ def forPaths (args : List String) (act : String → IO Unit) : IO Unit := do
     catch e => invalid s!"{path}: {describeError e}"
 
 end Lutils.Posix
+
+namespace Lutils.Posix
+
+@[extern "lu_groups"] opaque groupIds : IO String
+@[extern "lu_group_name"] opaque groupName (id : UInt32) : IO String
+@[extern "lu_statvfs"] opaque fsInfo (path : @& String) : IO String
+@[extern "lu_sync_all"] opaque syncAll : IO Unit
+@[extern "lu_fsync"] opaque syncFile (path : @& String) : IO Unit
+
+end Lutils.Posix

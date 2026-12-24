@@ -85,3 +85,54 @@ Result lu_chmod(Arg path, uint32_t mode, lean_obj_arg world) {
 Result lu_fifo(Arg path, lean_obj_arg world) {
     return mkfifo(lean_string_cstr(path), 0666) ? sys_error() : done();
 }
+
+#include <fcntl.h>
+#include <sys/statvfs.h>
+
+Result lu_groups(lean_obj_arg world) {
+    int n = getgroups(0, NULL);
+    if (n < 0) return sys_error();
+    gid_t *ids = calloc(n + 1, sizeof(*ids));
+    char *buf = calloc(n + 1, 16);
+    if (!ids || !buf) { free(ids); free(buf); return failure("out of memory"); }
+    int count = getgroups(n, ids);
+    if (count < 0 || count > n) {
+        free(ids); free(buf); return failure("cannot get group list");
+    }
+    gid_t primary = getegid();
+    size_t used = sprintf(buf, "%u", (unsigned)primary);
+    for (int i = 0; i < count; i++)
+        if (ids[i] != primary) used += sprintf(buf + used, " %u", (unsigned)ids[i]);
+    Result r = text(buf);
+    free(buf);
+    free(ids);
+    return r;
+}
+
+Result lu_group_name(uint32_t gid, lean_obj_arg world) {
+    struct group *g = getgrgid(gid);
+    return g ? text(g->gr_name) : number(gid);
+}
+
+Result lu_statvfs(Arg path, lean_obj_arg world) {
+    struct statvfs s;
+    if (statvfs(lean_string_cstr(path), &s)) return sys_error();
+    char buf[128];
+    snprintf(buf, sizeof buf, "%llu %llu %llu %llu", (unsigned long long)s.f_frsize,
+        (unsigned long long)s.f_blocks, (unsigned long long)s.f_bfree,
+        (unsigned long long)s.f_bavail);
+    return text(buf);
+}
+
+Result lu_sync_all(lean_obj_arg world) {
+    sync();
+    return done();
+}
+
+Result lu_fsync(Arg path, lean_obj_arg world) {
+    int fd = open(lean_string_cstr(path), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return sys_error();
+    Result r = fsync(fd) ? sys_error() : done();
+    close(fd);
+    return r;
+}

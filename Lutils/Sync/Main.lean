@@ -1,10 +1,13 @@
-/- Placeholder for the `sync` utility. -/
-import Lutils.Shared.Stub
+/- sync utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `sync` is tracked in the README and awaits implementation. -/
-def runSync : Applet := unimplementedApplet
+open Posix
+
+def runSync : Applet := command "sync [FILE...]" fun args => do
+  if args.isEmpty then syncAll
+  else forPaths args syncFile
 
 /-- Multicall registration for `sync`. -/
 abbrev SyncApplet := AppletTag "sync" runSync

@@ -38,3 +38,10 @@ with tempfile.TemporaryDirectory() as tmp:
     run("mkfifo", Path(tmp, "fifo"))
     run("mknod", Path(tmp, "pipe"), "p")
     assert all(Path(tmp, n).is_fifo() for n in ("fifo", "pipe"))
+
+import grp
+assert grp.getgrgid(os.getegid()).gr_name in run("groups").split()
+assert int(run("df", ".").splitlines()[1].split()[0]) > 0
+with tempfile.NamedTemporaryFile() as f:
+    run("sync", f.name)
+run("sync", "absent-file", status=1)
