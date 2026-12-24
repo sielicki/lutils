@@ -1,12 +1,19 @@
-/- Placeholder for the `lsns` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
 
 namespace Lutils
 
-/-- `lsns` is tracked in the README and awaits implementation. -/
-def runLsns : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `lsns`. -/
+def runLsns : Applet := linuxApplet "lsns [-p PID]" fun args => do
+  let pid ← match args with
+    | [] => pure (← IO.Process.getPID).toNat
+    | ["-p", arg] | ["--task", arg] => number arg
+    | _ => usageError
+  let names ← entries s!"/proc/{pid}/ns"
+  IO.println "TYPE PID"
+  for name in names do IO.println s!"{name} {pid}"
+  return exitOk
+
 abbrev LsnsApplet := AppletTag "lsns" runLsns
 
 end Lutils

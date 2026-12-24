@@ -1,12 +1,19 @@
-/- Placeholder for the `pmap` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
 
 namespace Lutils
 
-/-- `pmap` is tracked in the README and awaits implementation. -/
-def runPmap : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `pmap`. -/
+def runPmap : Applet := linuxApplet "pmap PID..." fun args => do
+  if args.isEmpty then usageError
+  for arg in args do
+    let pid ← number arg
+    let name ← textAt s!"/proc/{pid}/comm"
+    let maps ← rows s!"/proc/{pid}/maps"
+    IO.println s!"{pid}: {name}"
+    for line in maps do IO.println line
+  return exitOk
+
 abbrev PmapApplet := AppletTag "pmap" runPmap
 
 end Lutils

@@ -40,3 +40,10 @@ with tempfile.TemporaryDirectory() as directory:
     slab.write_text("slabinfo - version: 2.1\nsmall 1 2 8 12 1\nlarge 3 4 128 10 1\n")
     assert run("slabtop", "--file", slab).splitlines()[1:] == [
         "large 3 4 128 512", "small 1 2 8 16"]
+
+pid = str(os.getpid())
+assert run("ps", "-p", pid, "-o", "pid=").strip() == pid
+assert f"{pid}: {Path.cwd().resolve()}" in run("pwdx", pid)
+# Yama can restrict a child process from reading its parent's maps.
+assert any(line.startswith(pid + " ") for line in run("top", "-b", "-n", "1").splitlines())
+assert f"mnt {pid}" in run("lsns", "-p", pid)

@@ -24,3 +24,11 @@ subset of the supported behavior on the GitHub Linux runner.
 - `vmstat` shows runnable and blocked tasks and memory counters. `-s` includes cumulative kernel VM statistics. Sampling intervals and rates are omitted.
 - `hugetop` prints one snapshot of huge page counters.
 - `slabtop` ranks caches by object bytes in slabinfo 2.1. `--file FILE` reads a saved snapshot where the live file requires privileges.
+
+## Processes
+
+- `ps` lists all visible processes with PID, parent, numeric UID, state, resident memory and command name. It accepts a comma-separated PID selection and two headerless output formats (`-o pid=` and `-o comm=`).
+- `top` prints a single snapshot sorted by resident memory.
+- `pwdx` resolves working directories for numeric PIDs.
+- `pmap` displays the kernel's raw memory map for each numeric PID. The kernel may restrict access.
+- `lsns` lists namespace types for the caller or one PID. It does not group processes by namespace inode.
