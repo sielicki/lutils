@@ -1,9 +1,16 @@
 """Exercise the native interfaces as the unprivileged CI user."""
+from pathlib import Path
+import ctypes
+import grp
 import os
+import pty
 import pwd
 import re
+import stat
+import struct
 import subprocess
 import sys
+import tempfile
 
 
 def run(*args, status=0, **kwargs):
@@ -23,9 +30,6 @@ except OSError:
 else:
     assert run("logname") == login
 
-from pathlib import Path
-import stat
-import tempfile
 
 with tempfile.TemporaryDirectory() as tmp:
     f = Path(tmp, "input")
@@ -39,7 +43,6 @@ with tempfile.TemporaryDirectory() as tmp:
     run("mknod", Path(tmp, "pipe"), "p")
     assert all(Path(tmp, n).is_fifo() for n in ("fifo", "pipe"))
 
-import grp
 assert grp.getgrgid(os.getegid()).gr_name in run("groups").split()
 assert int(run("df", ".").splitlines()[1].split()[0]) > 0
 with tempfile.NamedTemporaryFile() as f:
@@ -48,7 +51,6 @@ run("sync", "absent-file", status=1)
 
 assert run("whoami") in run("pinky", "-l", run("whoami"))
 # Linux x86-64 utmpx records. Keep the synthetic session database private.
-import struct
 with tempfile.NamedTemporaryFile() as f:
     for user in (b"zed", b"alice"):
         record = bytearray(384)
@@ -62,7 +64,6 @@ with tempfile.NamedTemporaryFile() as f:
     assert run("last", "-f", f.name).startswith("alice\ttty1\t")
 
 # Signal zero checks process existence without sending a signal.
-import ctypes
 with subprocess.Popen(["sleep", "15"]) as child:
     try:
         pid = str(child.pid)
@@ -101,7 +102,6 @@ with tempfile.TemporaryDirectory() as tmp:
 if Path("/proc/sys/kernel/ctrl-alt-del").exists():
     assert run("ctrlaltdel") in ("hard", "soft")
 
-import pty
 master, slave = pty.openpty()
 try:
     run("stty", "-echo", stdin=slave)

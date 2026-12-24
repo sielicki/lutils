@@ -27,7 +27,7 @@ static Result number(long long n) {
     return text(buf);
 }
 
-Result lu_identity(Arg field, lean_obj_arg world) {
+Result lu_identity(Arg field) {
     const char *key = lean_string_cstr(field);
     if (!strcmp(key, "login")) {
         const char *login = getlogin();
@@ -66,7 +66,7 @@ static int numeric_id(const char *s, unsigned *value) {
     return 1;
 }
 
-Result lu_chown(Arg path, Arg owner, Arg group, lean_obj_arg world) {
+Result lu_chown(Arg path, Arg owner, Arg group) {
     const char *user = lean_string_cstr(owner), *grp = lean_string_cstr(group);
     unsigned uid = -1, gid = -1;
     if (*user && !numeric_id(user, &uid)) {
@@ -82,18 +82,18 @@ Result lu_chown(Arg path, Arg owner, Arg group, lean_obj_arg world) {
     return chown(lean_string_cstr(path), uid, gid) ? sys_error() : done();
 }
 
-Result lu_chmod(Arg path, uint32_t mode, lean_obj_arg world) {
+Result lu_chmod(Arg path, uint32_t mode) {
     return chmod(lean_string_cstr(path), mode) ? sys_error() : done();
 }
 
-Result lu_fifo(Arg path, lean_obj_arg world) {
+Result lu_fifo(Arg path) {
     return mkfifo(lean_string_cstr(path), 0666) ? sys_error() : done();
 }
 
 #include <fcntl.h>
 #include <sys/statvfs.h>
 
-Result lu_groups(lean_obj_arg world) {
+Result lu_groups(void) {
     int n = getgroups(0, NULL);
     if (n < 0) return sys_error();
     gid_t *ids = calloc(n + 1, sizeof(*ids));
@@ -113,12 +113,12 @@ Result lu_groups(lean_obj_arg world) {
     return r;
 }
 
-Result lu_group_name(uint32_t gid, lean_obj_arg world) {
+Result lu_group_name(uint32_t gid) {
     struct group *g = getgrgid(gid);
     return g ? text(g->gr_name) : number(gid);
 }
 
-Result lu_statvfs(Arg path, lean_obj_arg world) {
+Result lu_statvfs(Arg path) {
     struct statvfs s;
     if (statvfs(lean_string_cstr(path), &s)) return sys_error();
     char buf[128];
@@ -128,12 +128,12 @@ Result lu_statvfs(Arg path, lean_obj_arg world) {
     return text(buf);
 }
 
-Result lu_sync_all(lean_obj_arg world) {
+Result lu_sync_all(void) {
     sync();
     return done();
 }
 
-Result lu_fsync(Arg path, lean_obj_arg world) {
+Result lu_fsync(Arg path) {
     int fd = open(lean_string_cstr(path), O_RDONLY | O_NONBLOCK);
     if (fd < 0) return sys_error();
     Result r = fsync(fd) ? sys_error() : done();
@@ -146,7 +146,7 @@ Result lu_fsync(Arg path, lean_obj_arg world) {
 #include <utmpx.h>
 #endif
 
-Result lu_account_info(Arg name, lean_obj_arg world) {
+Result lu_account_info(Arg name) {
     struct passwd *p = getpwnam(lean_string_cstr(name));
     if (!p) return failure("unknown user");
     char *buf;
@@ -157,7 +157,7 @@ Result lu_account_info(Arg name, lean_obj_arg world) {
     return r;
 }
 
-Result lu_sessions(Arg path, lean_obj_arg world) {
+Result lu_sessions(Arg path) {
 #ifdef __linux__
     FILE *f = fopen(lean_string_cstr(path), "rb");
     if (!f) return sys_error();
@@ -187,16 +187,16 @@ Result lu_sessions(Arg path, lean_obj_arg world) {
 #include <signal.h>
 #include <sys/resource.h>
 
-Result lu_kill(uint32_t pid, uint32_t sig, lean_obj_arg world) {
+Result lu_kill(uint32_t pid, uint32_t sig) {
     if (!pid || pid > INT32_MAX) return failure("expected a positive PID");
     return kill((pid_t)pid, sig) ? sys_error() : done();
 }
 
-Result lu_priority(uint32_t pid, uint32_t shifted, lean_obj_arg world) {
+Result lu_priority(uint32_t pid, uint32_t shifted) {
     return setpriority(PRIO_PROCESS, pid, (int)shifted - 20) ? sys_error() : done();
 }
 
-Result lu_nice(lean_obj_arg world) {
+Result lu_nice(void) {
     errno = 0;
     int n = getpriority(PRIO_PROCESS, 0);
     return errno ? sys_error() : number(n);
@@ -219,7 +219,7 @@ static int detach_tty(void) {
 }
 
 // Replace this process so the caller sees the requested program's status and signals.
-Result lu_launch(Arg mode, Arg option, Arg args, lean_obj_arg world) {
+Result lu_launch(Arg mode, Arg option, Arg args) {
     const char *op = lean_string_cstr(mode), *value = lean_string_cstr(option);
     size_t n = lean_array_size(args);
     if (n == 0) return failure("expected a command");
@@ -260,7 +260,7 @@ error:;
 #include <sys/mount.h>
 #endif
 
-Result lu_blockdev(Arg query, Arg dev, lean_obj_arg world) {
+Result lu_blockdev(Arg query, Arg dev) {
 #ifdef __linux__
     const char *op = lean_string_cstr(query);
     int fd = open(lean_string_cstr(dev), O_RDONLY | O_NONBLOCK);
@@ -281,7 +281,7 @@ Result lu_blockdev(Arg query, Arg dev, lean_obj_arg world) {
 #endif
 }
 
-Result lu_mount_op(Arg action, Arg target, lean_obj_arg world) {
+Result lu_mount_op(Arg action, Arg target) {
 #ifdef __linux__
     const char *op = lean_string_cstr(action), *path = lean_string_cstr(target);
     if (!strcmp(op, "umount")) return umount(path) ? sys_error() : done();
@@ -299,7 +299,7 @@ Result lu_mount_op(Arg action, Arg target, lean_obj_arg world) {
 
 #include <termios.h>
 
-Result lu_terminal(Arg request, lean_obj_arg world) {
+Result lu_terminal(Arg request) {
     const char *op = lean_string_cstr(request);
     if (!strcmp(op, "mesg") || !strcmp(op, "y") || !strcmp(op, "n")) {
         int fd = STDERR_FILENO;
@@ -340,7 +340,7 @@ Result lu_terminal(Arg request, lean_obj_arg world) {
 
 // Load the Linux access ACL API on demand. Other utilities, including the
 // rest of the filesystem tools, remain usable on hosts without libacl.
-Result lu_access_acl(Arg file, Arg spec, lean_obj_arg world) {
+Result lu_access_acl(Arg file, Arg spec) {
 #ifdef __linux__
     void *lib = dlopen("libacl.so.1", RTLD_NOW | RTLD_LOCAL);
     if (!lib) return failure("libacl.so.1 is required");
@@ -376,7 +376,7 @@ Result lu_access_acl(Arg file, Arg spec, lean_obj_arg world) {
 
 // No authentication and no privileged installation. This launcher never
 // changes the account, and setgid is checked by the kernel as the caller.
-Result lu_account_shell(Arg mode, Arg name, Arg command, lean_obj_arg world) {
+Result lu_account_shell(Arg mode, Arg name, Arg command) {
     if (getuid() != geteuid() || getgid() != getegid())
         return failure("refusing set-id execution");
     const char *op = lean_string_cstr(mode), *requested = lean_string_cstr(name);

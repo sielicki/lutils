@@ -21,10 +21,6 @@ def fieldCommand (name field : String) : Applet :=
     if !args.isEmpty then invalid "unexpected operand"
     IO.println (← identity field)
 
-end Lutils.Posix
-
-namespace Lutils.Posix
-
 @[extern "lu_chown"] opaque setOwner (path user group : @& String) : IO Unit
 @[extern "lu_chmod"] opaque setMode (path : @& String) (mode : UInt32) : IO Unit
 @[extern "lu_fifo"] opaque makeFifo (path : @& String) : IO Unit
@@ -37,19 +33,11 @@ def forPaths (args : List String) (act : String → IO Unit) : IO Unit := do
     try act path
     catch e => invalid s!"{path}: {describeError e}"
 
-end Lutils.Posix
-
-namespace Lutils.Posix
-
 @[extern "lu_groups"] opaque groupIds : IO String
 @[extern "lu_group_name"] opaque groupName (id : UInt32) : IO String
 @[extern "lu_statvfs"] opaque fsInfo (path : @& String) : IO String
 @[extern "lu_sync_all"] opaque syncAll : IO Unit
 @[extern "lu_fsync"] opaque syncFile (path : @& String) : IO Unit
-
-end Lutils.Posix
-
-namespace Lutils.Posix
 
 @[extern "lu_account_info"] opaque accountInfo (name : @& String) : IO String
 @[extern "lu_sessions"] opaque readSessions (path : @& String) : IO (Array String)
@@ -63,10 +51,6 @@ def sessions (args : List String) (history : Bool) : IO (List String) := do
     | [file] => pure file
     | _ => invalid "expected a single login database"
   return (← readSessions path).toList
-
-end Lutils.Posix
-
-namespace Lutils.Posix
 
 @[extern "lu_kill"] opaque sendSignal (pid sig : UInt32) : IO Unit
 @[extern "lu_priority"] opaque setPriority (pid shifted : UInt32) : IO Unit
@@ -108,10 +92,6 @@ def signalArgs (args : List String) : IO Unit := do
   let pids ← ids.mapM processId
   for pid in pids do sendSignal pid sig
 
-end Lutils.Posix
-
-namespace Lutils.Posix
-
 @[extern "lu_nice"] opaque currentNice : IO String
 @[extern "lu_launch"] private opaque exec (op option : @& String) (args : @& Array String) : IO Unit
 
@@ -120,32 +100,16 @@ def launch (op option : String) (args : List String) : IO Unit := do
   if cmd.isEmpty then invalid "missing command"
   exec op option cmd.toArray
 
-end Lutils.Posix
-
-namespace Lutils.Posix
-
 @[extern "lu_blockdev"] opaque deviceQuery (query dev : @& String) : IO String
 @[extern "lu_mount_op"] opaque mountOp (op path : @& String) : IO Unit
 
-end Lutils.Posix
-
-namespace Lutils.Posix
-
 @[extern "lu_terminal"] opaque terminal (op : @& String) : IO String
-
-end Lutils.Posix
-
-namespace Lutils.Posix
 
 @[extern "lu_access_acl"] opaque accessAcl (path spec : @& String) : IO String
 
 def replaceAcl (spec : String) (paths : List String) : IO Unit := do
   if spec.isEmpty || spec.startsWith "-" then invalid "expected a complete access ACL"
   forPaths paths fun path => discard (accessAcl path spec)
-
-end Lutils.Posix
-
-namespace Lutils.Posix
 
 @[extern "lu_account_shell"] opaque accountShell (mode name cmd : @& String) : IO Unit
 
