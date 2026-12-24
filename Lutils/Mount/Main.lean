@@ -5,14 +5,15 @@ namespace Lutils
 
 open Linux
 
-def runMount : Applet := linuxApplet "mount [-t TYPE]" fun args => do
-  let fsType ← match args with
-    | [] => pure none
-    | ["-t", name] | ["--types", name] => pure (some name)
+/-- List mounts in kernel order, optionally filtering by a comma-separated list of filesystem types. -/
+def runMount : Applet := linuxApplet "mount [-t|--types TYPE[,TYPE...]]" fun args => do
+  let fsTypes ← match args with
+    | [] => pure []
+    | ["-t", names] | ["--types", names] => pure (names.splitOn ",")
     | _ => usageError
   for line in ← rows "/proc/self/mounts" do
     let src :: target :: kind :: opts :: _ := wordsOf line | continue
-    if fsType.isSome && fsType != some kind then continue
+    if !fsTypes.isEmpty && !fsTypes.contains kind then continue
     IO.println s!"{mountName src} on {mountName target} type {kind} ({opts})"
   return exitOk
 
