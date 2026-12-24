@@ -10,12 +10,19 @@ private def splitWrite (stem : String) (index : Nat) (bytes : ByteArray) : IO Un
   out.write bytes
   out.flush
 
+/-- `split [-b N|--bytes=N|-l N|--lines=N] [FILE [PREFIX]]` creates new files
+with two-letter suffixes. Long options also accept a separate count. -/
 def runSplit : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "split [-b N|-l N] [FILE [PREFIX]]" args then return code
+  let usage := "split [-b N|--bytes=N|-l N|--lines=N] [FILE [PREFIX]]"
+  if let some code ← handleMetaFlags prog usage args then return code
   let (lines, raw, files) := match args with
-    | "-b" :: n :: rest => (false, n, rest)
-    | "-l" :: n :: rest => (true, n, rest)
-    | _ => (true, "1000", args)
+    | "-b" :: n :: rest | "--bytes" :: n :: rest => (false, n, rest)
+    | "-l" :: n :: rest | "--lines" :: n :: rest => (true, n, rest)
+    | arg :: rest =>
+      if arg.startsWith "--bytes=" then (false, (arg.drop "--bytes=".length).copy, rest)
+      else if arg.startsWith "--lines=" then (true, (arg.drop "--lines=".length).copy, rest)
+      else (true, "1000", args)
+    | [] => (true, "1000", [])
   try
     let some count := raw.toNat? | throw (IO.userError "invalid split size")
     if count == 0 then throw (IO.userError "split size must be positive")
