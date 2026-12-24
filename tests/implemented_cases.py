@@ -224,6 +224,27 @@ def implemented_cases() -> list[Case]:
          files=[("source", b"contents")], links=[("alias", "source")])
     both("cp", "no-clobber", ["-n", "source", "target"],
          files=[("source", b"new"), ("target", b"old")])
+    protected = (("source", b"new"), ("target", b"old"))
+    for reference in ("gnu", "uutils"):
+        out.append(Case("behavior", "cp", f"no-clobber-{reference}",
+                        ("--no-clobber", "source", "target"), files=protected,
+                        reference=reference))
+    out.append(Case("behavior", "cp", "no-clobber-tree", ("-Rn", "tree", "dest"),
+                    files=(("tree/old", b"new"), ("tree/new", b"create"),
+                           ("dest/tree/old", b"keep")), reference="gnu"))
+    out.append(Case("behavior", "cp", "no-clobber-several", ("-n", "a", "b", "dest"),
+                    files=(("a", b"new"), ("b", b"copy"), ("dest/a", b"keep")),
+                    reference="gnu"))
+    out.append(Case("behavior", "cp", "no-clobber-self", ("-n", "source", "source"),
+                    files=protected, reference="gnu"))
+    for name, flags, answer in [
+        ("force-after-no-clobber", "-nf", b""),
+        ("no-clobber-after-interactive", "-in", b"y\n"),
+        ("interactive-after-no-clobber-yes", "-ni", b"y\n"),
+        ("interactive-after-no-clobber-no", "-ni", b"n\n"),
+    ]:
+        out.append(Case("behavior", "cp", name, (flags, "source", "target"),
+                        stdin=answer, files=protected, reference="gnu"))
     both("cp", "leading-dash-operand", ["--", "-source", "copy"],
          files=[("-source", b"dash")])
     both("cp", "missing-source", ["absent", "target"])
