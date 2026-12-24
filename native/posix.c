@@ -136,3 +136,46 @@ Result lu_fsync(Arg path, lean_obj_arg world) {
     close(fd);
     return r;
 }
+
+#include <time.h>
+#ifdef __linux__
+#include <utmpx.h>
+#endif
+
+Result lu_account_info(Arg name, lean_obj_arg world) {
+    struct passwd *p = getpwnam(lean_string_cstr(name));
+    if (!p) return failure("unknown user");
+    char *buf;
+    if (asprintf(&buf, "Login name: %s\nReal name: %s\nDirectory: %s\nShell: %s",
+                 p->pw_name, p->pw_gecos, p->pw_dir, p->pw_shell) < 0) return sys_error();
+    Result r = text(buf);
+    free(buf);
+    return r;
+}
+
+Result lu_sessions(Arg path, lean_obj_arg world) {
+#ifdef __linux__
+    FILE *f = fopen(lean_string_cstr(path), "rb");
+    if (!f) return sys_error();
+    lean_object *rows = lean_mk_empty_array();
+    struct utmpx entry;
+    while (fread(&entry, sizeof entry, 1, f) == 1) {
+        if (entry.ut_type != USER_PROCESS || !entry.ut_user[0]) continue;
+        char timestamp[32] = "?", line[512];
+        time_t sec = entry.ut_tv.tv_sec;
+        struct tm tm;
+        if (localtime_r(&sec, &tm)) strftime(timestamp, sizeof timestamp, "%F %R", &tm);
+        snprintf(line, sizeof line, "%.*s\t%.*s\t%s\t%.*s",
+                 (int)sizeof entry.ut_user, entry.ut_user, (int)sizeof entry.ut_line,
+                 entry.ut_line, timestamp, (int)sizeof entry.ut_host, entry.ut_host);
+        for (char *c = line; *c; c++) if ((unsigned char)*c < ' ' && *c != '\t') *c = '?';
+        rows = lean_array_push(rows, lean_mk_string(line));
+    }
+    int failed = ferror(f);
+    fclose(f);
+    if (failed) { lean_dec(rows); return failure("cannot read login records"); }
+    return lean_io_result_mk_ok(rows);
+#else
+    return failure("Linux utmpx records required");
+#endif
+}

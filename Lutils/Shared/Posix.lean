@@ -48,3 +48,20 @@ namespace Lutils.Posix
 @[extern "lu_fsync"] opaque syncFile (path : @& String) : IO Unit
 
 end Lutils.Posix
+
+namespace Lutils.Posix
+
+@[extern "lu_account_info"] opaque accountInfo (name : @& String) : IO String
+@[extern "lu_sessions"] opaque readSessions (path : @& String) : IO (Array String)
+
+def sessions (args : List String) (history : Bool) : IO (List String) := do
+  let path ← match args with
+    | [] =>
+        let file : System.FilePath := if history then "/var/log/wtmp" else "/var/run/utmp"
+        if !(← file.pathExists) then return []
+        pure file.toString
+    | [file] => pure file
+    | _ => invalid "expected a single login database"
+  return (← readSessions path).toList
+
+end Lutils.Posix

@@ -45,3 +45,18 @@ assert int(run("df", ".").splitlines()[1].split()[0]) > 0
 with tempfile.NamedTemporaryFile() as f:
     run("sync", f.name)
 run("sync", "absent-file", status=1)
+
+assert run("whoami") in run("pinky", "-l", run("whoami"))
+# Linux x86-64 utmpx records. Keep the synthetic session database private.
+import struct
+with tempfile.NamedTemporaryFile() as f:
+    for user in (b"zed", b"alice"):
+        record = bytearray(384)
+        struct.pack_into("<h", record, 0, 7)  # USER_PROCESS
+        record[8:12] = b"tty1"
+        record[44:44+len(user)] = user
+        f.write(record)
+    f.flush()
+    assert run("users", f.name) == "alice zed"
+    assert run("who", f.name).startswith("zed\ttty1\t")
+    assert run("last", "-f", f.name).startswith("alice\ttty1\t")
