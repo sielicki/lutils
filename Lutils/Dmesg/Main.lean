@@ -1,4 +1,4 @@
-/- Usage: dmesg [-r|--raw | -t|--notime] (-F|--file) FILE -/
+/- Usage: dmesg [-r|--raw | -t|--notime | --time-format=notime] (-F|--file) FILE -/
 import Lutils.Shared.Linux
 
 namespace Lutils
@@ -22,21 +22,42 @@ private def stripTimestamp (line : String) : String := Id.run do
   let message := "]".intercalate (body :: rest)
   return if message.startsWith " " then (message.drop 1).copy else message
 
-def runDmesg : Applet := linuxApplet "dmesg [-r | -t] -F FILE" fun args => do
-  let (flags, path) ← match args with
-    | "-F" :: file :: tail | "--file" :: file :: tail => pure (tail, file)
-    | [flag, "-F", file] | [flag, "--file", file] => pure ([flag], file)
-    | [] | ["-r"] | ["--raw"] | ["-t"] | ["--notime"] =>
-        throw (IO.userError "live kernel logs unavailable, use --file FILE")
-    | _ => usageError
+private inductive DmesgMode where
+  | normal | raw | notime
+
+private def timeFormat (value : String) : IO DmesgMode :=
+  match value with
+  | "notime" => pure .notime
+  | "ctime" | "delta" | "reltime" | "iso" =>
+      throw (IO.userError s!"unsupported time format: {value}")
+  | _ => throw (IO.userError s!"unknown time format: {value}")
+
+private def parseMode (flags : List String) : IO DmesgMode :=
   match flags with
-  | ["-r"] | ["--raw"] =>
-    writeStdout (← readOperandBytes path)
-  | [] | ["-t"] | ["--notime"] =>
-    let (lines, trailing) := linesOf (← readOperandText path)
-    let render := if flags.isEmpty then stripPriority else stripTimestamp ∘ stripPriority
-    putStr (unlinesOf (lines.map render) trailing)
+  | [] => pure .normal
+  | ["-r"] | ["--raw"] => pure .raw
+  | ["-t"] | ["--notime"] => pure .notime
+  | ["--time-format", value] => timeFormat value
+  | [flag] =>
+      if flag.startsWith "--time-format=" then timeFormat (flag.drop "--time-format=".length).copy
+      else usageError
   | _ => usageError
+
+def runDmesg : Applet := linuxApplet "dmesg [-r | -t | --time-format=notime] -F FILE" fun args => do
+  let (flags, path) := match args with
+    | "-F" :: file :: tail | "--file" :: file :: tail => (tail, some file)
+    | ["--time-format", value, "-F", file] | ["--time-format", value, "--file", file] =>
+        (["--time-format", value], some file)
+    | [flag, "-F", file] | [flag, "--file", file] => ([flag], some file)
+    | _ => (args, none)
+  let mode ← parseMode flags
+  let some path := path | throw (IO.userError "live kernel logs unavailable, use --file FILE")
+  match mode with
+  | .raw => writeStdout (← readOperandBytes path)
+  | .normal | .notime =>
+    let (lines, trailing) := linesOf (← readOperandText path)
+    let render := if let .notime := mode then stripTimestamp ∘ stripPriority else stripPriority
+    putStr (unlinesOf (lines.map render) trailing)
   return exitOk
 
 abbrev DmesgApplet := AppletTag "dmesg" runDmesg

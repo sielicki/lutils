@@ -114,19 +114,19 @@ structure WcScanState where
   bytes : Nat := 0
   inWord : Bool := false
 
-/-- GNU's byte-locale word separators include the single-byte no-break space. -/
-@[inline] private def wcSpace (byte : UInt8) : Bool :=
-  byte == 32 || byte == 160 || (byte >= 9 && byte <= 13)
+/-- GNU's extra word separators are disabled when POSIXLY_CORRECT is set. -/
+@[inline] private def wcSpace (byte : UInt8) (gnuSpaces : Bool) : Bool :=
+  byte == 32 || (gnuSpaces && byte == 160) || (byte >= 9 && byte <= 13)
 
-theorem wcSpace_exact (byte : UInt8) :
-    wcSpace byte = (byte == 32 || byte == 160 || byte == 9 || byte == 10 || byte == 11 ||
-      byte == 12 || byte == 13) := by
+theorem wcSpace_exact (byte : UInt8) (gnuSpaces : Bool := true) :
+    wcSpace byte gnuSpaces = (byte == 32 || (gnuSpaces && byte == 160) ||
+      byte == 9 || byte == 10 || byte == 11 || byte == 12 || byte == 13) := by
   unfold wcSpace
   bv_decide
 
 /-- Scan one bounded input chunk. The mode is selected once per chunk. -/
 def wcScanChunk (mode : WcScanMode) (state : WcScanState)
-    (input : ByteArray) : WcScanState := Id.run do
+    (input : ByteArray) (gnuSpaces : Bool := true) : WcScanState := Id.run do
   let mut lines := state.lines
   let mut words := state.words
   let mut inWord := state.inWord
@@ -137,31 +137,31 @@ def wcScanChunk (mode : WcScanMode) (state : WcScanState)
       if byte == 10 then lines := lines + 1
   | .words =>
     for byte in input do
-      if wcSpace byte then inWord := false
+      if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
         inWord := true
   | .linesAndWords =>
     for byte in input do
       if byte == 10 then lines := lines + 1
-      if wcSpace byte then inWord := false
+      if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
         inWord := true
   return { lines := lines, words := words, bytes := state.bytes + input.size, inWord := inWord }
 
 theorem wcScanChunk_bytes (mode : WcScanMode) (state : WcScanState)
-    (input : ByteArray) :
-    (wcScanChunk mode state input).bytes = state.bytes + input.size := by
+    (input : ByteArray) (gnuSpaces : Bool := true) :
+    (wcScanChunk mode state input gnuSpaces).bytes = state.bytes + input.size := by
   cases mode <;> simp [wcScanChunk]
 
 private def WcScanState.counts (state : WcScanState) : WcCounts :=
   { lines := state.lines, words := state.words, bytes := state.bytes }
 
-private def wcScanFile (mode : WcScanMode) (file : String) : IO WcCounts := do
+private def wcScanFile (mode : WcScanMode) (file : String) (gnuSpaces : Bool) : IO WcCounts := do
   let transducer : ByteStreamTransducer WcScanState WcCounts :=
     { initial := {}
-      step := fun state input => (wcScanChunk mode state input, ByteArray.empty)
+      step := fun state input => (wcScanChunk mode state input gnuSpaces, ByteArray.empty)
       finish := fun state => (ByteArray.empty, state.counts) }
   runByteStream file ByteChunkSize.fourMiB transducer
 
@@ -212,11 +212,12 @@ private theorem wcUtf8Ascii (byte : UInt8) (h : byte.toNat < 128) :
     (WcUtf8Decoder.start byte).2 = some byte.toNat := by
   simp [WcUtf8Decoder.start, h]
 
-/-- Whitespace recognized by `iswspace` in UTF-8 locales. -/
-@[inline] private def wcUnicodeSpace (c : Nat) : Bool :=
-  c == 32 || (c >= 9 && c <= 13) || c == 0xa0 ||
-  c == 0x1680 || (c >= 0x2000 && c <= 0x200a) ||
-  c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+/-- UTF-8 locale whitespace plus GNU's optional nonbreaking separators. -/
+@[inline] private def wcUnicodeSpace (c : Nat) (gnuSpaces : Bool) : Bool :=
+  c == 32 || (c >= 9 && c <= 13) || c == 0x1680 ||
+  (c >= 0x2000 && c <= 0x200a && c != 0x2007) ||
+  c == 0x2028 || c == 0x2029 || c == 0x205f || c == 0x3000 ||
+  (gnuSpaces && (c == 0xa0 || c == 0x2007 || c == 0x202f || c == 0x2060))
 
 /-- Terminal cell width for printable Unicode scalar values. -/
 private def wcUnicodeWidth (c : Nat) : Nat :=
@@ -264,12 +265,12 @@ structure WcUnicodeWordState where
   decoder : WcUtf8Decoder := {}
 
 def wcUnicodeWordChunk (mode : WcScanMode) (state : WcUnicodeWordState)
-    (input : ByteArray) : WcUnicodeWordState := Id.run do
+    (input : ByteArray) (gnuSpaces : Bool := true) : WcUnicodeWordState := Id.run do
   if input.data.all (fun byte => byte.toNat < 128) then
     let pendingWord := state.decoder.remaining > 0 && !state.inWord
     let scanned := wcScanChunk mode
       { lines := state.lines, words := state.words + if pendingWord then 1 else 0,
-        bytes := state.bytes, inWord := state.inWord || pendingWord } input
+        bytes := state.bytes, inWord := state.inWord || pendingWord } input gnuSpaces
     return { lines := scanned.lines, words := scanned.words, bytes := scanned.bytes,
              inWord := scanned.inWord }
   let mut lines := state.lines
@@ -284,7 +285,7 @@ def wcUnicodeWordChunk (mode : WcScanMode) (state : WcUnicodeWordState)
           inWord := true
         decoder := {}
       if byte == 10 then lines := lines + 1
-      if wcSpace byte then inWord := false
+      if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
         inWord := true
@@ -296,7 +297,7 @@ def wcUnicodeWordChunk (mode : WcScanMode) (state : WcUnicodeWordState)
       decoder := next
       match scalar with
       | some c =>
-          if wcUnicodeSpace c then inWord := false
+          if wcUnicodeSpace c gnuSpaces then inWord := false
           else if !inWord then
             words := words + 1
             inWord := true
@@ -307,10 +308,11 @@ def wcUnicodeWordChunk (mode : WcScanMode) (state : WcUnicodeWordState)
   return { lines := lines, words := words, bytes := state.bytes + input.size,
            inWord := inWord, decoder := decoder }
 
-private def wcUnicodeWordFile (mode : WcScanMode) (file : String) : IO WcCounts := do
+private def wcUnicodeWordFile (mode : WcScanMode) (file : String)
+    (gnuSpaces : Bool) : IO WcCounts := do
   let transducer : ByteStreamTransducer WcUnicodeWordState WcCounts :=
     { initial := {}
-      step := fun state input => (wcUnicodeWordChunk mode state input, ByteArray.empty)
+      step := fun state input => (wcUnicodeWordChunk mode state input gnuSpaces, ByteArray.empty)
       finish := fun state => (ByteArray.empty,
         { lines := state.lines,
           words := state.words + if state.decoder.remaining > 0 && !state.inWord then 1 else 0,
@@ -382,7 +384,7 @@ private def wcWidthFile (locale : WcLocale) (file : String) : IO WcCounts := do
 
 /-- A pure, bounded-memory Unicode scan; UTF-8 sequences may cross chunks. -/
 def wcTextChunk (locale : WcLocale) (state : WcTextState)
-    (input : ByteArray) : WcTextState := Id.run do
+    (input : ByteArray) (gnuSpaces : Bool := true) : WcTextState := Id.run do
   let mut lines := state.counts.lines
   let mut words := state.counts.words
   let mut chars := state.counts.chars
@@ -401,7 +403,7 @@ def wcTextChunk (locale : WcLocale) (state : WcTextState)
       if b == 10 then
         lines := lines + 1
       chars := chars + 1
-      if wcSpace byte then inWord := false
+      if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
         inWord := true
@@ -410,7 +412,7 @@ def wcTextChunk (locale : WcLocale) (state : WcTextState)
       else if b >= 32 && b < 127 then column := column + 1
       maxLine := max maxLine column
     else if locale == .c then
-      if byte == 160 then inWord := false
+      if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
         inWord := true
@@ -423,7 +425,7 @@ def wcTextChunk (locale : WcLocale) (state : WcTextState)
       match scalar with
       | some c =>
           chars := chars + 1
-          if wcUnicodeSpace c then inWord := false
+          if wcUnicodeSpace c gnuSpaces then inWord := false
           else if !inWord then
             words := words + 1
             inWord := true
@@ -438,10 +440,10 @@ def wcTextChunk (locale : WcLocale) (state : WcTextState)
                        bytes := state.counts.bytes + input.size, maxLine := maxLine }
            column := column, inWord := inWord, decoder := decoder }
 
-private def wcTextFile (locale : WcLocale) (file : String) : IO WcCounts := do
+private def wcTextFile (locale : WcLocale) (file : String) (gnuSpaces : Bool) : IO WcCounts := do
   let transducer : ByteStreamTransducer WcTextState WcCounts :=
     { initial := {}
-      step := fun state input => (wcTextChunk locale state input, ByteArray.empty)
+      step := fun state input => (wcTextChunk locale state input gnuSpaces, ByteArray.empty)
       finish := fun state => (ByteArray.empty,
         { state.counts with
           words := state.counts.words +
@@ -478,6 +480,7 @@ def runWc : Applet := fun prog args => do
     if selected.isEmpty then [.lines, .words, .bytes]
     else ([.lines, .words, .chars, .bytes, .maxLine] : List WcColumn).filter selected.contains
   let locale ← wcLocale
+  let gnuSpaces := (← IO.getEnv "POSIXLY_CORRECT").isNone
   let needsComplex := columns.contains .maxLine ||
     (locale == .utf8 && (columns.contains .chars || columns.contains .words))
   let needsLines := columns.contains .lines
@@ -499,9 +502,9 @@ def runWc : Applet := fun prog args => do
         if columns == [.maxLine] then wcWidthFile locale file
         else if locale == .utf8 && columns == [.chars] then wcUnicodeCharFile file
         else if locale == .utf8 && needsWords && !columns.contains .chars &&
-            !columns.contains .maxLine then wcUnicodeWordFile scanMode file
-        else if needsComplex then wcTextFile locale file
-        else wcScanFile scanMode file
+            !columns.contains .maxLine then wcUnicodeWordFile scanMode file gnuSpaces
+        else if needsComplex then wcTextFile locale file gnuSpaces
+        else wcScanFile scanMode file gnuSpaces
       let counts := if locale == .c && columns.contains .chars then
         { counts with chars := counts.bytes }
         else counts

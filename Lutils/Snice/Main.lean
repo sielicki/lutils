@@ -1,5 +1,6 @@
-/- Usage: snice [+PRIORITY] [-n|--no-action] -p PID -/
+/- Usage: snice [+PRIORITY] [-n|--no-action] -p PID | snice -l | snice --list -/
 import Lutils.Shared.Posix
+import Lutils.Skill.Main
 
 namespace Lutils
 
@@ -12,7 +13,7 @@ private def previewSnice (pid level : String) : IO Unit := do
   sendSignal target 0
   IO.println target
 
-def runSnice : Applet := command "snice [+PRIORITY] [-n|--no-action] -p PID" fun args => do
+private def snicePriority (args : List String) : IO Unit := do
   match args with
   | [level, "-n", "-p", pid]
   | [level, "--no-action", "-p", pid] => previewSnice pid level
@@ -20,7 +21,14 @@ def runSnice : Applet := command "snice [+PRIORITY] [-n|--no-action] -p PID" fun
   | ["--no-action", "-p", pid] => previewSnice pid "4"
   | [level, "-p", pid] => changePriority pid level
   | ["-p", pid] => changePriority pid "4"
-  | _ => invalid "expected [+PRIORITY] [-n|--no-action] -p PID"
+  | _ => invalid "expected [+PRIORITY] [-n|--no-action] -p PID, -l or --list"
+
+def runSnice : Applet := fun prog args =>
+  match args with
+  | ["-l"] | ["--list"] => runSkill prog ["-l"]
+  | _ =>
+      command "snice [+PRIORITY] [-n|--no-action] -p PID | snice -l | snice --list"
+        snicePriority prog args
 
 /-- Multicall registration for `snice`. -/
 abbrev SniceApplet := AppletTag "snice" runSnice

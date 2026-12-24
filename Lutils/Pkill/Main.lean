@@ -8,21 +8,28 @@ open Posix
 @[extern "lu_signal_named"] private opaque signalNamed (pid sig : UInt32)
     (name : @& String) : IO Bool
 
-/-- pkill [-SIGNAL | --signal SIGNAL | --signal=SIGNAL] (-x | --exact) NAME.
-Require an explicit, literal match of the Linux comm name. -/
+/-- Require an explicit, literal match of the Linux comm name.
+Use `--` before an option-like name so a stray flag cannot select a process. -/
 def runPkill : Applet := command
-    "pkill [-SIGNAL | --signal SIGNAL | --signal=SIGNAL] (-x | --exact) NAME" fun args => do
-  let (signal, exactFlag, name) ← match args with
-    | [flag, name] => pure ("TERM", flag, name)
-    | ["--signal", sig, flag, name] => pure (sig, flag, name)
-    | [opt, flag, name] =>
+    "pkill [-SIGNAL | --signal SIGNAL | --signal=SIGNAL] (-x | --exact) [--] NAME" fun args => do
+  let (signal, operands) ← match args with
+    | "-x" :: rest | "--exact" :: rest => pure ("TERM", rest)
+    | "--signal" :: sig :: "-x" :: rest | "--signal" :: sig :: "--exact" :: rest =>
+        pure (sig, rest)
+    | opt :: "-x" :: rest | opt :: "--exact" :: rest =>
         if opt.startsWith "--signal=" then
-          pure ((opt.drop "--signal=".length).toString, flag, name)
+          pure ((opt.drop "--signal=".length).toString, rest)
         else if opt.startsWith "-" then
-          pure ((opt.drop 1).toString, flag, name)
+          pure ((opt.drop 1).toString, rest)
         else invalid "expected -SIGNAL or --signal SIGNAL"
     | _ => invalid "expected an optional signal followed by -x or --exact and a name"
-  unless exactFlag == "-x" || exactFlag == "--exact" do invalid "expected -x or --exact"
+  let name ← match operands with
+    | ["--", name] => pure name
+    | [] | ["--"] => invalid "missing name"
+    | [name] =>
+        if name.startsWith "-" && name != "-" then invalid "use -- before an option-like name"
+        pure name
+    | _ => invalid "expected a single name"
   if name.isEmpty then invalid "empty name"
   let sig ← signalNumber signal
   let self ← IO.Process.getPID

@@ -96,7 +96,7 @@ for tool, call in (("setpgid", "os.getpgrp()"), ("setsid", "os.getsid(0)")):
 # No privilege required. A failed root change must not run the command.
 with tempfile.TemporaryDirectory() as tmp:
     marker = Path(tmp, "forbidden")
-    run("chroot", Path(tmp, "missing"), "touch", marker, status=1)
+    run("chroot", Path(tmp, "missing"), "touch", marker, status=125)
     assert not marker.exists()
 
 # Never freeze a real filesystem, change reboot settings, or unmount a device.
@@ -124,7 +124,7 @@ with tempfile.NamedTemporaryFile() as f:
     run("setfacl", "--set=u::rw-,g::r--,o::---", f.name)
     assert stat.S_IMODE(os.stat(f.name).st_mode) == 0o640
     assert run("getfacl", "-cp", f.name).splitlines() == ["user::rw-", "group::r--", "other::---"]
-    assert "group::r--" in run("chacl", "-l", f.name)
+    assert run("chacl", "-l", f.name) == f"{f.name} [u::rw-,g::r--,o::---]"
     run("chacl", "u::rw-,g::---,o::---", f.name)
     assert stat.S_IMODE(os.stat(f.name).st_mode) == 0o600
 

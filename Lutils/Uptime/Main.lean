@@ -10,6 +10,20 @@ namespace Lutils
 
 open Linux
 
+private def prettyUptime (seconds : Nat) : String := Id.run do
+  let day := 24 * 60
+  let units := [(3650 * day, "decade"), (365 * day, "year"), (7 * day, "week"),
+                (day, "day"), (60, "hour"), (1, "minute")]
+  let mut minutes := seconds / 60
+  let mut parts : Array String := #[]
+  for (size, label) in units do
+    let count := minutes / size
+    minutes := minutes % size
+    if count != 0 || size == 1 then
+      let noun := if count == 1 then label else label ++ "s"
+      parts := parts.push s!"{count} {noun}"
+  return "up " ++ ", ".intercalate parts.toList
+
 private def bootTimeUTC : IO String := do
   for line in ← rows "/proc/stat" do
     if let ["btime", value] := wordsOf line then
@@ -27,7 +41,7 @@ def runUptime : Applet := linuxApplet uptimeUsage fun args => do
   match args with
   | [] => IO.println (← uptimeSummary)
   | ["--raw"] => IO.println (← uptimeSeconds)
-  | ["-p"] | ["--pretty"] => IO.println (elapsedText (← uptimeSeconds))
+  | ["-p"] | ["--pretty"] => IO.println (prettyUptime (← uptimeSeconds))
   | ["-s"] | ["--since"] => IO.println (← bootTimeUTC)
   | _ => usageError
   return exitOk

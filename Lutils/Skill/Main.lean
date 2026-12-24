@@ -21,7 +21,7 @@ def runSkill : Applet := command "skill [-SIGNAL] -p PID | skill -l | skill --li
       unless flag.startsWith "-" do invalid "expected -SIGNAL"
       let sig ← signalNumber (flag.drop 1).toString
       sendSignal (← processId pid) sig
-  | ["-p", pid] => signalArgs [pid]
+  | ["-p", pid] => sendSignal (← processId pid) (← signalNumber "TERM")
   | _ => invalid "expected [-SIGNAL] -p PID, -l or --list"
 
 /-- Multicall registration for `skill`. -/

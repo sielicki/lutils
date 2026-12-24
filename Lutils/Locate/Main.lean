@@ -2,21 +2,38 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
-private def parseLocateArgs : List String → Option (String × String × String)
-  | ["-d", db, needle] => some (db, needle, "\n")
-  | ["-0", "-d", db, needle] | ["--null", "-d", db, needle]
-  | ["-d", db, "-0", needle] | ["-d", db, "--null", needle] => some (db, needle, "\x00")
-  | _ => none
+private def parseLocateArgs (args : List String) (db : Option String := none)
+    (term : String := "\n") : Option (String × String × String) :=
+  match args, db with
+  | "-0" :: rest, _ | "--null" :: rest, _ => parseLocateArgs rest db "\x00"
+  | "-d" :: path :: rest, none | "--database" :: path :: rest, none =>
+      if path.isEmpty then none else parseLocateArgs rest (some path) term
+  | arg :: rest, none =>
+      let long := "--database="
+      if arg.startsWith long && arg != long then
+        parseLocateArgs rest (some (arg.drop long.length).copy) term
+      else if arg.startsWith "-d" && arg != "-d" then
+        parseLocateArgs rest (some (arg.drop 2).copy) term
+      else none
+  | ["--", needle], some path => some (path, needle, term)
+  | [needle], some path =>
+      if needle.startsWith "-" && needle != "-" then none else some (path, needle, term)
+  | _, _ => none
 
-/-- `locate [-0|--null] -d DATABASE TEXT` searches a local NUL-delimited lutils
-index by literal substring. Use `-0` to terminate matches with NUL. -/
+/-- Search a private NUL-delimited lutils updatedb index by literal substring.
+Use `-0` to terminate matches with NUL. -/
 def runLocate : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "locate [-0|--null] -d DATABASE TEXT" args then return code
+  let operands := "[-0|--null] (-d DATABASE | --database=DATABASE) [--] TEXT"
+  let usage := s!"locate {operands}\nSearch a private NUL-delimited lutils updatedb index."
+  if let some code ← handleMetaFlags prog usage args then return code
   let some (db, needle, term) := parseLocateArgs args | do
-    reportError prog "expected [-0|--null] -d DATABASE TEXT"
+    reportError prog s!"expected {operands}"
+    return exitFail
+  let data ← try IO.FS.readFile db catch e =>
+    -- plocate reports database open errors with the path as the diagnostic prefix.
+    reportError db (describeError e)
     return exitFail
   try
-    let data ← IO.FS.readFile db
     if !data.isEmpty && !data.endsWith "\x00" then
       throw (IO.userError "expected a NUL-delimited path list")
     let mut found := false

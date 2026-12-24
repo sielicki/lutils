@@ -11,7 +11,13 @@ def runUmount : Applet := command "umount [--fake] [--] MOUNTPOINT" fun args => 
   let (fake, paths) := before.partition (· == "--fake")
   if paths.any (·.startsWith "-") then invalid "unsupported option"
   let [path] := paths ++ after | invalid "expected one mountpoint"
-  if fake.isEmpty then mountOp "umount" path
+  if fake.isEmpty then
+    try
+      -- Linux can reject umount for lack of privilege before looking up the target.
+      discard (System.FilePath.mk path).metadata
+      mountOp "umount" path
+    catch e =>
+      invalid s!"{path}: {describeError e}"
 
 /-- Multicall registration for `umount`. -/
 abbrev UmountApplet := AppletTag "umount" runUmount

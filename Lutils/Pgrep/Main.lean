@@ -44,6 +44,11 @@ def runPgrep : Applet := linuxApplet "pgrep [-x] [-l] [-c] [-P PID[,PID...]] [PA
       count := count + 1
       unless countOnly do
         IO.println (if listName then s!"{row.pid} {row.name}" else toString row.pid)
+  -- Like procps, warn only after a failed search. A long regex can still
+  -- match a short name, and procps exempts alternation and bracket patterns.
+  if count == 0 && pattern.utf8ByteSize > 15 && !pattern.contains '|' && !pattern.contains '[' then
+    reportError "pgrep" ("pattern that searches for process name longer than 15 characters " ++
+      "will result in zero matches\nTry `pgrep -f' option to match against the complete command line.")
   if countOnly then IO.println count
   return if count == 0 then exitFail else exitOk
 

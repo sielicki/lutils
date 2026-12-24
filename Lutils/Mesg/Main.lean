@@ -1,4 +1,4 @@
-/- mesg [-v|--verbose] [--] [y|n] queries or sets write access on the stderr terminal. -/
+/- mesg [-v|--verbose] [--] [y|n] queries or sets write access on the first standard terminal. -/
 import Lutils.Shared.Posix
 
 namespace Lutils
@@ -10,19 +10,21 @@ def runMesg : Applet := fun prog args => do
   let (before, after) := splitDoubleDash args
   let (flags, operands) := before.partition (fun arg => arg == "-v" || arg == "--verbose")
   try
-    match operands ++ after with
-    | [] =>
-        let state ← terminal "mesg"
-        IO.println s!"is {state}"
-        return if state == "y" then exitOk else exitFail
-    | [state] =>
-        unless state == "y" || state == "n" do invalid "expected y or n"
-        discard (terminal state)
-        if !flags.isEmpty then
-          let access := if state == "y" then "allowed" else "denied"
-          IO.println s!"write access to your terminal is {access}"
-        return if state == "y" then exitOk else exitFail
-    | _ => invalid "expected y or n"
+    let op ← match operands ++ after with
+      | [] => pure "mesg"
+      | ["y"] => pure "y"
+      | ["n"] => pure "n"
+      | _ => invalid "expected y or n"
+    let state ← terminal op
+    if state.isEmpty then
+      if !flags.isEmpty then reportError prog "no tty"
+      return exitUsage
+    if op == "mesg" then
+      IO.println s!"is {state}"
+    else if !flags.isEmpty then
+      let access := if state == "y" then "allowed" else "denied"
+      IO.println s!"write access to your terminal is {access}"
+    return if state == "y" then exitOk else exitFail
   catch e =>
     reportError prog (describeError e)
     return exitUsage

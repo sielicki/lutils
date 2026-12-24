@@ -5,14 +5,18 @@ namespace Lutils
 
 open Posix
 
+private def terminalOnStdin (op : String) : IO String := do
+  try terminal op
+  catch e => invalid s!"'standard input': {describeError e}"
+
 def runStty : Applet := command "stty [-a|--all|size|echo|-echo|icanon|-icanon]" fun args => do
   match args with
-  | [] | ["-a"] | ["--all"] => IO.println (← terminal "flags")
-  | ["size"] => IO.println (← terminal "size")
-  | ["echo"] => discard (terminal "echo")
-  | ["-echo"] => discard (terminal "-echo")
-  | ["icanon"] => discard (terminal "icanon")
-  | ["-icanon"] => discard (terminal "-icanon")
+  | [] | ["-a"] | ["--all"] => IO.println (← terminalOnStdin "flags")
+  | ["size"] => IO.println (← terminalOnStdin "size")
+  | ["echo"] => discard (terminalOnStdin "echo")
+  | ["-echo"] => discard (terminalOnStdin "-echo")
+  | ["icanon"] => discard (terminalOnStdin "icanon")
+  | ["-icanon"] => discard (terminalOnStdin "-icanon")
   | _ => invalid "unsupported terminal setting"
 
 /-- Multicall registration for `stty`. -/
