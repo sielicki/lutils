@@ -1,12 +1,18 @@
-/- Placeholder for the `hostname` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
 
 namespace Lutils
 
-/-- `hostname` is tracked in the README and awaits implementation. -/
-def runHostname : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `hostname`. -/
+def runHostname : Applet := linuxApplet "hostname [-s|-d]" fun args => do
+  let name ← kernelValue "hostname"
+  match args with
+  | [] => IO.println name
+  | ["-s"] | ["--short"] => IO.println ((name.splitOn ".").headD name)
+  | ["-d"] | ["--domain"] => IO.println (".".intercalate (name.splitOn ".").tail)
+  | _ => usageError
+  return exitOk
+
 abbrev HostnameApplet := AppletTag "hostname" runHostname
 
 end Lutils
