@@ -4,7 +4,7 @@ namespace Lutils
 
 open Linux
 
-/-- List namespaces for one task (default: self). Repeat -t/--type to select multiple types. -/
+/-- List namespaces for one task (default: self). Repeat -t or --type to select multiple types. -/
 def runLsns : Applet := linuxApplet "lsns [-p PID] [-t TYPE | --type TYPE]..." fun args => do
   let mut task : Option Nat := none
   let mut types : List String := []
