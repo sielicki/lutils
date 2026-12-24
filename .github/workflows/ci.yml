@@ -36,6 +36,9 @@ jobs:
           build: true
           build-args: -f lakefile.ci.toml lutils
 
+      - name: Run focused applet checks
+        run: python3 tests/applets/run.py
+
       - name: Check head against open pipes
         run: python3 tests/head_pipe.py
 
