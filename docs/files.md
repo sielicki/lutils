@@ -19,3 +19,6 @@ The smoke checks in `tests/applets/check_files.py` cover these forms.
 - `find` walks one path without following symlinks, with optional `-maxdepth`, `-type f|d|l`, `-empty`, a name containing at most one `*`, and final `-print` or `-print0`.
 - `du` prints one apparent-size summary per operand in KiB, or bytes with `-b`. Each entry counts independently, including hard links. `stat -c` supports %s, %n, %h, %X, %Y, %F and %%.
 - `updatedb -U ROOT -o NEW_DATABASE` builds a NUL-delimited list of full paths in memory. `locate -d DATABASE TEXT` searches it for literal substrings. This private format differs from plocate. Keep the database in a private directory because all stored names are visible to readers.
+- `dd` accepts `if=`, `of=`, decimal `bs=` up to 16 MiB, `count=` and `status=none`.
+- `split [-b N|-l N] [FILE [PREFIX]]` uses two-letter suffixes. `csplit FILE LINE|/PATTERN/` splits once at a line number or a supported grep pattern. Both buffer the input.
+- These three commands create new output files exclusively. A failed operation can leave partial output files.

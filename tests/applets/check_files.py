@@ -74,3 +74,12 @@ with tempfile.TemporaryDirectory() as work:
     run("updatedb", "-U", "stage", "-o", "paths.db")
     assert run("locate", "-d", "paths.db", "bin/input") == os.fsencode(installed.resolve()) + b"\n"
     run("locate", "-d", "paths.db", "no-such-entry", status=1)
+
+    assert run("dd", "bs=2", "count=2", "status=none", data=b"\0bcdef") == b"\0bcd"
+    run("dd", "if=input", "of=dup", "status=none")
+    assert Path("dup").read_bytes() == b"abcd"
+    run("split", "-b", "2", "-", data=b"abcde")
+    assert [Path("xa" + c).read_bytes() for c in "abc"] == [b"ab", b"cd", b"e"]
+    assert run("csplit", "-", "/^b/", data=b"a\nb\nc") == b"2\n3\n"
+    assert Path("xx00").read_bytes() == b"a\n"
+    assert Path("xx01").read_bytes() == b"b\nc"
