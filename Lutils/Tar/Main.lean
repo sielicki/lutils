@@ -26,8 +26,12 @@ private def checkTarHeader (header : ByteArray) : IO Unit := do
     sum := sum + (if i >= 148 && i < 156 then 32 else byte.toNat)
   unless expected == sum do throw (IO.userError "invalid tar checksum")
 
-/-- List or copy selected regular members to stdout. No path from the
-archive is opened on the filesystem. -/
+private def tarMemberMatches (name operand : String) : Bool :=
+  name == operand || name.startsWith (if operand.endsWith '/' then operand else operand ++ "/")
+
+/-- `tar -tf ARCHIVE [MEMBER]...` lists entries. `tar -xOf ARCHIVE [MEMBER]...`
+copies regular file contents to stdout. Each operand selects that name and
+its descendants in archive order. No archive member is opened on disk. -/
 def runTar : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "tar -tf|-xOf ARCHIVE [MEMBER]..." args then return code
   let mode :: archive :: names := args | do
@@ -55,8 +59,8 @@ def runTar : Applet := fun prog args => do
         throw (IO.userError "unsupported tar member type")
       offset := offset + 512
       if offset + length > data.size then throw (IO.userError "truncated tar member")
-      if names.isEmpty || names.contains name then
-        missing := missing.filter (· != name)
+      if names.isEmpty || names.any (tarMemberMatches name) then
+        missing := missing.filter (fun operand => !tarMemberMatches name operand)
         if listing then IO.println name
         else if kind == 0 || kind == 48 then writeStdout (data.extract offset (offset + length))
       offset := offset + ((length + 511) / 512) * 512
