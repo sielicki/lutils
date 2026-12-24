@@ -29,3 +29,14 @@ cpus = {int(line) for line in run("lscpu", "--parse=CPU").splitlines()
 assert os.sched_getaffinity(0) <= cpus
 assert {int(line.split()[0]) for line in run("chcpu", "--list").splitlines()
         if line.endswith(" online")} == cpus
+
+mem = Path("/proc/meminfo").read_text().splitlines()
+total_kib = int(next(line for line in mem if line.startswith("MemTotal:")).split()[1])
+assert int(run("free", "-b").splitlines()[1].split()[1]) == total_kib * 1024
+assert f"{total_kib} K MemTotal" in run("vmstat", "-s")
+assert "HugePages_Total:" in run("hugetop", "-o")
+with tempfile.TemporaryDirectory() as directory:
+    slab = Path(directory) / "slabinfo"
+    slab.write_text("slabinfo - version: 2.1\nsmall 1 2 8 12 1\nlarge 3 4 128 10 1\n")
+    assert run("slabtop", "--file", slab).splitlines()[1:] == [
+        "large 3 4 128 512", "small 1 2 8 16"]

@@ -17,3 +17,10 @@ subset of the supported behavior on the GitHub Linux runner.
 - `nproc` counts the process affinity set. `--all` counts present CPUs and `--ignore=N` subtracts from either count. It does not inspect cgroup quotas or OpenMP settings.
 - `lscpu` shows selected CPU fields or lists online CPUs with `--parse=CPU`.
 - `chcpu --list` is a read-only status extension. CPU hotplug and configuration changes are unsupported.
+
+## Memory
+
+- `free` displays memory and swap in KiB by default. It also supports bytes, MiB and GiB.
+- `vmstat` shows runnable and blocked tasks and memory counters. `-s` includes cumulative kernel VM statistics. Sampling intervals and rates are omitted.
+- `hugetop` prints one snapshot of huge page counters.
+- `slabtop` ranks caches by object bytes in slabinfo 2.1. `--file FILE` reads a saved snapshot where the live file requires privileges.
