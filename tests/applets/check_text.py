@@ -24,3 +24,6 @@ check("[", "4", "-eq", "4", "]")
 
 check("expr", "13", "+", "4", out=b"17\n")
 check("expr", "3", "=", "4", out=b"0\n", code=1)
+
+check("factor", "12", "17", out=b"12: 2 2 3\n17: 17\n")
+check("numfmt", "--to=iec", "1024", "1536", out=b"1.0K\n1.5K\n")
