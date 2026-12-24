@@ -27,6 +27,26 @@ static Result number(long long n) {
     return text(buf);
 }
 
+// readlink omits the terminator and may silently truncate a full buffer.
+// Keep the target as bytes because POSIX paths need not be valid UTF-8.
+Result lu_readlink(Arg path) {
+    for (size_t capacity = 256; capacity <= 1024 * 1024; capacity *= 2) {
+        lean_object *bytes = lean_alloc_sarray(1, 0, capacity);
+        ssize_t n = readlink(lean_string_cstr(path), (char *)lean_sarray_cptr(bytes), capacity);
+        if (n < 0) {
+            Result error = sys_error();
+            lean_dec(bytes);
+            return error;
+        }
+        if ((size_t)n < capacity) {
+            lean_sarray_set_size(bytes, (size_t)n);
+            return lean_io_result_mk_ok(bytes);
+        }
+        lean_dec(bytes);
+    }
+    return failure("symbolic link target too long");
+}
+
 Result lu_identity(Arg field) {
     const char *key = lean_string_cstr(field);
     if (!strcmp(key, "login")) {
