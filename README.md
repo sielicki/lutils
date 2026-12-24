@@ -8,7 +8,7 @@ the binary through a symlink named after an applet.
 comparison and conformance testing.
 
 The Lake configuration requires the LLVM backend and uses full LTO with mold
-to link native targets. Run `nix develop .#llvm` for Lean 4.35.0 built with
+to link native targets. Run `nix develop .#llvm` for Lean 4.37.1 built with
 LLVM 19 using `lean4-nix`, mold, and the comparison tools. Check with
 `nix develop .#llvm --command lean --features` (which prints `[LLVM]`), and
 build with `lake build lutils`. The first Nix build can take tens of minutes

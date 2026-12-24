@@ -8,7 +8,7 @@ moreLinkArgs = ["-fuse-ld=mold", "-flto=full"]
 [[require]]
 name = "ParseIt"
 git = "https://github.com/fgdorais/lean4-parseit"
-rev = "fd28b1c6cc58b241ac0663bdebffe51cb37bbb52"
+rev = "bdb9c8e25e0fab83ddd6eb2f53bf3402adf8b67b"
 
 [[lean_lib]]
 name = "Lutils"
