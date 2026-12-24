@@ -96,7 +96,7 @@ for tool, call in (("setpgid", "os.getpgrp()"), ("setsid", "os.getsid(0)")):
 # No privilege required. A failed root change must not run the command.
 with tempfile.TemporaryDirectory() as tmp:
     marker = Path(tmp, "forbidden")
-    run("chroot", Path(tmp, "missing"), "touch", marker, status=1)
+    run("chroot", Path(tmp, "missing"), "touch", marker, status=125)
     assert not marker.exists()
 
 # Never freeze a real filesystem, change reboot settings, or unmount a device.
