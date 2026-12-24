@@ -2,13 +2,23 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
-
-private def splitWrite (stem : String) (index : Nat) (bytes : ByteArray) : IO Unit := do
+private def splitOpen (stem : String) (index : Nat) : IO IO.FS.Handle := do
   if index >= 26 * 26 then throw (IO.userError "output suffixes exhausted")
   let name := (stem.push (Char.ofNat (97 + index / 26))).push (Char.ofNat (97 + index % 26))
-  let out ← IO.FS.Handle.mk name .writeNew
-  out.write bytes
-  out.flush
+  IO.FS.Handle.mk name .writeNew
+
+/-- Return the end of this part in the chunk and the count still needed. -/
+private def splitSpan (data : ByteArray) (start remaining : Nat) (lines : Bool) :
+    Nat × Nat := Id.run do
+  if !lines then
+    let n := min remaining (data.size - start)
+    return (start + n, remaining - n)
+  let mut left := remaining
+  for h : i in [start:data.size] do
+    if data[i] == 10 then
+      left := left - 1
+      if left == 0 then return (i + 1, 0)
+  return (data.size, left)
 
 /-- `split [-b N|--bytes=N|-l N|--lines=N] [FILE [PREFIX]]` creates new files
 with two-letter suffixes. Long options also accept a separate count. -/
@@ -29,18 +39,29 @@ def runSplit : Applet := fun prog args => do
     if files.length > 2 || files.any (fun s => s.startsWith "-" && s != "-") then
       throw (IO.userError "expected [FILE [PREFIX]]")
     let stem := (files.drop 1).headD "x"
-    let data ← readOperandBytes (files.headD "-")
-    let mut start := 0
+    let readChunk ← operandChunkReader (files.headD "-") ⟨64 * 1024, by native_decide⟩
     let mut index := 0
-    let mut used := 0
-    for h : i in [:data.size] do
-      if !lines || data[i]'h.2.1 == 10 then used := used + 1
-      if used == count then
-        splitWrite stem index (data.extract start (i + 1))
-        start := i + 1
-        index := index + 1
-        used := 0
-    if start < data.size then splitWrite stem index (data.extract start data.size)
+    let mut remaining := count
+    let mut current : Option IO.FS.Handle := none
+    repeat
+      let data ← readChunk
+      if data.isEmpty then break
+      let mut start := 0
+      while start < data.size do
+        let out ← match current with
+          | some handle => pure handle
+          | none => splitOpen stem index
+        let (stop, left) := splitSpan data start remaining lines
+        out.write (data.extract start stop)
+        out.flush
+        start := stop
+        if left == 0 then
+          current := none
+          index := index + 1
+          remaining := count
+        else
+          current := some out
+          remaining := left
     return exitOk
   catch e =>
     reportError prog (describeError e)
