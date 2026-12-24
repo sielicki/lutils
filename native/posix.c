@@ -142,6 +142,17 @@ Result lu_symlink(Arg target, Arg path) {
     return symlink(lean_string_cstr(target), lean_string_cstr(path)) ? sys_error() : done();
 }
 
+// cp passes the raw readlink bytes with one trailing NUL. A collision
+// leaves the existing entry intact so cp can apply its overwrite policy.
+Result lu_cp_symlink(Arg target, Arg path) {
+    size_t len = lean_sarray_size(target);
+    const char *bytes = (const char *)lean_sarray_cptr(target);
+    if (!len || bytes[len - 1]) return failure("unterminated link target");
+    if (!symlink(bytes, lean_string_cstr(path))) return lean_io_result_mk_ok(lean_box(1));
+    if (errno == EEXIST) return lean_io_result_mk_ok(lean_box(0));
+    return sys_error();
+}
+
 Result lu_chown(Arg path, Arg owner, Arg group) {
     const char *user = lean_string_cstr(owner), *grp = lean_string_cstr(group);
     unsigned uid = -1, gid = -1;
