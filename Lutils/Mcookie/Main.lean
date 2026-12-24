@@ -2,17 +2,21 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
-
-/-- Read the cookie directly from the OS random device. -/
+/-- `mcookie [-v | --verbose]` prints a 128-bit cookie. Verbose mode reports
+the byte count and random device on stderr. -/
 def runMcookie : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "mcookie" args then return code
-  unless args.isEmpty do
-    reportError prog "expected no arguments"
+  if let some code ← handleMetaFlags prog "mcookie [-v | --verbose]" args then return code
+  let (options, operands) := splitDoubleDash args
+  unless operands.isEmpty && options.all (fun arg => arg == "-v" || arg == "--verbose") do
+    reportError prog "expected only -v or --verbose"
     return exitFail
   try
-    let h ← IO.FS.Handle.mk "/dev/urandom" .read
+    let device := "/dev/urandom"
+    let h ← IO.FS.Handle.mk device .read
     let bytes ← h.read 16
-    unless bytes.size == 16 do throw (IO.userError "short read from /dev/urandom")
+    unless bytes.size == 16 do throw (IO.userError s!"short read from {device}")
+    if !options.isEmpty then
+      IO.eprintln s!"Got {bytes.size} bytes from {device}"
     IO.println (hexEncode bytes)
     return exitOk
   catch e =>
