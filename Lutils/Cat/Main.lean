@@ -14,16 +14,51 @@ def CatNumbering.enableAll : CatNumbering → CatNumbering
   | .none => .all
   | mode => mode
 
-/-- Expand `cat -T` and `-E` display forms for one line (without its `\n`). -/
-def catDisplayLine (showTabs showEnds : Bool) (line : String) : String :=
-  let body :=
-    if showTabs then
-      String.ofList (line.toList.flatMap fun c => if c == '\t' then ['^', 'I'] else [c])
-    else
-      line
-  if showEnds then body ++ "$" else body
+private structure CatOptions where
+  numbering : CatNumbering
+  squeeze : Bool
+  showEnds : Bool
+  showTabs : Bool
 
-/-- `cat [-bEnsT] [FILE]...` (`-A` = `-ET`, `-e` = `-E`, `-t` = `-T` kept small). -/
+private structure CatState where
+  lineNo : Nat := 1
+  atStart : Bool := true
+  prevBlank : Bool := false
+  pendingCR : Bool := false
+
+/-- File and read boundaries can split a line, a run of blanks, or even a CRLF. -/
+private def catChunk (opts : CatOptions) (state : CatState) (input : ByteArray) :
+    CatState × ByteArray := Id.run do
+  let mut lineNo := state.lineNo
+  let mut atStart := state.atStart
+  let mut prevBlank := state.prevBlank
+  let mut pendingCR := state.pendingCR
+  let mut out := ByteArray.empty
+  for byte in input do
+    let newline := byte == 10
+    if pendingCR then
+      out := if newline then (out.push 94).push 77 else out.push 13
+      pendingCR := false
+    if atStart then
+      if newline && opts.squeeze && prevBlank then continue
+      prevBlank := newline
+      if opts.numbering == .all || (opts.numbering == .nonblank && !newline) then
+        out := out.fastAppend (padLeft 6 ' ' (toString lineNo)).toUTF8
+        out := out.push 9
+        lineNo := lineNo + 1
+    atStart := newline
+    if newline then
+      if opts.showEnds then out := out.push 36
+      out := out.push 10
+    else if byte == 13 && opts.showEnds then
+      pendingCR := true
+    else if byte == 9 && opts.showTabs then
+      out := (out.push 94).push 73
+    else
+      out := out.push byte
+  return (⟨lineNo, atStart, prevBlank, pendingCR⟩, out)
+
+/-- Concatenate byte streams with optional formatting. -/
 def runCat : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "cat [OPTION]... [FILE]..." args then
     return code
@@ -67,40 +102,31 @@ def runCat : Applet := fun prog args => do
       filesRev := a :: filesRev
   let files := filesRev.reverse ++ positional
   let plain := numbering == .none && !squeeze && !showEnds && !showTabs
+  let opts : CatOptions := ⟨numbering, squeeze, showEnds, showTabs⟩
   let mut status := exitOk
-  let mut lineNo := 1
-  let mut prevBlank := false
+  let mut state : CatState := {}
+  let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
   for file in operandsOrStdin files do
     try
       if plain then
         runByteStream file ByteChunkSize.fourMiB ByteStreamTransducer.identity
       else
-        let (lines, endsNl) := linesOf (← readOperandText file)
-        let mut out : List String := []
-        let total := lines.length
-        for (line, idx) in lines.zipIdx do
-          let blank := line.isEmpty
-          if squeeze && blank && prevBlank then
-            continue
-          prevBlank := blank
-          let numbered := match numbering with
-            | .none => false
-            | .all => true
-            | .nonblank => !blank
-          let mut numPrefix := ""
-          if numbered then
-            numPrefix := s!"{padLeft 6 ' ' (toString lineNo)}\t"
-            lineNo := lineNo + 1
-          let isLast := idx + 1 == total
-          let terminated := !isLast || endsNl
-          let rendered := numPrefix ++ catDisplayLine showTabs (showEnds && terminated) line
-          out := (if terminated then rendered ++ "\n" else rendered) :: out
-        putStr ("".intercalate out.reverse)
+        let transducer : ByteStreamTransducer CatState CatState :=
+          { initial := state
+            step := catChunk opts
+            finish := fun current => (ByteArray.empty, current) }
+        state ← runByteStream file chunk transducer
     catch e =>
-      if isBrokenPipe e then
-        return exitOk
+      if isBrokenPipe e then return exitOk
       reportFileError prog file e
       status := exitFail
+  if state.pendingCR then
+    try
+      writeStdout (ByteArray.empty.push 13)
+    catch e =>
+      if isBrokenPipe e then return exitOk
+      reportError prog (describeError e)
+      return exitFail
   return status
 
 /-- Multicall registration for `cat`. -/
