@@ -9,7 +9,7 @@ open Linux
 def runLsblk : Applet := linuxApplet "lsblk [-b] [-n|--noheadings] [DEVICE...]" fun args => do
   let mut bytes := false
   let mut headings := true
-  let mut devices := #[]
+  let mut devices : Array (String × String) := #[]
   for arg in args do
     if arg == "--noheadings" then headings := false
     else if arg.startsWith "-" then
@@ -20,19 +20,22 @@ def runLsblk : Applet := linuxApplet "lsblk [-b] [-n|--noheadings] [DEVICE...]" 
         | 'n' => headings := false
         | _ => usageError
     else
-      devices := devices.push (if arg.startsWith "/dev/" then (arg.drop 5).copy else arg)
-  let names := devices.toList
-  let mut missing := names
-  if headings then
-    IO.println (if bytes then "NAME MAJ:MIN SIZE_BYTES" else "NAME MAJ:MIN SIZE_KiB")
+      let name := if arg.startsWith "/dev/" then (arg.drop 5).copy else arg
+      devices := devices.push (arg, name)
+  let mut missing := devices
+  let mut printed := false
   for line in ← rows "/proc/partitions" do
     let [major, minor, blocks, name] := wordsOf line | continue
-    if major == "major" || (!names.isEmpty && !names.contains name) then continue
+    if major == "major" || (!devices.isEmpty && !missing.any (·.2 == name)) then continue
     let size := (← number blocks) * (if bytes then 1024 else 1)
+    if headings && !printed then
+      IO.println (if bytes then "NAME MAJ:MIN SIZE_BYTES" else "NAME MAJ:MIN SIZE_KiB")
     IO.println s!"{name} {major}:{minor} {size}"
-    missing := missing.filter (· != name)
-  for name in missing do IO.eprintln s!"lsblk: {name}: not a block device"
-  return if missing.isEmpty then exitOk else exitFail
+    printed := true
+    missing := missing.filter (·.2 != name)
+  for (arg, _) in missing do IO.eprintln s!"lsblk: {arg}: not a block device"
+  -- util-linux distinguishes a partial match (64) from no matches (32).
+  return if missing.isEmpty then exitOk else if printed then 64 else 32
 
 abbrev LsblkApplet := AppletTag "lsblk" runLsblk
 

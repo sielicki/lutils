@@ -110,8 +110,59 @@ Result lu_chmod(Arg path, uint32_t mode) {
     return chmod(lean_string_cstr(path), mode) ? sys_error() : done();
 }
 
+// Lean's IO.FS.Handle wraps a FILE *. Match the CopyTarget constructors in
+// Lutils.Shared.Copy and compare the open files, not their path spellings.
+Result lu_copy_target(Arg input, Arg output, uint8_t update) {
+    enum { SAME_FILE, CURRENT, REGULAR, OTHER };
+    struct stat src, dst;
+    if (fstat(fileno(lean_get_external_data(input)), &src) ||
+        fstat(fileno(lean_get_external_data(output)), &dst)) return sys_error();
+    if (src.st_dev == dst.st_dev && src.st_ino == dst.st_ino)
+        return lean_io_result_mk_ok(lean_box(SAME_FILE));
+    if (update) {
+#ifdef __APPLE__
+        struct timespec a = src.st_mtimespec, b = dst.st_mtimespec;
+#else
+        struct timespec a = src.st_mtim, b = dst.st_mtim;
+#endif
+        if (a.tv_sec < b.tv_sec || (a.tv_sec == b.tv_sec && a.tv_nsec <= b.tv_nsec))
+            return lean_io_result_mk_ok(lean_box(CURRENT));
+    }
+    return lean_io_result_mk_ok(lean_box(S_ISREG(dst.st_mode) ? REGULAR : OTHER));
+}
+
+// Compare rename operands without opening them or following the destination.
+Result lu_mv_same_file(Arg src, Arg dst, uint8_t follow_source) {
+    struct stat from, to;
+    const char *name = lean_string_cstr(src);
+    if (follow_source ? stat(name, &from) : lstat(name, &from)) {
+        // A dangling or looping source symlink can still be moved.
+        if (follow_source && (errno == ENOENT || errno == ENOTDIR || errno == ELOOP))
+            return lean_io_result_mk_ok(lean_box(0));
+        return sys_error();
+    }
+    if (lstat(lean_string_cstr(dst), &to)) return sys_error();
+    return lean_io_result_mk_ok(lean_box(from.st_dev == to.st_dev && from.st_ino == to.st_ino));
+}
+
 Result lu_fifo(Arg path) {
     return mkfifo(lean_string_cstr(path), 0666) ? sys_error() : done();
+}
+
+// The applet creates directories serially. Apply -m at creation so a private
+// directory is never exposed and no later chmod can follow a swapped path.
+Result lu_mkdir_mode(Arg path, uint32_t mode, uint8_t parents) {
+    const char *name = lean_string_cstr(path);
+    mode_t saved = umask(0);
+    int rc = mkdir(name, mode);
+    int err = errno;
+    umask(saved);
+    if (rc == 0) return done();
+    if (parents && err == EEXIST) {
+        struct stat st;
+        if (stat(name, &st) == 0 && S_ISDIR(st.st_mode)) return done();
+    }
+    return failure(strerror(err));
 }
 
 #include <fcntl.h>
@@ -137,9 +188,62 @@ Result lu_groups(void) {
     return r;
 }
 
+// Linux reports st_blocks in 512-byte units, including for symlinks.
+Result lu_du_blocks(Arg path) {
+    struct stat s;
+    if (lstat(lean_string_cstr(path), &s)) return sys_error();
+    return lean_io_result_mk_ok(lean_box_uint64((uint64_t)s.st_blocks));
+}
+
 Result lu_group_name(uint32_t gid) {
     struct group *g = getgrgid(gid);
     return g ? text(g->gr_name) : number(gid);
+}
+
+// None means stdin. Lean's IO.FS.Handle wraps a borrowed FILE *.
+Result lu_cat_check_input(Arg handle) {
+    int fd = STDIN_FILENO;
+    if (!lean_is_scalar(handle)) {
+        FILE *file = lean_get_external_data(lean_ctor_get(handle, 0));
+        fd = fileno(file);
+    }
+    struct stat in, out;
+    if (fd < 0 || fstat(fd, &in) || fstat(STDOUT_FILENO, &out)) return sys_error();
+    if (S_ISDIR(in.st_mode)) return failure(strerror(EISDIR));
+    // An empty file or an input already at EOF cannot feed its own output.
+    if (S_ISREG(out.st_mode) && in.st_dev == out.st_dev && in.st_ino == out.st_ino
+        && lseek(fd, 0, SEEK_CUR) < in.st_size)
+        return failure("input file is output file");
+    return done();
+}
+
+// Create the private index without ever granting group or other access.
+// A restrictive umask can remove owner bits. Restore them only via the fd.
+Result lu_updatedb_write(Arg path, Arg entries) {
+    int flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
+    int fd = open(lean_string_cstr(path), flags, 0600);
+    if (fd < 0) return sys_error();
+    struct stat st;
+    if (fstat(fd, &st) || ((st.st_mode & 0777) != 0600 && fchmod(fd, 0600)))
+        goto error;
+
+    const uint8_t *bytes = lean_sarray_cptr(entries);
+    size_t left = lean_sarray_size(entries);
+    while (left) {
+        ssize_t n = write(fd, bytes, left);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            if (!n) errno = EIO;
+            goto error;
+        }
+        bytes += n;
+        left -= n;
+    }
+    return close(fd) ? sys_error() : done();
+error:;
+    Result error = sys_error();
+    close(fd);
+    return error;
 }
 
 Result lu_statvfs(Arg path) {
@@ -150,6 +254,16 @@ Result lu_statvfs(Arg path) {
         (unsigned long long)s.f_blocks, (unsigned long long)s.f_bfree,
         (unsigned long long)s.f_bavail);
     return text(buf);
+}
+
+// Compare identities because a bind mount of / has its own canonical path.
+Result lu_rm_check_directory(Arg path) {
+    struct stat dir, root;
+    if (stat("/", &root) || lstat(lean_string_cstr(path), &dir)) return sys_error();
+    if (!S_ISDIR(dir.st_mode)) return failure("Not a directory");
+    if (dir.st_dev == root.st_dev && dir.st_ino == root.st_ino)
+        return failure("refusing to remove the root directory");
+    return done();
 }
 
 Result lu_truncate(Arg path, uint64_t size, uint8_t no_create) {
@@ -187,6 +301,20 @@ Result lu_sync_all(void) {
     return done();
 }
 
+Result lu_mktemp_exclusive(Arg path, uint8_t directory) {
+    const char *name = lean_string_cstr(path);
+    if (directory) {
+        if (mkdir(name, 0700) == 0) return lean_io_result_mk_ok(lean_box(1));
+    } else {
+        int fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd >= 0) {
+            if (close(fd)) return sys_error();
+            return lean_io_result_mk_ok(lean_box(1));
+        }
+    }
+    return errno == EEXIST ? lean_io_result_mk_ok(lean_box(0)) : sys_error();
+}
+
 Result lu_touch(Arg path, uint8_t no_create, uint8_t access, uint8_t modify) {
     const char *name = lean_string_cstr(path);
     const struct timespec selected[2] = {
@@ -213,9 +341,13 @@ Result lu_touch(Arg path, uint8_t no_create, uint8_t access, uint8_t modify) {
 static Result sync_path(Arg path, int (*flush)(int)) {
     int fd = open(lean_string_cstr(path), O_RDONLY | O_NONBLOCK);
     if (fd < 0) return sys_error();
-    Result r = flush(fd) ? sys_error() : done();
+    // Distinguish flush failures from open failures and preserve errno across close.
+    int err = flush(fd) ? errno : 0;
     close(fd);
-    return r;
+    if (err)
+        return lean_io_result_mk_error(
+            lean_mk_io_error_other_error(err, lean_mk_string(strerror(err))));
+    return done();
 }
 
 Result lu_fdatasync(Arg path) {
@@ -226,10 +358,87 @@ Result lu_fsync(Arg path) {
     return sync_path(path, fsync);
 }
 
+// Reject special files before opening, then verify the opened inode before
+// returning (fd, size). No later operation looks the pathname up again.
+Result lu_shred_open(Arg path) {
+    const char *name = lean_string_cstr(path);
+    struct stat before, st;
+    if (lstat(name, &before)) return sys_error();
+    if (!S_ISREG(before.st_mode) || before.st_nlink != 1)
+        return failure("requires a regular file with one link");
+    int fd = open(name, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (fd < 0) return sys_error();
+    if (fstat(fd, &st)) {
+        Result error = sys_error();
+        close(fd);
+        return error;
+    }
+    if (!S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_dev != before.st_dev ||
+        st.st_ino != before.st_ino || st.st_size != before.st_size || st.st_size < 0) {
+        close(fd);
+        return failure("file changed while opening");
+    }
+    lean_object *pair = lean_alloc_ctor(0, 2, 0);
+    lean_ctor_set(pair, 0, lean_box_uint32(fd));
+    lean_ctor_set(pair, 1, lean_box_uint64(st.st_size));
+    return lean_io_result_mk_ok(pair);
+}
+
+Result lu_shred_write(uint32_t fd, uint64_t size, uint64_t offset, Arg bytes) {
+    size_t len = lean_sarray_size(bytes);
+    for (size_t i = 0; i < len;) {
+        struct stat st;
+        if (fstat(fd, &st)) return sys_error();
+        if (st.st_nlink != 1 || (uint64_t)st.st_size != size)
+            return failure("file changed during overwrite");
+        ssize_t n = pwrite(fd, lean_sarray_cptr(bytes) + i, len - i, offset + i);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) return sys_error();
+        if (!n) return failure("short write");
+        i += n;
+    }
+    return done();
+}
+
+Result lu_shred_sync(uint32_t fd) { return fsync(fd) ? sys_error() : done(); }
+Result lu_shred_close(uint32_t fd) { return close(fd) ? sys_error() : done(); }
+
 #include <time.h>
 #ifdef __linux__
 #include <utmpx.h>
 #endif
+
+Result lu_pr_timestamp(Arg path) {
+    const char *name = lean_string_cstr(path);
+    time_t seconds;
+    if (!strcmp(name, "-")) {
+        seconds = time(NULL);
+        if (seconds == (time_t)-1) return sys_error();
+    } else {
+        struct stat st;
+        if (stat(name, &st)) return sys_error();
+        seconds = st.st_mtime;
+    }
+    struct tm local;
+    char stamp[64];
+    if (!localtime_r(&seconds, &local)) return sys_error();
+    if (!strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M", &local))
+        return failure("cannot format page timestamp");
+    return text(stamp);
+}
+
+// Short pinky needs only the name, never other GECOS fields, home or shell.
+Result lu_pinky_name(Arg name) {
+    struct passwd *p = getpwnam(lean_string_cstr(name));
+    if (!p || !p->pw_gecos) return failure("unknown user");
+    char *display = strndup(p->pw_gecos, strcspn(p->pw_gecos, ","));
+    if (!display) return sys_error();
+    for (char *c = display; *c; c++)
+        if ((unsigned char)*c < ' ' || *c == 127) *c = '?';
+    Result r = text(display);
+    free(display);
+    return r;
+}
 
 Result lu_account_info(Arg name) {
     struct passwd *p = getpwnam(lean_string_cstr(name));
@@ -281,10 +490,14 @@ Result lu_priority(uint32_t pid, uint32_t shifted) {
     return setpriority(PRIO_PROCESS, pid, (int)shifted - 20) ? sys_error() : done();
 }
 
-Result lu_nice(void) {
+Result lu_renice_get_priority(uint32_t pid) {
     errno = 0;
-    int n = getpriority(PRIO_PROCESS, 0);
+    int n = getpriority(PRIO_PROCESS, pid);
     return errno ? sys_error() : number(n);
+}
+
+Result lu_nice(void) {
+    return lu_renice_get_priority(0);
 }
 
 static int detach_tty(void) {
@@ -362,7 +575,16 @@ Result lu_launch(Arg mode, Arg option, Arg args) {
     } else if (!strcmp(op, "nohup")) {
         if (detach_tty()) goto error;
     } else if (!strcmp(op, "chroot")) {
-        if (chroot(value) || chdir("/")) goto error;
+        if (chroot(value)) goto error;
+        // After changing root, never return to the runtime with a different filesystem.
+        if (chdir("/")) {
+            dprintf(STDERR_FILENO, "chroot: cannot chdir to root directory: %s\n", strerror(errno));
+            _exit(125);
+        }
+        execvp(argv[0], argv);
+        int err = errno;
+        dprintf(STDERR_FILENO, "chroot: failed to run command '%s': %s\n", argv[0], strerror(err));
+        _exit(err == ENOENT ? 127 : 126);
     } else {
         free(argv);
         return failure("unsupported launch mode");
@@ -378,21 +600,43 @@ error:;
 #ifdef __linux__
 #include <linux/fs.h>
 #include <sys/mount.h>
+
+static Result blockdev_error(const char *operation, const char *name) {
+    char *message;
+    if (asprintf(&message, "%s %s: %s", operation, name, strerror(errno)) < 0)
+        return sys_error();
+    Result r = failure(message);
+    free(message);
+    return r;
+}
 #endif
 
 Result lu_blockdev(Arg query, Arg dev) {
 #ifdef __linux__
     const char *op = lean_string_cstr(query);
-    int fd = open(lean_string_cstr(dev), O_RDONLY | O_NONBLOCK);
-    if (fd < 0) return sys_error();
+    const char *path = lean_string_cstr(dev);
+    int fd = open(path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return blockdev_error("cannot open", path);
     Result r;
-    if (!strcmp(op, "--getsize64")) {
+    if (!strcmp(op, "--getsz")) {
         unsigned long long size;
-        r = ioctl(fd, BLKGETSIZE64, &size) ? sys_error() : number(size);
+        struct stat st;
+        // Only --getsz accepts a regular file as a disk image.
+        if (ioctl(fd, BLKGETSIZE64, &size) == 0)
+            r = number(size / 512);
+        else if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+            r = number(st.st_size / 512);
+        else
+            r = failure("could not get device size");
+    } else if (!strcmp(op, "--getsize64")) {
+        unsigned long long size;
+        r = ioctl(fd, BLKGETSIZE64, &size)
+            ? blockdev_error("ioctl error on", "BLKGETSIZE64") : number(size);
     } else {
+        int ro = !strcmp(op, "--getro");
         int n;
-        r = ioctl(fd, !strcmp(op, "--getro") ? BLKROGET : BLKSSZGET, &n)
-            ? sys_error() : number(n);
+        r = ioctl(fd, ro ? BLKROGET : BLKSSZGET, &n)
+            ? blockdev_error("ioctl error on", ro ? "BLKROGET" : "BLKSSZGET") : number(n);
     }
     close(fd);
     return r;
@@ -405,12 +649,24 @@ Result lu_mount_op(Arg action, Arg target) {
 #ifdef __linux__
     const char *op = lean_string_cstr(action), *path = lean_string_cstr(target);
     if (!strcmp(op, "umount")) return umount(path) ? sys_error() : done();
-    if (strcmp(op, "freeze") && strcmp(op, "thaw")) return failure("unknown operation");
+    int freeze = !strcmp(op, "freeze");
+    if (!freeze && strcmp(op, "thaw")) return failure("unknown operation");
     int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    if (fd < 0) return sys_error();
-    int rc = ioctl(fd, !strcmp(op, "freeze") ? FIFREEZE : FITHAW, 0);
-    Result result = rc ? sys_error() : done();
-    close(fd);
+    char *message;
+    if (fd < 0) {
+        if (asprintf(&message, "cannot open %s: %s", path, strerror(errno)) < 0)
+            return sys_error();
+    } else {
+        int rc = ioctl(fd, freeze ? FIFREEZE : FITHAW, 0);
+        int cause = errno;
+        close(fd);
+        if (!rc) return done();
+        if (asprintf(&message, "%s: %s failed: %s", path,
+                     freeze ? "freeze" : "unfreeze", strerror(cause)) < 0)
+            return sys_error();
+    }
+    Result result = failure(message);
+    free(message);
     return result;
 #else
     return failure("requires Linux mount operations");
@@ -422,15 +678,17 @@ Result lu_mount_op(Arg action, Arg target) {
 Result lu_terminal(Arg request) {
     const char *op = lean_string_cstr(request);
     if (!strcmp(op, "mesg") || !strcmp(op, "y") || !strcmp(op, "n")) {
-        int fd = STDERR_FILENO;
-        if (!isatty(fd)) return failure("standard error is not a terminal");
+        // Return the state on success and an empty string if no stream is a tty.
+        int fd = STDIN_FILENO;
+        while (fd <= STDERR_FILENO && !isatty(fd)) fd++;
+        if (fd > STDERR_FILENO) return text("");
         struct stat st;
         if (fstat(fd, &st)) return sys_error();
-        if (!strcmp(op, "mesg")) return text((st.st_mode & S_IWGRP) ? "y" : "n");
+        if (!strcmp(op, "mesg")) return text((st.st_mode & (S_IWGRP | S_IWOTH)) ? "y" : "n");
         mode_t bits = st.st_mode & 0777;
         if (*op == 'y') bits |= S_IWGRP;
         else bits &= ~(S_IWGRP | S_IWOTH);
-        return fchmod(fd, bits) ? sys_error() : text("");
+        return fchmod(fd, bits) ? sys_error() : text(op);
     }
     char buf[128];
     if (!strcmp(op, "size")) {
@@ -459,6 +717,29 @@ Result lu_terminal(Arg request) {
 #ifdef __linux__
 #include <dlfcn.h>
 #endif
+
+// Follow the target just as acl_get_file does. The three strings match AclHeader.
+Result lu_getfacl_header(Arg file) {
+    struct stat st;
+    if (stat(lean_string_cstr(file), &st)) return sys_error();
+
+    lean_object *header = lean_alloc_ctor(0, 3, 0);
+    char id[32];
+    struct passwd *owner = getpwuid(st.st_uid);
+    if (!owner) snprintf(id, sizeof id, "%u", (unsigned)st.st_uid);
+    lean_ctor_set(header, 0, lean_mk_string(owner ? owner->pw_name : id));
+
+    struct group *group = getgrgid(st.st_gid);
+    if (!group) snprintf(id, sizeof id, "%u", (unsigned)st.st_gid);
+    lean_ctor_set(header, 1, lean_mk_string(group ? group->gr_name : id));
+
+    char flags[] = {
+        st.st_mode & S_ISUID ? 's' : '-', st.st_mode & S_ISGID ? 's' : '-',
+        st.st_mode & S_ISVTX ? 't' : '-', '\0'
+    };
+    lean_ctor_set(header, 2, lean_mk_string(flags));
+    return lean_io_result_mk_ok(header);
+}
 
 // Load the Linux access ACL API on demand. Other utilities, including the
 // rest of the filesystem tools, remain usable on hosts without libacl.
@@ -496,6 +777,122 @@ Result lu_access_acl(Arg file, Arg spec) {
 #endif
 }
 
+#ifdef __linux__
+#include <linux/posix_acl.h>
+#endif
+
+// chacl -l uses libacl's short format, including its escaping of qualifiers.
+Result lu_chacl_text(Arg file, uint8_t is_default) {
+#ifdef __linux__
+    void *lib = dlopen("libacl.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return failure("libacl.so.1 is required");
+    void *(*get_file)(const char *, int) = dlsym(lib, "acl_get_file");
+    char *(*to_any_text)(void *, const char *, char, int) = dlsym(lib, "acl_to_any_text");
+    int (*release)(void *) = dlsym(lib, "acl_free");
+    if (!get_file || !to_any_text || !release) {
+        dlclose(lib);
+        return failure("missing ACL listing API");
+    }
+    Result result;
+    void *acl = get_file(lean_string_cstr(file), is_default ? ACL_TYPE_DEFAULT : ACL_TYPE_ACCESS);
+    if (!acl) {
+        // libacl reports EACCES for default ACLs of non-directories.
+        result = is_default && errno == EACCES ? text("") : sys_error();
+    } else {
+        const int text_abbreviate = 0x10; // libacl TEXT_ABBREVIATE
+        char *printed = to_any_text(acl, NULL, ',', text_abbreviate);
+        result = printed ? text(printed) : sys_error();
+        if (printed) release(printed);
+        release(acl);
+    }
+    dlclose(lib);
+    return result;
+#else
+    return failure("Linux ACLs required");
+#endif
+}
+
+// Apply a partial access ACL by tag and numeric qualifier, preserving other
+// entries even if account names cannot be resolved or permissions are masked.
+Result lu_modify_access_acl(Arg file, Arg spec) {
+#ifdef __linux__
+    void *lib = dlopen("libacl.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return failure("libacl.so.1 is required");
+    void *(*get_file)(const char *, int) = dlsym(lib, "acl_get_file");
+    int (*set_file)(const char *, int, void *) = dlsym(lib, "acl_set_file");
+    void *(*from_text)(const char *) = dlsym(lib, "acl_from_text");
+    int (*release)(void *) = dlsym(lib, "acl_free");
+    int (*valid)(void *) = dlsym(lib, "acl_valid");
+    int (*entries)(void *) = dlsym(lib, "acl_entries");
+    int (*get_entry)(void *, int, void **) = dlsym(lib, "acl_get_entry");
+    int (*get_tag)(void *, int *) = dlsym(lib, "acl_get_tag_type");
+    void *(*qualifier)(void *) = dlsym(lib, "acl_get_qualifier");
+    int (*create_entry)(void **, void **) = dlsym(lib, "acl_create_entry");
+    int (*copy_entry)(void *, void *) = dlsym(lib, "acl_copy_entry");
+    int (*calc_mask)(void **) = dlsym(lib, "acl_calc_mask");
+    if (!get_file || !set_file || !from_text || !release || !valid || !entries ||
+        !get_entry || !get_tag || !qualifier || !create_entry || !copy_entry || !calc_mask) {
+        dlclose(lib);
+        return failure("missing access ACL API");
+    }
+
+    void *changes = from_text(lean_string_cstr(spec)), *acl = NULL;
+    int fd = -1, explicit_mask = 0, rc;
+    Result result;
+    if (!changes) goto error;
+    // Pin the same inode for both operations without opening it for data I/O.
+    fd = open(lean_string_cstr(file), O_PATH | O_CLOEXEC);
+    if (fd < 0) goto error;
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+    acl = get_file(path, ACL_TYPE_ACCESS);
+    if (!acl) goto error;
+
+    enum { FIRST = 0, NEXT = 1 };
+    void *change, *entry;
+    for (int step = FIRST; (rc = get_entry(changes, step, &change)) == 1; step = NEXT) {
+        int tag, match;
+        if (get_tag(change, &tag)) goto error;
+        if (tag == ACL_MASK) explicit_mask = 1;
+        id_t wanted = 0;
+        if (tag == ACL_USER || tag == ACL_GROUP) {
+            id_t *id = qualifier(change);
+            if (!id) goto error;
+            wanted = *id;
+            release(id);
+        }
+        for (int pos = FIRST; (match = get_entry(acl, pos, &entry)) == 1; pos = NEXT) {
+            int current;
+            if (get_tag(entry, &current)) goto error;
+            if (tag != current) continue;
+            if (tag != ACL_USER && tag != ACL_GROUP) break;
+            id_t *id = qualifier(entry);
+            if (!id) goto error;
+            int same = wanted == *id;
+            release(id);
+            if (same) break;
+        }
+        if (match < 0 || (!match && create_entry(&acl, &entry))) goto error;
+        if (copy_entry(entry, change)) goto error;
+    }
+    if (rc < 0) goto error;
+    if (!explicit_mask && entries(acl) > 3 && calc_mask(&acl)) goto error;
+    if (valid(acl) || set_file(path, ACL_TYPE_ACCESS, acl)) goto error;
+    result = done();
+    goto cleanup;
+error:
+    result = sys_error();
+cleanup:
+    if (fd >= 0) close(fd);
+    if (changes) release(changes);
+    if (acl) release(acl);
+    dlclose(lib);
+    return result;
+#else
+    return failure("Linux access ACLs required");
+#endif
+}
+
 // No authentication and no privileged installation. This launcher never
 // changes the account, and setgid is checked by the kernel as the caller.
 Result lu_account_shell(Arg mode, Arg name, Arg command) {
@@ -504,7 +901,14 @@ Result lu_account_shell(Arg mode, Arg name, Arg command) {
     const char *op = lean_string_cstr(mode), *requested = lean_string_cstr(name);
     if (!strcmp(op, "group")) {
         struct group *group = getgrnam(requested);
-        if (!group) return failure("unknown group");
+        if (!group) {
+            char *message;
+            if (asprintf(&message, "group '%s' does not exist", requested) < 0)
+                return sys_error();
+            Result error = failure(message);
+            free(message);
+            return error;
+        }
         if (setgid(group->gr_gid)) return sys_error();
     }
     struct passwd *pw = getpwuid(getuid());

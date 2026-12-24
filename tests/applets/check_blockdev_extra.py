@@ -9,7 +9,10 @@ import tempfile
 
 blockdev = [sys.argv[1], "blockdev", "--getsz"]
 failure = subprocess.run([*blockdev, "/dev/null"], capture_output=True, timeout=5)
-assert failure.returncode == 1 and not failure.stdout and b"/dev/null" in failure.stderr, failure
+reference = subprocess.run(["blockdev", "--getsz", "/dev/null"], capture_output=True, timeout=5)
+assert failure.returncode == reference.returncode == 1, (failure, reference)
+assert failure.stdout == reference.stdout == b"", (failure, reference)
+assert failure.stderr == reference.stderr and failure.stderr, (failure, reference)
 
 # Simulate a BLKGETSIZE64 response large enough to exceed 32 bits even in sectors.
 stub = """
