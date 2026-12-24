@@ -1,28 +1,11 @@
 /- Shared copy operations. -/
 import Lutils.Shared.Common
 import Lutils.Shared.Path
+import Lutils.Shared.Remove
 
 namespace Lutils
 
 open System (FilePath)
-
-/-- Resolve existing path components while retaining missing destination components.
-This lets us check a prospective copy target before creating it. -/
-def prospectiveRealPath (path : FilePath) : IO FilePath := do
-  let cwd ← IO.Process.getCurrentDir
-  let absolute := if path.isAbsolute then path else cwd / path
-  let mut resolved : FilePath := "/"
-  for part in absolute.components do
-    if part.isEmpty || part == "." then
-      continue
-    if part == ".." then
-      resolved := resolved.parent.getD resolved
-    else
-      let next := resolved / part
-      match ← (IO.FS.realPath next).toBaseIO with
-      | .ok canonical => resolved := canonical
-      | .error _ => resolved := next
-  return resolved
 
 inductive CopyConflict where
   | sameFile
@@ -76,10 +59,24 @@ def copyConflict? (src dst : FilePath) (kind : IO.FS.FileType) :
   let target ← prospectiveRealPath dst
   return classifyCopyTarget source target kind
 
-/-- Copy one regular file in bounded chunks, overwriting `dst`. -/
-def copyFile (src dst : FilePath) : IO Unit := do
+inductive CopyPolicy where
+  | overwrite
+  | noClobber
+  | interactive
+  deriving BEq
+
+/-- Use exclusive creation for protected copies. Only a collision opening the
+destination can skip a copy or trigger a prompt. -/
+def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy) : IO UInt32 := do
   let input ← IO.FS.Handle.mk src .read
-  let output ← IO.FS.Handle.mk dst .write
+  let opened ← (IO.FS.Handle.mk dst (if policy == .overwrite then .write else .writeNew)).toBaseIO
+  let output ← match opened, policy with
+    | .ok handle, _ => pure handle
+    | .error (.alreadyExists ..), .noClobber => return exitOk
+    | .error (.alreadyExists ..), .interactive =>
+        if !(← confirm s!"{prog}: overwrite '{dst}'? ") then return exitFail
+        IO.FS.Handle.mk dst .write
+    | .error e, _ => throw e
   let mut reading := true
   while reading do
     let chunk ← input.read 65536
@@ -88,8 +85,10 @@ def copyFile (src dst : FilePath) : IO Unit := do
     else
       output.write chunk
   output.flush
+  return exitOk
 
-partial def copyRecursive (prog : String) (src dst : FilePath) : IO UInt32 := do
+partial def copyRecursive (prog : String) (src dst : FilePath)
+    (policy : CopyPolicy := .overwrite) : IO UInt32 := do
   match ← src.symlinkMetadata.toBaseIO with
   | .error e =>
       reportError prog s!"cannot stat '{src}': {describeError e}"
@@ -100,12 +99,11 @@ partial def copyRecursive (prog : String) (src dst : FilePath) : IO UInt32 := do
           IO.FS.createDirAll dst
           let mut status := exitOk
           for entry in ← src.readDir do
-            let code ← copyRecursive prog entry.path (dst / entry.fileName)
+            let code ← copyRecursive prog entry.path (dst / entry.fileName) policy
             if code != exitOk then status := exitFail
           return status
         else if md.type == .file then
-          copyFile src dst
-          return exitOk
+          copyFile prog src dst policy
         else
           reportError prog s!"cannot copy special file '{src}' yet (needs FFI for symlinks/devices)"
           return exitFail

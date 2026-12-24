@@ -3,14 +3,20 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
-/- Reverse newline-delimited records while preserving which records have a
-terminating newline. -/
-def reverseNewlineRecords (input : String) : String :=
-  match (input.splitOn "\n").reverse with
-  | [] => ""
-  | last :: earlier =>
-      let finalRecord := if last.isEmpty then [] else [last]
-      String.join (finalRecord ++ earlier.map (· ++ "\n"))
+/-- Reverse records without decoding their bytes. A newline belongs to the
+record on its left, so a trailing newline never starts another record. -/
+def reverseNewlineRecords (input : ByteArray) : ByteArray := Id.run do
+  let mut out := ByteArray.emptyWithCapacity input.size
+  let mut stop := input.size
+  for h : i in [1:input.size] do
+    let start := input.size - i
+    have hi : start - 1 < input.size := by
+      have bound : i < input.size := h.upper
+      omega
+    if input[start - 1] == 10 then
+      out := input.copySlice start out out.size (stop - start) false
+      stop := start
+  return input.copySlice 0 out out.size stop false
 
 /-- `tac [FILE]...`: print each file with its lines reversed. -/
 def runTac : Applet := fun prog args => do
@@ -27,7 +33,7 @@ def runTac : Applet := fun prog args => do
   let mut status := exitOk
   for file in operandsOrStdin files do
     try
-      putStr (reverseNewlineRecords (← readOperandText file))
+      writeStdout (reverseNewlineRecords (← readOperandBytes file))
     catch e =>
       if isBrokenPipe e then return exitOk
       reportFileError prog file e
