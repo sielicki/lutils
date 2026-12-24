@@ -1,10 +1,13 @@
-/- Placeholder for the `mknod` utility. -/
-import Lutils.Shared.Stub
+/- mknod utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `mknod` is tracked in the README and awaits implementation. -/
-def runMknod : Applet := unimplementedApplet
+open Posix
+
+def runMknod : Applet := command "mknod NAME p" fun args => do
+  let [path, "p"] := args | invalid "only FIFO nodes (NAME p) are supported"
+  makeFifo path
 
 /-- Multicall registration for `mknod`. -/
 abbrev MknodApplet := AppletTag "mknod" runMknod

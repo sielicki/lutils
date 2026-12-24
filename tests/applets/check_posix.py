@@ -22,3 +22,19 @@ except OSError:
     run("logname", status=1)
 else:
     assert run("logname") == login
+
+from pathlib import Path
+import stat
+import tempfile
+
+with tempfile.TemporaryDirectory() as tmp:
+    f = Path(tmp, "input")
+    f.touch()
+    run("chmod", "640", f)
+    assert stat.S_IMODE(f.stat().st_mode) == 0o640
+    run("chmod", "888", f, status=1)
+    run("chown", str(os.getuid()), f)
+    run("chgrp", str(os.getgid()), f)
+    run("mkfifo", Path(tmp, "fifo"))
+    run("mknod", Path(tmp, "pipe"), "p")
+    assert all(Path(tmp, n).is_fifo() for n in ("fifo", "pipe"))

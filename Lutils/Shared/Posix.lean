@@ -22,3 +22,19 @@ def fieldCommand (name field : String) : Applet :=
     IO.println (← identity field)
 
 end Lutils.Posix
+
+namespace Lutils.Posix
+
+@[extern "lu_chown"] opaque setOwner (path user group : @& String) : IO Unit
+@[extern "lu_chmod"] opaque setMode (path : @& String) (mode : UInt32) : IO Unit
+@[extern "lu_fifo"] opaque makeFifo (path : @& String) : IO Unit
+
+def forPaths (args : List String) (act : String → IO Unit) : IO Unit := do
+  let (before, after) := splitDoubleDash args
+  if before.any (fun p => p.startsWith "-" && p != "-") then invalid "unsupported option"
+  if before.isEmpty && after.isEmpty then invalid "missing file operand"
+  for path in before ++ after do
+    try act path
+    catch e => invalid s!"{path}: {describeError e}"
+
+end Lutils.Posix

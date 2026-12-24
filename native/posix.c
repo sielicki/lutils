@@ -50,3 +50,38 @@ Result lu_identity(Arg field, lean_obj_arg world) {
     }
     return failure("unknown identity field");
 }
+
+#include <sys/stat.h>
+#include <stdint.h>
+
+static int numeric_id(const char *s, unsigned *value) {
+    if (!*s || strspn(s, "0123456789") != strlen(s)) return 0;
+    unsigned long n = strtoul(s, NULL, 10);
+    if (n >= UINT32_MAX) return 0;
+    *value = n;
+    return 1;
+}
+
+Result lu_chown(Arg path, Arg owner, Arg group, lean_obj_arg world) {
+    const char *user = lean_string_cstr(owner), *grp = lean_string_cstr(group);
+    unsigned uid = -1, gid = -1;
+    if (*user && !numeric_id(user, &uid)) {
+        struct passwd *p = getpwnam(user);
+        if (!p) return failure("unknown user");
+        uid = p->pw_uid;
+    }
+    if (*grp && !numeric_id(grp, &gid)) {
+        struct group *g = getgrnam(grp);
+        if (!g) return failure("unknown group");
+        gid = g->gr_gid;
+    }
+    return chown(lean_string_cstr(path), uid, gid) ? sys_error() : done();
+}
+
+Result lu_chmod(Arg path, uint32_t mode, lean_obj_arg world) {
+    return chmod(lean_string_cstr(path), mode) ? sys_error() : done();
+}
+
+Result lu_fifo(Arg path, lean_obj_arg world) {
+    return mkfifo(lean_string_cstr(path), 0666) ? sys_error() : done();
+}
