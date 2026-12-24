@@ -737,6 +737,37 @@ Result lu_access_acl(Arg file, Arg spec) {
 #include <linux/posix_acl.h>
 #endif
 
+// chacl -l uses libacl's short format, including its escaping of qualifiers.
+Result lu_chacl_text(Arg file, uint8_t is_default) {
+#ifdef __linux__
+    void *lib = dlopen("libacl.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return failure("libacl.so.1 is required");
+    void *(*get_file)(const char *, int) = dlsym(lib, "acl_get_file");
+    char *(*to_any_text)(void *, const char *, char, int) = dlsym(lib, "acl_to_any_text");
+    int (*release)(void *) = dlsym(lib, "acl_free");
+    if (!get_file || !to_any_text || !release) {
+        dlclose(lib);
+        return failure("missing ACL listing API");
+    }
+    Result result;
+    void *acl = get_file(lean_string_cstr(file), is_default ? ACL_TYPE_DEFAULT : ACL_TYPE_ACCESS);
+    if (!acl) {
+        // libacl reports EACCES for default ACLs of non-directories.
+        result = is_default && errno == EACCES ? text("") : sys_error();
+    } else {
+        const int text_abbreviate = 0x10; // libacl TEXT_ABBREVIATE
+        char *printed = to_any_text(acl, NULL, ',', text_abbreviate);
+        result = printed ? text(printed) : sys_error();
+        if (printed) release(printed);
+        release(acl);
+    }
+    dlclose(lib);
+    return result;
+#else
+    return failure("Linux ACLs required");
+#endif
+}
+
 // Apply a partial access ACL by tag and numeric qualifier, preserving other
 // entries even if account names cannot be resolved or permissions are masked.
 Result lu_modify_access_acl(Arg file, Arg spec) {
