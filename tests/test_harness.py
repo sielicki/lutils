@@ -1,6 +1,6 @@
 """Checks for the differential harness itself."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import os
 from pathlib import Path
@@ -183,6 +183,20 @@ class HarnessTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 failures, total = run_cases(Path("unused"), [case], Path("unused"))
         self.assertEqual((failures, total), (1, 1))
+
+    def test_report_identifies_failed_case_without_polluting_markdown(self):
+        case = Case("gnu", "cat", "short", expected=b"hello", locale="C.UTF-8")
+        output, errors = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            with patch("report.execute", return_value=(0, b"hell", b"", ())):
+                self.assertFalse(check_case(case, Path("unused")))
+            with patch("report.execute", side_effect=ExecutionTimeout("timeout\nsecond line")):
+                self.assertFalse(check_case(case, Path("unused")))
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(errors.getvalue().splitlines(), [
+            "FAIL gnu/cat/short [C.UTF-8] stdout: expected b'hello', got b'hell'",
+            "FAIL gnu/cat/short [C.UTF-8] timeout second line",
+        ])
 
     def test_missing_reference_aborts_instead_of_counting_lutils_failure(self):
         case = Case("gnu", "cat", "missing-reference")

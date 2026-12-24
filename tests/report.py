@@ -15,12 +15,13 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 from conformance import GNU_SCRIPTS, run_gnu
 from corpus import Case, cases, duration_error, validate_coverage
 from family_cases import family_cases
 from implemented_cases import implemented_cases
-from reference import execute, fixture_snapshot, reference_command
+from reference import describe_difference, execute, fixture_snapshot, reference_command
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent
@@ -47,9 +48,17 @@ def check_case(case: Case, binary: Path) -> bool:
     try:
         actual_elapsed: list[float] = []
         actual = execute([str(binary), case.util], case, elapsed_out=actual_elapsed)
-        return actual == expected and duration_error(case, actual_elapsed[0]) is None
-    except (OSError, RuntimeError):
-        return False
+        problem = (describe_difference(expected, actual) if actual != expected
+                   else duration_error(case, actual_elapsed[0]))
+        if problem is None:
+            return True
+    except (OSError, RuntimeError) as exc:
+        problem = str(exc)
+    # Keep Markdown on stdout and each diagnostic on one bounded log line.
+    detail = " ".join(problem.splitlines())[:800]
+    print(f"FAIL {case.family}/{case.util}/{case.name} [{case.locale}] {detail}",
+          file=sys.stderr)
+    return False
 
 
 def imported_cases() -> list[tuple[Case, str, str]]:
