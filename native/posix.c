@@ -251,10 +251,14 @@ Result lu_priority(uint32_t pid, uint32_t shifted) {
     return setpriority(PRIO_PROCESS, pid, (int)shifted - 20) ? sys_error() : done();
 }
 
-Result lu_nice(void) {
+Result lu_renice_get_priority(uint32_t pid) {
     errno = 0;
-    int n = getpriority(PRIO_PROCESS, 0);
+    int n = getpriority(PRIO_PROCESS, pid);
     return errno ? sys_error() : number(n);
+}
+
+Result lu_nice(void) {
+    return lu_renice_get_priority(0);
 }
 
 static int detach_tty(void) {
