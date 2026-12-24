@@ -29,6 +29,27 @@ private def checkTarHeader (header : ByteArray) : IO Unit := do
 private def tarMemberMatches (name operand : String) : Bool :=
   name == operand || name.startsWith (if operand.endsWith '/' then operand else operand ++ "/")
 
+/-- Keep each listed member on one line and escape terminal controls. -/
+private def tarDisplayName (name : String) : String := Id.run do
+  let mut out := ""
+  for c in name.toList do
+    match c.toNat with
+    | 7 => out := out ++ "\\a"
+    | 8 => out := out ++ "\\b"
+    | 9 => out := out ++ "\\t"
+    | 10 => out := out ++ "\\n"
+    | 11 => out := out ++ "\\v"
+    | 12 => out := out ++ "\\f"
+    | 13 => out := out ++ "\\r"
+    | 92 => out := out ++ "\\\\"
+    | n =>
+      if n < 32 || (127 ≤ n && n < 160) then
+        for byte in (String.singleton c).toUTF8.toList do
+          let b := byte.toNat
+          out := out ++ "\\" ++ toString (b / 64) ++ toString (b / 8 % 8) ++ toString (b % 8)
+      else out := out.push c
+  return out
+
 /-- `tar -tf ARCHIVE [MEMBER]...` lists entries. `tar -xOf ARCHIVE [MEMBER]...`
 copies regular file contents to stdout. Each operand selects that name and
 its descendants in archive order. No archive member is opened on disk. -/
@@ -61,7 +82,7 @@ def runTar : Applet := fun prog args => do
       if offset + length > data.size then throw (IO.userError "truncated tar member")
       if names.isEmpty || names.any (tarMemberMatches name) then
         missing := missing.filter (fun operand => !tarMemberMatches name operand)
-        if listing then IO.println name
+        if listing then IO.println (tarDisplayName name)
         else if kind == 0 || kind == 48 then writeStdout (data.extract offset (offset + length))
       offset := offset + ((length + 511) / 512) * 512
     if let first :: _ := missing then throw (IO.userError s!"{first}: not in archive")
