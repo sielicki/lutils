@@ -83,3 +83,17 @@ with tempfile.TemporaryDirectory() as work:
     assert run("csplit", "-", "/^b/", data=b"a\nb\nc") == b"2\n3\n"
     assert Path("xx00").read_bytes() == b"a\n"
     assert Path("xx01").read_bytes() == b"b\nc"
+
+    with tarfile.open("example.tar", "w", format=tarfile.USTAR_FORMAT) as archive:
+        info = tarfile.TarInfo("inside")
+        info.size = 3
+        archive.addfile(info, io.BytesIO(b"a\0b"))
+    assert run("tar", "-tf", "example.tar") == b"inside\n"
+    assert run("tar", "-xOf", "example.tar", "inside") == b"a\0b"
+    Path("left").write_bytes(b"L\nb\nc\n")
+    Path("base").write_bytes(b"a\nb\nc\n")
+    Path("right").write_bytes(b"a\nb\nR\n")
+    assert run("diff3", "-m", "left", "base", "right") == b"L\nb\nR\n"
+    Path("right").write_bytes(b"R\nb\nc\n")
+    conflicts = run("diff3", "-m", "left", "base", "right", status=1)
+    assert conflicts == b"<<<<<<< left\nL\n||||||| base\na\n=======\nR\n>>>>>>> right\nb\nc\n"

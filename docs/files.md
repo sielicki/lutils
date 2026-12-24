@@ -22,3 +22,5 @@ The smoke checks in `tests/applets/check_files.py` cover these forms.
 - `dd` accepts `if=`, `of=`, decimal `bs=` up to 16 MiB, `count=` and `status=none`.
 - `split [-b N|-l N] [FILE [PREFIX]]` uses two-letter suffixes. `csplit FILE LINE|/PATTERN/` splits once at a line number or a supported grep pattern. Both buffer the input.
 - These three commands create new output files exclusively. A failed operation can leave partial output files.
+- `tar -tf ARCHIVE` lists an uncompressed USTAR archive. `tar -xOf ARCHIVE [MEMBER]...` writes selected regular-file contents to stdout. The archive is buffered in memory. No extraction to disk.
+- `diff3 -m LEFT BASE RIGHT` merges aligned lines of newline-terminated UTF-8 text. One-sided changes may add or remove lines. When both sides change, equal line numbers must correspond. Conflicts produce markers and status 1.
