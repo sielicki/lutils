@@ -11,10 +11,10 @@ private def assignment? (s : String) : Option (String × String) :=
 def runEnv : Applet := fun prog args => do
   let mut rest := args
   let mut inheritVars := true
-  let mut changes : Array (String × Option String) := #[]
+  let mut unsets : Array String := #[]
   while !rest.isEmpty do
     match rest with
-    | "--help" :: _ => return ← helpAndExit prog "env [-i] [-u NAME] [NAME=VALUE]... [COMMAND ...]"
+    | "--help" :: _ => return ← helpAndExit prog "env [-i] [-u NAME] [-] [NAME=VALUE]... [COMMAND ...]"
     | "--version" :: _ => return ← versionAndExit prog
     | "--" :: more =>
         rest := more
@@ -23,14 +23,32 @@ def runEnv : Applet := fun prog args => do
         inheritVars := false
         rest := more
     | "-u" :: name :: more | "--unset" :: name :: more =>
-        changes := changes.push (name, none)
+        unsets := unsets.push name
         rest := more
-    | option :: _ =>
-        if option.startsWith "-" then
+    | option :: more =>
+        if option.startsWith "--unset=" then
+          unsets := unsets.push (option.drop "--unset=".length).copy
+        else if option.startsWith "-u" && option.length > 2 then
+          unsets := unsets.push (option.drop 2).copy
+        else if option.startsWith "-" && option != "-" then
           reportError prog s!"invalid option '{option}'"
           return 125
-        break
+        else
+          break
+        rest := more
     | [] => break
+  -- A leading dash operand clears the environment even after the option terminator.
+  if let "-" :: more := rest then
+    inheritVars := false
+    rest := more
+  -- GNU env skips unsetenv entirely when starting from an empty environment.
+  let mut changes : Array (String × Option String) := #[]
+  if inheritVars then
+    for name in unsets do
+      if name.isEmpty || name.contains '=' then
+        reportError prog s!"cannot unset '{name}': Invalid argument"
+        return 125
+      changes := changes.push (name, none)
   while !rest.isEmpty do
     let entry :: more := rest | break
     let some (name, value) := assignment? entry | break
