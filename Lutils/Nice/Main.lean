@@ -1,10 +1,19 @@
-/- Placeholder for the `nice` utility. -/
-import Lutils.Shared.Stub
+/- nice utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `nice` is tracked in the README and awaits implementation. -/
-def runNice : Applet := unimplementedApplet
+open Posix
+
+def runNice : Applet := command "nice [-n ADJUSTMENT] [COMMAND...]" fun args => do
+  match args with
+  | [] => IO.println (← currentNice)
+  | "-n" :: n :: cmd =>
+      let level ← priority n
+      launch "nice" (toString level) cmd
+  | flag :: _ =>
+      if flag.startsWith "-" then invalid "expected -n ADJUSTMENT"
+      launch "nice" "30" args
 
 /-- Multicall registration for `nice`. -/
 abbrev NiceApplet := AppletTag "nice" runNice

@@ -1,10 +1,19 @@
-/- Placeholder for the `ctrlaltdel` utility. -/
-import Lutils.Shared.Stub
+/- ctrlaltdel utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `ctrlaltdel` is tracked in the README and awaits implementation. -/
-def runCtrlaltdel : Applet := unimplementedApplet
+open Posix
+
+def runCtrlaltdel : Applet := command "ctrlaltdel [hard|soft]" fun args => do
+  let file := "/proc/sys/kernel/ctrl-alt-del"
+  match args with
+  | [] =>
+      let value := (← IO.FS.readFile file).trimAscii
+      IO.println (if value == "0".toSlice then "soft" else "hard")
+  | ["hard"] => IO.FS.writeFile file "1\n"
+  | ["soft"] => IO.FS.writeFile file "0\n"
+  | _ => invalid "expected hard or soft"
 
 /-- Multicall registration for `ctrlaltdel`. -/
 abbrev CtrlaltdelApplet := AppletTag "ctrlaltdel" runCtrlaltdel

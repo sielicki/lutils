@@ -1,10 +1,14 @@
-/- Placeholder for the `login` utility. -/
-import Lutils.Shared.Stub
+/- login utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `login` is tracked in the README and awaits implementation. -/
-def runLogin : Applet := unimplementedApplet
+open Posix
+
+/-- Preauthenticated mode only, with no change of user identity. -/
+def runLogin : Applet := command "login -f CURRENT_USER" fun args => do
+  let ["-f", user] := args | invalid "only preauthenticated login -f CURRENT_USER is supported"
+  accountShell "login" user ""
 
 /-- Multicall registration for `login`. -/
 abbrev LoginApplet := AppletTag "login" runLogin

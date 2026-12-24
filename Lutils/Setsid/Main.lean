@@ -1,10 +1,11 @@
-/- Placeholder for the `setsid` utility. -/
-import Lutils.Shared.Stub
+/- setsid utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `setsid` is tracked in the README and awaits implementation. -/
-def runSetsid : Applet := unimplementedApplet
+open Posix
+
+def runSetsid : Applet := command "setsid COMMAND..." (launch "setsid" "")
 
 /-- Multicall registration for `setsid`. -/
 abbrev SetsidApplet := AppletTag "setsid" runSetsid

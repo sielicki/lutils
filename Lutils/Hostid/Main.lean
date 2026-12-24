@@ -1,10 +1,11 @@
-/- Placeholder for the `hostid` utility. -/
-import Lutils.Shared.Stub
+/- hostid utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `hostid` is tracked in the README and awaits implementation. -/
-def runHostid : Applet := unimplementedApplet
+open Posix
+
+def runHostid : Applet := fieldCommand "hostid" "host"
 
 /-- Multicall registration for `hostid`. -/
 abbrev HostidApplet := AppletTag "hostid" runHostid

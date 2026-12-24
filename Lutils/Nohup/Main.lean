@@ -1,10 +1,11 @@
-/- Placeholder for the `nohup` utility. -/
-import Lutils.Shared.Stub
+/- nohup utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `nohup` is tracked in the README and awaits implementation. -/
-def runNohup : Applet := unimplementedApplet
+open Posix
+
+def runNohup : Applet := command "nohup COMMAND..." (launch "nohup" "")
 
 /-- Multicall registration for `nohup`. -/
 abbrev NohupApplet := AppletTag "nohup" runNohup

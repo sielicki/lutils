@@ -1,10 +1,13 @@
-/- Placeholder for the `newgrp` utility. -/
-import Lutils.Shared.Stub
+/- newgrp utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `newgrp` is tracked in the README and awaits implementation. -/
-def runNewgrp : Applet := unimplementedApplet
+open Posix
+
+def runNewgrp : Applet := command "newgrp GROUP" fun args => do
+  let [group] := args | invalid "expected a group name"
+  accountShell "group" group ""
 
 /-- Multicall registration for `newgrp`. -/
 abbrev NewgrpApplet := AppletTag "newgrp" runNewgrp

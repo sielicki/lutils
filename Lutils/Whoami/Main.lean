@@ -1,10 +1,11 @@
-/- Placeholder for the `whoami` utility. -/
-import Lutils.Shared.Stub
+/- whoami utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `whoami` is tracked in the README and awaits implementation. -/
-def runWhoami : Applet := unimplementedApplet
+open Posix
+
+def runWhoami : Applet := fieldCommand "whoami" "user"
 
 /-- Multicall registration for `whoami`. -/
 abbrev WhoamiApplet := AppletTag "whoami" runWhoami
