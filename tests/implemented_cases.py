@@ -302,6 +302,19 @@ def implemented_cases() -> list[Case]:
          files=[("-source", b"dash")])
     both("mv", "missing-source", ["absent", "target"])
 
+    both("unlink", "regular-file", ["input"], files=[("input", b"data")])
+    both("unlink", "leading-dash-operand", ["--", "-file"], files=[("-file", b"data")])
+    both("unlink", "remove-symlink-only", ["alias"],
+         files=[("source", b"keep")], links=[("alias", "source")])
+    both("unlink", "dangling-symlink", ["alias"], links=[("alias", "absent")])
+    both("unlink", "directory-symlink", ["alias"],
+         files=[("tree/data", b"keep")], links=[("alias", "tree")])
+    out.append(Case("gnu", "unlink", "missing-file", ("absent",)))
+    out.append(Case("gnu", "unlink", "reject-directory", ("empty",), dirs=("empty",)))
+    out.append(Case("gnu", "unlink", "missing-operand"))
+    out.append(Case("gnu", "unlink", "extra-operand", ("one", "two"),
+                    files=(("one", b"keep"), ("two", b"keep"))))
+
     both("rm", "several-files", ["one", "two"],
          files=[("one", b"1"), ("two", b"2")])
     both("rm", "recursive-tree", ["-r", "tree"],
