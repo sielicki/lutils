@@ -1,10 +1,61 @@
-/- Placeholder for the `date` utility. -/
-import Lutils.Shared.Stub
+/- date utility implementation. -/
+import Lutils.Shared.Calendar
 
 namespace Lutils
 
-/-- `date` is tracked in the README and awaits implementation. -/
-def runDate : Applet := unimplementedApplet
+open Std.Time
+
+private def formatDate (seconds : Int) (format : String) : IO String := do
+  let day := seconds / 86400
+  let date := PlainDate.ofEpochDay (.ofInt day)
+  let year := padLeft 4 '0' (toString date.year.toInt)
+  let month := padLeft 2 '0' (toString date.month.val)
+  let dom := padLeft 2 '0' (toString date.day.val)
+  let hour := padLeft 2 '0' (toString (seconds / 3600 % 24))
+  let minute := padLeft 2 '0' (toString (seconds / 60 % 60))
+  let second := padLeft 2 '0' (toString (seconds % 60))
+  let weekdays := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  let mut percent := false
+  let mut out := ""
+  for c in format.toList do
+    if !percent then
+      if c == '%' then percent := true else out := out.push c
+      continue
+    percent := false
+    let value ← match c with
+      | '%' => pure "%"
+      | 'Y' => pure year
+      | 'm' => pure month
+      | 'd' => pure dom
+      | 'H' => pure hour
+      | 'M' => pure minute
+      | 'S' => pure second
+      | 's' => pure (toString seconds)
+      | 'F' => pure (year ++ "-" ++ month ++ "-" ++ dom)
+      | 'T' => pure (hour ++ ":" ++ minute ++ ":" ++ second)
+      | 'Z' => pure "UTC"
+      | 'z' => pure "+0000"
+      | 'a' => pure <| (weekdays[((day + 4) % 7).toNat]?).getD ""
+      | 'b' => pure ((Calendar.monthName date.month.val.toNat).take 3).copy
+      | 'e' => pure (padLeft 2 ' ' (toString date.day.val))
+      | _ => throw (IO.userError s!"unsupported format: %{c}")
+    out := out ++ value
+  if percent then out := out.push '%'
+  return out
+
+def runDate : Applet := TextApplet.run "date [-u] [-d @SECONDS] [+FORMAT]" fun args => do
+  let opts ← TextApplet.parse args ["-u", "--utc"] ["-d", "--date"]
+  let value := opts.get "-d" (opts.get "--date" "now")
+  let seconds ← if value == "now" then Calendar.now else do
+    unless value.startsWith "@" do throw (IO.userError "expected @SECONDS")
+    let some n := (value.drop 1).copy.toInt? | throw (IO.userError "invalid timestamp")
+    pure n
+  let format ← match opts.operands with
+    | [] => pure "%a %b %e %T %Z %Y"
+    | [f] => if f.startsWith "+" then pure (f.drop 1).copy else throw (IO.userError "expected +FORMAT")
+    | _ => throw (IO.userError "extra operand")
+  putStr ((← formatDate seconds format) ++ "\n")
+  return exitOk
 
 /-- Multicall registration for `date`. -/
 abbrev DateApplet := AppletTag "date" runDate
