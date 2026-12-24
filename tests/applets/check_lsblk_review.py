@@ -11,10 +11,22 @@ def run(*command):
 
 
 with tempfile.TemporaryDirectory() as directory:
-    for args in [("missing-device",), ("-bn", "/dev/null", "absent", "/dev/null")]:
+    # Ubuntu 24.04's util-linux 2.39 agrees with the pinned 2.42 for existing
+    # non-devices, but only 2.42 reports the reason for a failed stat.
+    for args in [(".",), ("-bn", "/dev/null", ".", "/dev/null")]:
         expected = run("lsblk", *args)
         actual = run(sys.argv[1], "lsblk", *args)
         assert actual == expected, (args, actual, expected)
+
+    assert run(sys.argv[1], "lsblk", "missing-device") == (
+        32, "", "lsblk: missing-device: No such file or directory\n"
+    )
+    assert run(sys.argv[1], "lsblk", "-bn", "/dev/null", "absent", "/dev/null") == (
+        32, "",
+        "lsblk: /dev/null: not a block device\n"
+        "lsblk: absent: No such file or directory\n"
+        "lsblk: /dev/null: not a block device\n",
+    )
 
     # lutils accepts names in /proc even when the corresponding node is unavailable.
     major, minor, blocks, name = next(
@@ -25,5 +37,5 @@ with tempfile.TemporaryDirectory() as directory:
     assert actual == (
         64,
         f"NAME MAJ:MIN SIZE_KiB\n{name} {major}:{minor} {blocks}\n",
-        "lsblk: absent: not a block device\nlsblk: /dev/null: not a block device\n",
+        "lsblk: absent: No such file or directory\nlsblk: /dev/null: not a block device\n",
     ), actual

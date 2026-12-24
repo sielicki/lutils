@@ -24,5 +24,5 @@ assert run("--noheadings", f"/dev/{name}") == (row, "")
 assert run("-bn", name) == (byte_row, "")
 assert run("-b", "--noheadings", name) == (byte_row, "")
 assert run("-n", "missing-device", code=32) == (
-    "", "lsblk: missing-device: not a block device\n"
+    "", "lsblk: missing-device: No such file or directory\n"
 )

@@ -33,7 +33,16 @@ def runLsblk : Applet := linuxApplet "lsblk [-b] [-n|--noheadings] [DEVICE...]" 
     IO.println s!"{name} {major}:{minor} {size}"
     printed := true
     missing := missing.filter (·.2 != name)
-  for (arg, _) in missing do IO.eprintln s!"lsblk: {arg}: not a block device"
+  -- util-linux 2.42 reports stat failures separately from non-block files.
+  for (arg, _) in missing do
+    let result ← (System.FilePath.mk arg).metadata.toBaseIO
+    let reason := match result with
+      | .ok _ => "not a block device"
+      | .error (.inappropriateType _ 20 _) => "Not a directory"
+      | .error (.invalidArgument _ 36 _) => "File name too long"
+      | .error (.invalidArgument _ 40 _) => "Too many levels of symbolic links"
+      | .error e => describeError e
+    reportError "lsblk" s!"{arg}: {reason}"
   -- util-linux distinguishes a partial match (64) from no matches (32).
   return if missing.isEmpty then exitOk else if printed then 64 else 32
 
