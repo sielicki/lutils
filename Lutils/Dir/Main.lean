@@ -1,10 +1,10 @@
-/- Placeholder for the `dir` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Ls.Main
 
 namespace Lutils
 
-/-- `dir` is tracked in the README and awaits implementation. -/
-def runDir : Applet := unimplementedApplet
+
+/-- Use the existing directory listing engine for the dir option subset. -/
+def runDir : Applet := runLs
 
 /-- Multicall registration for `dir`. -/
 abbrev DirApplet := AppletTag "dir" runDir
