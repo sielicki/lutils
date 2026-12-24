@@ -5,9 +5,16 @@
 [GitHub Actions](../.github/workflows/ci.yml) runs the Python harness tests
 and builds the multicall binary on Linux with the release Lean toolchain's
 C backend. It runs all four GNU suites, the imported uutils cases, and the
-full corpus for applets listed in the workflow. Add an applet to that list
+full corpus for applets listed without a source filter. Source filters
+select GNU and uutils cases for `cat` and overwrite checks for `cp`. Add an applet to that list
 when its reference cases pass in both locales. The explicit list keeps a
 regression visible even if the status report is regenerated.
+
+For commands with partial coverage, add a standalone Python script named
+`tests/applets/check_*.py`. CI discovers these after building, passes each
+script the absolute binary path as its first argument, and runs up to four
+scripts concurrently. Use fresh temporary directories for filesystem tests.
+Keep the shared workflow unchanged when adding a smoke script.
 
 The Lean action restores `.lake` from a previous build with the same platform,
 toolchain and manifest. Lake then checks which targets need rebuilding.
