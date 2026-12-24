@@ -2,18 +2,66 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
+/-- Atomically create a private entry. Only a collision returns false. -/
+@[extern "lu_mktemp_exclusive"] private opaque createPrivate (path : @& String)
+    (directory : Bool) : IO Bool
 
-/-- Use the runtime's atomic private temporary file and directory creation. -/
-def runMktemp : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "mktemp [-d]" args then return code
+private def randomNamePart (count : Nat) : IO String := do
+  let alphabet := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toList.toArray
+  let mut name := ""
+  while name.length < count do
+    let bytes ← IO.getRandomBytes (count - name.length).toUSize
+    if bytes.isEmpty then throw (IO.userError "short random read")
+    for byte in bytes do
+      -- Accept four complete sets of 62 values to avoid modulo bias.
+      if byte < 248 then
+        name := name.push (alphabet.getD (byte.toNat % 62) 'a')
+  return name
+
+private def createFromTemplate (template : String) (directory : Bool) : IO String := do
+  let (tailRev, rest) := template.toList.reverse.span (· != 'X')
+  let (xs, headRev) := rest.span (· == 'X')
+  let tail := String.ofList tailRev.reverse
+  if !xs.isEmpty && tail.contains '/' then
+    throw (IO.userError s!"invalid suffix '{tail}', contains directory separator")
+  if xs.length < 3 then
+    throw (IO.userError s!"too few X's in template '{template}'")
+  let start := String.ofList headRev.reverse
   try
-    match args with
+    for _ in [:128] do
+      let path := start ++ (← randomNamePart xs.length) ++ tail
+      if ← createPrivate path directory then return path
+    throw (IO.userError "File exists")
+  catch e =>
+    let kind := if directory then "directory" else "file"
+    throw (IO.userError s!"failed to create {kind} via template '{template}': {describeError e}")
+
+/-- Use the runtime's temporary directory for default names and the specified
+path for explicit templates, replacing the last run of at least three Xs. -/
+def runMktemp : Applet := fun prog args => do
+  if let some code ← handleMetaFlags prog "mktemp [-d] [TEMPLATE]" args then return code
+  let (before, after) := splitDoubleDash args
+  let mut directory := false
+  let mut templates := []
+  for arg in before do
+    if arg == "-d" || arg == "--directory" then
+      directory := true
+    else if arg.startsWith "-" && arg != "-" then
+      reportError prog s!"unsupported option '{arg}'"
+      return exitFail
+    else
+      templates := arg :: templates
+  try
+    match templates.reverse ++ after with
     | [] =>
-        let (_, path) ← IO.FS.createTempFile
-        IO.println path
-    | ["-d"] | ["--directory"] => IO.println (← IO.FS.createTempDir)
+        if directory then IO.println (← IO.FS.createTempDir)
+        else
+          let (_, path) ← IO.FS.createTempFile
+          IO.println path
+    | [template] => IO.println (← createFromTemplate template directory)
     | _ =>
-        reportError prog "only default temporary names with optional -d are supported"
+        reportError prog "too many templates"
+        IO.eprintln s!"Try '{prog} --help' for more information."
         return exitFail
     return exitOk
   catch e =>
