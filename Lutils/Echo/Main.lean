@@ -97,10 +97,8 @@ def runEcho : Applet := fun prog args => do
     match rest with
     | a :: t =>
         let cs := a.toList
-        if a == "--" then
-          rest := t
-          scanning := false
-        else if cs.length > 1 && cs.head? == some '-' &&
+        -- Like any other operand, "--" ends option scanning and is printed.
+        if cs.length > 1 && cs.head? == some '-' &&
             (cs.drop 1).all (fun c => c == 'n' || c == 'e' || c == 'E') then
           for c in cs.drop 1 do
             match c with

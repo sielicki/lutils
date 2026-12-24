@@ -43,6 +43,7 @@ non-blanks, matching `uniq`'s field notion. -/
 def skipFieldsOf (n : Nat) (units : List ByteArray) : List ByteArray := Id.run do
   let mut rest := units
   for _ in [0:n] do
+    if rest.isEmpty then break
     rest := rest.dropWhile isBlankUnit
     rest := rest.dropWhile (fun u => !isBlankUnit u)
   return rest
@@ -62,28 +63,30 @@ private def splitRecords (data : ByteArray) (zero : Bool) : List ByteArray := Id
   let mut current := ByteArray.empty
   for byte in data do
     if byte == delim then
-      records := records ++ [current]
+      records := current :: records
       current := ByteArray.empty
     else
       current := current.push byte
   if !data.isEmpty && data.data.getD (data.size - 1) 0 != delim then
-    records := records ++ [current]
-  return records
+    records := current :: records
+  return records.reverse
 
 /-- Consecutive runs sharing a key, keeping every line for `-D`/`--group`. -/
 def uniqGroups (opts : UniqOptions) (lines : List ByteArray) :
     List (List ByteArray) :=
-  lines.foldl (fun groups line =>
-    match groups with
-    | [] => [[line]]
-    | current :: earlier =>
-        match current.head? with
-        | some first =>
-            if uniqKey opts first == uniqKey opts line then
-              (current ++ [line]) :: earlier
-            else
-              [line] :: current :: earlier
-        | none => [line] :: earlier) [] |>.reverse
+  Id.run do
+    let mut groups := []
+    let mut current : List ByteArray := []
+    let mut previousKey : List ByteArray := []
+    for line in lines do
+      let key := uniqKey opts line
+      if !current.isEmpty && previousKey != key then
+        groups := current.reverse :: groups
+        current := []
+      current := line :: current
+      previousKey := key
+    if !current.isEmpty then groups := current.reverse :: groups
+    return groups.reverse
 
 private def renderGroups (opts : UniqOptions) (lines : List ByteArray) : ByteArray :=
   let delim : UInt8 := if opts.zero then 0 else 10
@@ -104,12 +107,14 @@ private def renderGroups (opts : UniqOptions) (lines : List ByteArray) : ByteArr
     let mut out := ByteArray.empty
     if opts.allRepeated || opts.group then
       let shown := if opts.group then groups else groups.filter (fun g => g.length > 1)
-      for i in [0:shown.length] do
-        let group := shown.getD i []
+      let total := shown.length
+      let mut i := 0
+      for group in shown do
         out := out ++ blankBefore i
         for line in group do
           out := out ++ line ++ terminator
-        out := out ++ blankAfter (i + 1 == shown.length)
+        i := i + 1
+        out := out ++ blankAfter (i == total)
     else
       for group in groups do
         let keep := (!opts.repeated || group.length > 1) &&

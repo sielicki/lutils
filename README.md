@@ -88,7 +88,7 @@ for implemented applets. The detailed pass counts are in
 | Coreutils | `install` | No | Basic case |
 | Coreutils | `join` | No | Basic case |
 | Coreutils | `kill` | No | Basic case |
-| Coreutils | `link` | No | Basic case |
+| Coreutils | `link` | Yes | GNU/uutils corpus |
 | Coreutils | `ln` | No | Basic case |
 | Coreutils | `logname` | No | Basic case |
 | Coreutils | `ls` | Yes | GNU/uutils corpus |
