@@ -174,12 +174,20 @@ Result lu_touch(Arg path, uint8_t no_create) {
     return close(fd) ? sys_error() : done();
 }
 
-Result lu_fsync(Arg path) {
+static Result sync_path(Arg path, int (*flush)(int)) {
     int fd = open(lean_string_cstr(path), O_RDONLY | O_NONBLOCK);
     if (fd < 0) return sys_error();
-    Result r = fsync(fd) ? sys_error() : done();
+    Result r = flush(fd) ? sys_error() : done();
     close(fd);
     return r;
+}
+
+Result lu_fdatasync(Arg path) {
+    return sync_path(path, fdatasync);
+}
+
+Result lu_fsync(Arg path) {
+    return sync_path(path, fsync);
 }
 
 #include <time.h>
