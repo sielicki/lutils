@@ -6,8 +6,10 @@ namespace Lutils
 open System (FilePath)
 
 /-- Advance to the requested size in bounded reads, then shrink or zero-fill. -/
-private def resizeFile (path : FilePath) (size : Nat) : IO Unit := do
+private def resizeFile (path : FilePath) (size : Nat) (noCreate : Bool) : IO Unit := do
   let result ← path.symlinkMetadata.toBaseIO
+  if let .error (.noFileOrDirectory ..) := result then
+    if noCreate then return ()
   let h ← match result with
     | .ok md =>
         unless md.type == .file && md.numLinks == 1 do
@@ -29,20 +31,27 @@ private def resizeFile (path : FilePath) (size : Nat) : IO Unit := do
       remaining := remaining - count
     h.flush
 
+/-- `truncate [-c|--no-create] -s SIZE FILE...` sets an absolute byte count.
+The no-create option skips missing files and still resizes existing single-link regular files. -/
 def runTruncate : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "truncate -s SIZE FILE..." args then return code
-  let "-s" :: raw :: files := args | do
+  let usage := "truncate [-c|--no-create] -s SIZE FILE..."
+  if let some code ← handleMetaFlags prog usage args then return code
+  let isNoCreate := fun (arg : String) => arg == "-c" || arg == "--no-create"
+  let (flags, rest) := args.span isNoCreate
+  let "-s" :: raw :: operands := rest | do
     reportError prog "expected -s SIZE FILE..."
     return exitFail
   let some size := raw.toNat? | do
     reportError prog "expected an absolute byte count"
     return exitFail
+  let (moreFlags, files) := operands.partition isNoCreate
+  let noCreate := !flags.isEmpty || !moreFlags.isEmpty
   if files.isEmpty || files.any (·.startsWith "-") then
     reportError prog "expected file operands"
     return exitFail
   let mut status := exitOk
   for file in files do
-    try resizeFile file size
+    try resizeFile file size noCreate
     catch e =>
       reportFileError prog file e
       status := exitFail
