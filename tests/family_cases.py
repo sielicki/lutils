@@ -1,8 +1,8 @@
 """Behavioral cases for utility families beyond the initial coreutils matrix.
 
 Each case has a controlled input or filesystem effect. References are selected
-explicitly so these cases can be run even while the corresponding applet is a
-stub. Privileged and interactive commands need a separate isolated test setup.
+explicitly to distinguish commands with overlapping names.
+Privileged and interactive commands need a separate isolated test setup.
 """
 
 import io

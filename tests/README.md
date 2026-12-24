@@ -21,7 +21,11 @@ toolchain and manifest. Lake then checks which targets need rebuilding.
 The reference tests run on every PR update, with up to four groups at once.
 Each line in the workflow’s applet list is one group.
 
-The optimized LLVM build and the full corpus remain separate checks.
+The optimized LLVM build is separate. To refresh the full reference report
+without building locally, run the CI workflow manually on GitHub and download
+the `utility-status` artifact. CI also generates it for PRs changing the README
+or the report generator unless the PR already updates `tests/STATUS.md`.
+The report records conformance gaps without making them required checks.
 
 ## Full conformance run
 
@@ -57,14 +61,14 @@ Adding a utility to the README without a case raises an error when loading the
 corpus.
 The runner also compares the README and corpus with `lutils --list`, so an
 untracked applet fails the coverage check.
-The cases are expected to fail for stubs. Privileged and interactive commands
-currently have safe baseline checks; positive conformance for those commands
-needs an isolated system fixture.
+Some commands still implement only a subset of their options. For privileged
+operations, baseline checks use safe validation paths. Tests that require real
+mount changes or account changes need isolated fixtures.
 
 Generate the full per-project status table with
 `nix develop --command uv run tests/report.py --output tests/STATUS.md`.
 The [current report](STATUS.md) includes every utility row from the project
-README, including untested stubs. The headline check count is an execution
+README. The headline check count is an execution
 count, not a compatibility percentage: GNU and uutils repeat many inputs, and
 each GNU Perl suite counts as one check despite containing many assertions.
 

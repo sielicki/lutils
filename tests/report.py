@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pandas>=2.2,<4", "tabulate>=0.9,<1"]
+# dependencies = ["tabulate>=0.9,<1"]
 # ///
 """Generate a complete per-project utility status table from current conformance tests."""
 
@@ -91,7 +91,7 @@ def tally(binary: Path) -> tuple[dict, dict[str, int], dict[str, list[int]]]:
 
 
 def status_table(rows: list[tuple[str, str, str]], counts: dict) -> str:
-    import pandas as pd
+    from tabulate import tabulate
 
     records = []
     for project, util, implemented in rows:
@@ -118,9 +118,7 @@ def status_table(rows: list[tuple[str, str, str]], counts: dict) -> str:
             "Total": f"{passed}/{total}" if total else "—",
             "Result": "Untested" if total == 0 else "Passing" if passed == total else "Failing",
         })
-    return pd.DataFrame.from_records(records).to_markdown(
-        index=False, tablefmt="github", disable_numparse=True,
-    )
+    return tabulate(records, headers="keys", tablefmt="github", disable_numparse=True)
 
 
 def case_key(case: Case) -> tuple:
@@ -182,7 +180,7 @@ def render(counts: dict, suite_cases: dict[str, int],
                   if {case.family for case in all_cases if case.util == util} == {"basic"}}
     lines = ["# Utility test status", "",
              f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} "
-             "with `nix develop --command uv run tests/report.py --output tests/STATUS.md`.", "",
+             "by [the full conformance report generator](report.py).", "",
              f"**{totals[0]}/{totals[1]} checks pass.** "
              f"Coverage: {len(tested)}/{len(unique)} distinct utilities have tests; "
              f"{len(implemented & tested)}/{len(implemented)} implemented utilities "
@@ -205,14 +203,14 @@ def render(counts: dict, suite_cases: dict[str, int],
              "). They count as four suite checks in the headline.", "",
              f"Curated behavioral cases add {len(deep)} executions across "
              f"{len(deep_utils)} utilities. {len(basic_only)} utilities still have "
-             "only a baseline case; these rows indicate test reach, not deep "
-             "conformance. Privileged and interactive commands need isolated "
+             "only a baseline reference case. See the focused checks for additional "
+             "coverage. Privileged and interactive commands need isolated "
              "system fixtures before positive paths can be checked.", "",
              "Each cell is passed/total. `—` means no test in that source. "
              "An imported check is a ported uutils case; a GNU suite counts as one "
              "suite check. The same utility appears in multiple project rows with "
              "the same test counts; the headline counts each check once. "
-             "Failures from stubs are expected.", "",
+             "The focused applet smoke checks run separately from these reference cases.", "",
              status_table(rows, counts)]
     return "\n".join(lines) + "\n"
 

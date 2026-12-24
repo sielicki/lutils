@@ -1,6 +1,6 @@
 """One isolated behavioral or validation case for every otherwise untested utility.
 
-These cases deliberately fail for stubs. Privileged and interactive commands use
+Privileged and interactive commands use
 nonexistent operands or read-only modes so the reference cannot change the host.
 """
 
