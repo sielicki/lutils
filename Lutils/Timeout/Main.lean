@@ -2,13 +2,16 @@ import Lutils.Sleep.Main
 
 namespace Lutils
 
-
-/-- Poll a child process group against a monotonic deadline. -/
+/-- `timeout [--preserve-status] DURATION COMMAND [ARG]...` sends TERM to the
+child process group at the deadline. Return 124 on timeout unless asked to
+preserve the command's status. -/
 def runTimeout : Applet := fun prog args => do
-  match args with
-  | ["--help"] => helpAndExit prog "timeout DURATION COMMAND [ARG]..."
+  let (flags, rest) := args.span (· == "--preserve-status")
+  let preserveStatus := !flags.isEmpty
+  match rest with
+  | ["--help"] => helpAndExit prog "timeout [--preserve-status] DURATION COMMAND [ARG]..."
   | ["--version"] => versionAndExit prog
-  | duration :: cmd :: argv =>
+  | "--" :: duration :: cmd :: argv | duration :: cmd :: argv =>
       let .ok ms ← parseSleepDuration prog duration | return 125
       try
         let child ← IO.Process.spawn { cmd, args := argv.toArray, setsid := true }
@@ -20,8 +23,8 @@ def runTimeout : Applet := fun prog args => do
           if now >= deadline then break
           IO.sleep (min 10 (deadline - now)).toUInt32
         child.kill false
-        discard child.wait
-        return 124
+        let code ← child.wait
+        return if preserveStatus then code else 124
       catch e =>
         reportFileError prog cmd e
         if let .noFileOrDirectory .. := e then return 127
