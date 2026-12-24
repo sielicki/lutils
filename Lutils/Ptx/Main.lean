@@ -27,9 +27,12 @@ def runPtx : Applet := TextApplet.run "ptx [-f] [-w WIDTH] [FILE]..." fun args =
   for line in (linesOf (← TextApplet.readText opts.operands)).1 do
     let words := wordsOf line
     for (word, i) in words.zipIdx do
-      let left := ptxField (words.take i).reverse (leftWidth - 2) true
+      let before := (words.take i).reverse
+      let left := ptxField before (leftWidth - 2) true
+      -- When no preceding word fits, the marker follows the entire blank field.
+      let padding := if (before.headD "").length > leftWidth - 2 then leftWidth + 1 else leftWidth
       let right := ptxField (words.drop i) (half - 2) false
-      let context := "   " ++ padLeft leftWidth ' ' left ++ "   " ++ right
+      let context := "   " ++ padLeft padding ' ' left ++ "   " ++ right
       let key := if opts.has "-f" then word.toLower else word
       entries := (key, context) :: entries
   for entry in entries.reverse.mergeSort (fun a b => a.1 ≤ b.1) do
