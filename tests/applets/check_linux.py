@@ -57,3 +57,13 @@ with tempfile.TemporaryDirectory() as directory:
         pidfile.write_text(str(child.pid) + "\n")
         run("pidwait", "-F", pidfile)
         assert child.wait(timeout=0.5) == 0
+
+assert " on /proc type proc " in run("mount", "-t", "proc")
+assert run("mountpoint", "-q", "/") == ""
+with tempfile.TemporaryDirectory() as directory:
+    run("mountpoint", "-q", directory, code=32)
+assert "shmid" in run("lsipc", "-m")
+import fcntl
+with tempfile.TemporaryFile() as held:
+    fcntl.flock(held, fcntl.LOCK_EX)
+    assert f"{pid} FLOCK WRITE" in run("lslocks", "-p", pid)

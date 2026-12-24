@@ -36,3 +36,10 @@ subset of the supported behavior on the GitHub Linux runner.
 - `pgrep` matches kernel command names with the project's single-branch extended regex subset. It accepts separate `-x`, `-l`, and `-c` flags.
 - `pidof [-s]` matches exact kernel names. Names can be truncated by the kernel.
 - `pidwait` polls by exact name or `-F PIDFILE` until the initial matches exit. It checks start times to distinguish PID reuse. It treats a task disappearing from procfs as an exit.
+
+## Filesystem and IPC tables
+
+- `mount` lists the caller’s mounts, optionally restricted to one filesystem type with `-t`. Changing mounts is unsupported.
+- `mountpoint [-q] PATH` resolves symlinks and looks for the path in mountinfo. Ordinary paths return status 32.
+- `lslocks [-p PID]` displays held locks from procfs with device and inode. It skips waiters.
+- `lsipc` shows the kernel’s System V IPC tables. Use `-m`, `-q` or `-s` for shared memory, message queues or semaphores.
