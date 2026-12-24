@@ -1,13 +1,22 @@
-/- hexdump utility implementation. -/
+/-
+Usage: hexdump [-C|-b|-x] [-v] [FILE]...
+The display flags also accept --canonical, --one-byte-octal and --two-bytes-hex.
+Use -v or --no-squeezing to print repeated rows in full.
+-/
 import Lutils.Shared.Dump
 
 namespace Lutils
 
-def runHexdump : Applet := TextApplet.run "hexdump [-C|-b|-x] [-v] [FILE]..." fun args => do
-  let opts ← TextApplet.parse args ["-C", "-b", "-x", "-v"] []
-  let style := if opts.has "-C" then Dump.Style.canonical
-               else if opts.has "-b" then .octBytes else .hexWords
-  Dump.display opts.operands style .hex (opts.has "-v")
+private def hexdumpUsage : String :=
+  "hexdump [-C|--canonical|-b|--one-byte-octal|-x|--two-bytes-hex] [-v|--no-squeezing] [FILE]..."
+
+def runHexdump : Applet := TextApplet.run hexdumpUsage fun args => do
+  let opts ← TextApplet.parse args
+    ["-C", "--canonical", "-b", "--one-byte-octal", "-x", "--two-bytes-hex", "-v", "--no-squeezing"] []
+  let style := if opts.has "-C" || opts.has "--canonical" then Dump.Style.canonical
+               else if opts.has "-b" || opts.has "--one-byte-octal" then .octBytes
+               else .hexWords
+  Dump.display opts.operands style .hex (opts.has "-v" || opts.has "--no-squeezing")
   return exitOk
 
 /-- Multicall registration for `hexdump`. -/
