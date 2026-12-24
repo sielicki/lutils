@@ -16,7 +16,11 @@ subset of the supported behavior on the GitHub Linux runner.
 
 - `nproc` counts the process affinity set. `--all` counts present CPUs and `--ignore=N` subtracts from either count. It does not inspect cgroup quotas or OpenMP settings.
 - `lscpu` shows selected CPU fields or lists online CPUs with `--parse=CPU`.
-- `chcpu --list` is a read-only status extension. CPU hotplug and configuration changes are unsupported.
+- `chcpu --list` is a read-only status extension. `chcpu -e CPU` or `--enable CPU` takes
+  a single present CPU number and requests that Linux bring it online. This
+  changes system state and requires permission to write the sysfs control.
+  Use `--sysroot DIR` before the operation to select a trusted alternate root.
+  CI exercises writes only in a temporary fixture. Disabling CPUs is unsupported.
 
 ## Memory
 

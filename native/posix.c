@@ -27,6 +27,26 @@ static Result number(long long n) {
     return text(buf);
 }
 
+// readlink omits the terminator and may silently truncate a full buffer.
+// Keep the target as bytes because POSIX paths need not be valid UTF-8.
+Result lu_readlink(Arg path) {
+    for (size_t capacity = 256; capacity <= 1024 * 1024; capacity *= 2) {
+        lean_object *bytes = lean_alloc_sarray(1, 0, capacity);
+        ssize_t n = readlink(lean_string_cstr(path), (char *)lean_sarray_cptr(bytes), capacity);
+        if (n < 0) {
+            Result error = sys_error();
+            lean_dec(bytes);
+            return error;
+        }
+        if ((size_t)n < capacity) {
+            lean_sarray_set_size(bytes, (size_t)n);
+            return lean_io_result_mk_ok(bytes);
+        }
+        lean_dec(bytes);
+    }
+    return failure("symbolic link target too long");
+}
+
 Result lu_identity(Arg field) {
     const char *key = lean_string_cstr(field);
     if (!strcmp(key, "login")) {
@@ -64,6 +84,10 @@ static int numeric_id(const char *s, unsigned *value) {
     }
     *value = n;
     return 1;
+}
+
+Result lu_symlink(Arg target, Arg path) {
+    return symlink(lean_string_cstr(target), lean_string_cstr(path)) ? sys_error() : done();
 }
 
 Result lu_chown(Arg path, Arg owner, Arg group) {
@@ -131,6 +155,23 @@ Result lu_statvfs(Arg path) {
 Result lu_sync_all(void) {
     sync();
     return done();
+}
+
+Result lu_touch(Arg path, uint8_t no_create) {
+    const char *name = lean_string_cstr(path);
+    if (utimensat(AT_FDCWD, name, NULL, 0) == 0) return done();
+    if (errno != ENOENT) return sys_error();
+    if (no_create) return done();
+
+    // Follow dangling symlinks without truncating a file created concurrently.
+    int fd = open(name, O_WRONLY | O_CREAT | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, 0666);
+    if (fd < 0) return sys_error();
+    if (futimens(fd, NULL)) {
+        Result error = sys_error();
+        close(fd);
+        return error;
+    }
+    return close(fd) ? sys_error() : done();
 }
 
 Result lu_fsync(Arg path) {

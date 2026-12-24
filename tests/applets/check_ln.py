@@ -1,0 +1,43 @@
+"""Check ln target spelling and exclusive creation in an isolated directory."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def ln(*args, status=0):
+    result = subprocess.run([sys.argv[1], "ln", *args], cwd=root,
+                            capture_output=True, timeout=5)
+    assert result.returncode == status, (args, result)
+    assert not result.stdout
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source = root / "input"
+    source.write_bytes(b"keep")
+    (root / "links").mkdir()
+    ln("-s", ".././input", "links")
+    alias = root / "links/input"
+    assert os.readlink(alias) == ".././input"
+    assert alias.read_bytes() == b"keep"
+
+    ln("--symbolic", "not/here")
+    dangling = root / "here"
+    assert os.readlink(dangling) == "not/here" and not dangling.exists()
+    ln("-s", "replacement", "here", status=1)
+    assert os.readlink(dangling) == "not/here"
+
+    ln("-s", "replacement", "input", status=1)
+    assert not source.is_symlink() and source.read_bytes() == b"keep"
+    ln("-s", "replacement", "links/input", status=1)
+    assert os.readlink(alias) == ".././input"
+
+    ln("-s", "--", "--symbolic", "literal")
+    assert os.readlink(root / "literal") == "--symbolic"
+    (root / "-s").touch()
+    ln("--", "-s", "hard")
+    assert not (root / "hard").is_symlink()
+    assert (root / "hard").samefile(root / "-s")

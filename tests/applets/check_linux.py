@@ -1,4 +1,4 @@
-"""Smoke checks for the read-only Linux applets. Run on a Linux CI host."""
+"""Smoke checks for Linux applets. Run on a Linux CI host."""
 import fcntl
 import os
 from pathlib import Path
@@ -39,6 +39,21 @@ cpus = {int(line) for line in run("lscpu", "--parse=CPU").splitlines()
 assert os.sched_getaffinity(0) <= cpus
 assert {int(line.split()[0]) for line in run("chcpu", "--list").splitlines()
         if line.endswith(" online")} == cpus
+
+# Exercise hotplug only against a synthetic sysfs tree.
+with tempfile.TemporaryDirectory() as directory:
+    base = Path(directory) / "sys/devices/system/cpu"
+    (base / "cpu1").mkdir(parents=True)
+    (base / "online").write_text("0\n")
+    (base / "present").write_text("0-2\n")
+    control = base / "cpu1/online"
+    control.write_text("0\n")
+    run("chcpu", "--sysroot", directory, "-e", "0")
+    for bad in ("1,2", "99", "../1", "2"):
+        run("chcpu", "-s", directory, "--enable", bad, code=1)
+    assert control.read_text() == "0\n"
+    run("chcpu", "-s", directory, "--enable", "1")
+    assert control.read_text() == "1\n"
 
 mem = Path("/proc/meminfo").read_text().splitlines()
 total_kib = int(next(line for line in mem if line.startswith("MemTotal:")).split()[1])
