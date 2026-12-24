@@ -2,6 +2,9 @@ import Lutils.Shared.Walk
 
 namespace Lutils
 
+@[extern "lu_updatedb_write"] private opaque writeIndex (path : @& String)
+    (entries : @& ByteArray) : IO Unit
+
 private def updatedbPaths (args : List String) : Option (String × String) := do
   let rootArg := takePath "-U" "--database-root"
   let outputArg := takePath "-o" "--output"
@@ -35,10 +38,7 @@ def runUpdatedb : Applet := fun prog args => do
     let entries ← IO.mkRef ByteArray.empty
     walkEntries (← IO.FS.realPath root) fun p _ =>
       entries.modify fun data => (data.fastAppend p.toString.toUTF8).push 0
-    let out ← IO.FS.Handle.mk db .writeNew
-    IO.setAccessRights db { user := { read := true, write := true } }
-    out.write (← entries.get)
-    out.flush
+    writeIndex db (← entries.get)
     return exitOk
   catch e =>
     reportError prog (describeError e)
