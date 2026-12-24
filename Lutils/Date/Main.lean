@@ -14,6 +14,7 @@ private def formatDate (seconds : Int) (format : String) : IO String := do
   let hour := padLeft 2 '0' (toString (seconds / 3600 % 24))
   let minute := padLeft 2 '0' (toString (seconds / 60 % 60))
   let second := padLeft 2 '0' (toString (seconds % 60))
+  let weekdays := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
   let mut percent := false
   let mut out := ""
   for c in format.toList do
@@ -34,7 +35,7 @@ private def formatDate (seconds : Int) (format : String) : IO String := do
       | 'T' => pure (hour ++ ":" ++ minute ++ ":" ++ second)
       | 'Z' => pure "UTC"
       | 'z' => pure "+0000"
-      | 'a' => pure (["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][((day + 4) % 7).toNat]?).getD ""
+      | 'a' => pure <| (weekdays[((day + 4) % 7).toNat]?).getD ""
       | 'b' => pure ((Calendar.monthName date.month.val.toNat).take 3).copy
       | 'e' => pure (padLeft 2 ' ' (toString date.day.val))
       | _ => throw (IO.userError s!"unsupported format: %{c}")

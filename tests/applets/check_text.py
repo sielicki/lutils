@@ -49,6 +49,7 @@ check("join", "a", "b", files={"a": b"k 1\nv 2\n", "b": b"k A\nk B\n"},
       out=b"k 1 A\nk 1 B\n")
 
 check("date", "-u", "-d", "@0", "+%Y-%m-%d %T", out=b"1970-01-01 00:00:00\n")
+check("date", "-d", "@-1", "+%a %F %T", out=b"Wed 1969-12-31 23:59:59\n")
 check("cal", "2", "2000", out=(
     b"   February 2000\nSu Mo Tu We Th Fr Sa\n"
     b"       1  2  3  4  5\n 6  7  8  9 10 11 12\n"
