@@ -36,20 +36,24 @@ def runChcpu : Applet := linuxApplet
     | "--sysroot" :: dir :: rest | "-s" :: dir :: rest => (dir, rest)
     | _ => ("/", args)
   if root.isEmpty then usageError
+  let target : Option Nat ← match splitAttached "--enable" opts with
+    | [] | ["--list"] => pure none
+    | ["--enable", arg] | ["-e", arg] => do
+        let some id := arg.toNat? | throw (IO.userError s!"failed to parse CPU list: {arg}")
+        pure (some id)
+    | _ => usageError
   let base := ((root : System.FilePath) / "sys/devices/system/cpu").toString
   let online ← cpuIds (← textAt (base ++ "/online"))
   let present ← cpuIds (← textAt (base ++ "/present"))
-  match splitAttached "--enable" opts with
-  | [] | ["--list"] =>
+  match target with
+  | none =>
       IO.println "CPU STATE"
       for id in present do
         let state := if online.contains id then "online" else "offline"
         IO.println s!"{id} {state}"
-  | ["--enable", arg] | ["-e", arg] =>
-      let id ← number arg
+  | some id =>
       unless present.contains id do throw (IO.userError s!"CPU {id} is not present")
       enableCpu base id online
-  | _ => usageError
   return exitOk
 
 abbrev ChcpuApplet := AppletTag "chcpu" runChcpu
