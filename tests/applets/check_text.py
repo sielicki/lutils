@@ -27,3 +27,7 @@ check("expr", "3", "=", "4", out=b"0\n", code=1)
 
 check("factor", "12", "17", out=b"12: 2 2 3\n17: 17\n")
 check("numfmt", "--to=iec", "1024", "1536", out=b"1.0K\n1.5K\n")
+
+check("fmt", "-w", "7", data=b"one\ntwo three\n", out=b"one two\nthree\n")
+check("fold", "-w3", data=b"abcd\n", out=b"abc\nd\n")
+check("fold", "-b", "-w", "2", data=b"\xffabc", out=b"\xffa\nbc")

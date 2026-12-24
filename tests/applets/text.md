@@ -10,3 +10,6 @@ as UTF-8 using the repository's fallback for malformed data.
 
 - `factor` uses trial division on unsigned 32-bit numbers from arguments or stdin.
 - `numfmt` formats nonnegative integers with `--to=si`, `iec`, `iec-i` and `--suffix`.
+
+- `fmt -w WIDTH` greedily reflows words across nonblank lines.
+- `fold -w WIDTH` tracks Unicode column widths, tabs, CR and backspace. `-b` folds bytes.
