@@ -2,14 +2,33 @@ import Lutils.Shared.Walk
 
 namespace Lutils
 
+private def updatedbPaths (args : List String) : Option (String × String) := do
+  let rootArg := takePath "-U" "--database-root"
+  let outputArg := takePath "-o" "--output"
+  if let some (root, rest) := rootArg args then
+    let some (db, []) := outputArg rest | none
+    return (root, db)
+  else
+    let (db, rest) ← outputArg args
+    let some (root, []) := rootArg rest | none
+    return (root, db)
+where
+  takePath (short long : String) (args : List String) : Option (String × List String) := do
+    let arg :: rest := args | none
+    let joined := long ++ "="
+    if arg.startsWith joined then
+      let path := (arg.drop joined.length).copy
+      if path.isEmpty then none else some (path, rest)
+    else
+      let path :: tail := rest | none
+      if (arg == short || arg == long) && !path.isEmpty then some (path, tail) else none
 
-/-- Build a user-selected, NUL-delimited index for the companion locate command. -/
+/-- `updatedb -U ROOT -o NEW_DATABASE` builds a private NUL-delimited index for locate.
+Accept either order and the long forms `--database-root` and `--output` with a space or `=`. -/
 def runUpdatedb : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "updatedb -U ROOT -o NEW_DATABASE" args then return code
-  let [rootOpt, root, outputOpt, db] := args | do
-    reportError prog "expected -U ROOT -o NEW_DATABASE"
-    return exitFail
-  if !["-U", "--database-root"].contains rootOpt || !["-o", "--output"].contains outputOpt then
+  let usage := "updatedb (-U ROOT | --database-root=ROOT) (-o NEW_DATABASE | --output=NEW_DATABASE)"
+  if let some code ← handleMetaFlags prog usage args then return code
+  let some (root, db) := updatedbPaths args | do
     reportError prog "expected -U ROOT -o NEW_DATABASE"
     return exitFail
   try
