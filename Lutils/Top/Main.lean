@@ -5,13 +5,24 @@ namespace Lutils
 
 open Linux
 
-def runTop : Applet := linuxApplet "top [-b] [-n 1] [-o RES]" fun args => do
-  let rest := if args.head? == some "-b" then args.tail else args
-  let rest := match rest with
-    | "-n" :: "1" :: tail => tail
-    | tail => tail
-  unless rest.isEmpty || rest == ["-o", "RES"] do usageError
+/-- top [-b] [-n 1] [-o RES] [-p PID[,PID...]]...
+Print one RSS-sorted snapshot. Repeated PID lists combine, and PID 0 selects top itself. -/
+def runTop : Applet := linuxApplet "top [-b] [-n 1] [-o RES] [-p PID[,PID...]]..." fun args => do
+  let mut rest := args
+  let mut ids : List Nat := []
+  repeat
+    match rest with
+    | [] => break
+    | "-b" :: tail | "-n" :: "1" :: tail | "-o" :: "RES" :: tail => rest := tail
+    | "-p" :: value :: tail | "--pid" :: value :: tail =>
+        for item in value.splitOn "," do
+          let pid ← number item
+          let pid := if pid == 0 then (← IO.Process.getPID).toNat else pid
+          ids := pid :: ids
+        rest := tail
+    | _ => usageError
   let tasks ← processes
+  let tasks := if ids.isEmpty then tasks else tasks.filter (fun row => ids.contains row.pid)
   IO.println s!"Tasks: {tasks.length}    Load: {← textAt "/proc/loadavg"}"
   IO.println processHeader
   for row in tasks.mergeSort (fun a b => a.rss >= b.rss) do IO.println (processColumns row)
