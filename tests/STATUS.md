@@ -1,14 +1,14 @@
 # Utility test status
 
-Generated 2026-12-24 16:44 UTC by [the full conformance report generator](report.py).
+Generated 2026-12-24 18:31 UTC by [the full conformance report generator](report.py).
 
-**2720/2877 checks pass.** Coverage: 168/168 distinct utilities have tests; 168/168 implemented utilities have tests. The table includes all 172 project and utility rows tracked in the README.
+**2826/2877 checks pass.** Coverage: 168/168 distinct utilities have tests; 168/168 implemented utilities have tests. The table includes all 172 project and utility rows tracked in the README.
 
-The expanded corpus has 2832 executions but only 1702 distinct test configurations after collapsing source-family duplicates while retaining locale variants. The eight utilities with the most passing checks account for 837/2720 passes: `b2sum` (146), `basename` (122), `tail` (108), `wc` (97), `dirname` (97), `sort` (92), `cat` (91), `uniq` (84).
+The expanded corpus has 2832 executions but only 1702 distinct test configurations after collapsing source-family duplicates while retaining locale variants. The eight utilities with the most passing checks account for 837/2826 passes: `b2sum` (146), `basename` (122), `tail` (108), `wc` (97), `dirname` (97), `sort` (92), `cat` (91), `uniq` (84).
 
 Reference-backed corpus cases run under both C and C.UTF-8. Literal expectations, imported uutils cases, and GNU Perl suites run in C.
 
-Corpus checks by locale: `C` 1353/1433, `C.UTF-8` 1322/1399.
+Corpus checks by locale: `C` 1406/1433, `C.UTF-8` 1375/1399.
 
 GNU and uutils agree on 1117/1124 shared corpus inputs. This is reference agreement, not `lutils` conformance.
 
@@ -32,8 +32,8 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `cat`        | Yes           | 48/48 | 42/42    | 1/2      | —         | —          | —       | —          | —           | 91/92   | Failing  |
 | Coreutils  | `chgrp`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `chmod`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Coreutils  | `chown`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Coreutils  | `chroot`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `chown`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Coreutils  | `chroot`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `cksum`      | Yes           | 26/26 | 26/26    | —        | —         | —          | —       | —          | —           | 52/52   | Passing  |
 | Coreutils  | `comm`       | Yes           | 30/30 | 28/28    | —        | —         | 4/4        | —       | —          | —           | 62/62   | Passing  |
 | Coreutils  | `cp`         | Yes           | 20/24 | 20/24    | —        | —         | 18/18      | —       | —          | —           | 58/66   | Failing  |
@@ -41,11 +41,11 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `cut`        | Yes           | 36/36 | 30/30    | —        | —         | —          | —       | —          | —           | 66/66   | Passing  |
 | Coreutils  | `date`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `dd`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Coreutils  | `df`         | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `df`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `dir`        | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Coreutils  | `dircolors`  | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `dircolors`  | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `dirname`    | Yes           | 38/38 | 38/38    | 9/9      | —         | —          | —       | 11/11      | 1/1         | 97/97   | Passing  |
-| Coreutils  | `du`         | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `du`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `echo`       | Yes           | 30/30 | 30/30    | —        | —         | —          | —       | 12/12      | —           | 72/72   | Passing  |
 | Coreutils  | `env`        | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `expand`     | Yes           | 26/26 | 14/14    | —        | —         | —          | —       | —          | —           | 40/40   | Passing  |
@@ -61,16 +61,16 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `id`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `install`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `join`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Coreutils  | `kill`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `kill`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `link`       | Yes           | 14/14 | 6/6      | —        | —         | —          | —       | —          | —           | 20/20   | Passing  |
 | Coreutils  | `ln`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `logname`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `ls`         | Yes           | 36/36 | 36/36    | —        | —         | —          | —       | —          | —           | 72/72   | Passing  |
 | Coreutils  | `md5sum`     | Yes           | 32/32 | 32/32    | —        | —         | —          | —       | —          | —           | 64/64   | Passing  |
-| Coreutils  | `mkdir`      | Yes           | 15/20 | 14/20    | —        | —         | —          | —       | —          | —           | 29/40   | Failing  |
+| Coreutils  | `mkdir`      | Yes           | 17/20 | 16/20    | —        | —         | —          | —       | —          | —           | 33/40   | Failing  |
 | Coreutils  | `mkfifo`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `mknod`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Coreutils  | `mktemp`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `mktemp`     | Yes           | —     | —        | —        | —         | —          | 1/2     | —          | —           | 1/2     | Failing  |
 | Coreutils  | `more`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `mv`         | Yes           | 36/36 | 22/22    | —        | —         | —          | —       | —          | —           | 58/58   | Passing  |
 | Coreutils  | `nice`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
@@ -80,12 +80,12 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `numfmt`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `od`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `paste`      | Yes           | 30/30 | 20/20    | —        | —         | —          | —       | —          | —           | 50/50   | Passing  |
-| Coreutils  | `pathchk`    | Yes           | —     | —        | —        | —         | —          | 1/2     | —          | —           | 1/2     | Failing  |
-| Coreutils  | `pinky`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Coreutils  | `pr`         | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `pathchk`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Coreutils  | `pinky`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Coreutils  | `pr`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `printenv`   | Yes           | 6/6   | 6/6      | —        | —         | —          | —       | —          | —           | 12/12   | Passing  |
 | Coreutils  | `printf`     | Yes           | 2/2   | 2/2      | —        | —         | —          | —       | —          | —           | 4/4     | Passing  |
-| Coreutils  | `ptx`        | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `ptx`        | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `pwd`        | Yes           | 18/18 | 4/4      | —        | —         | —          | —       | —          | —           | 22/22   | Passing  |
 | Coreutils  | `readlink`   | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `realpath`   | Yes           | 32/32 | 26/26    | —        | —         | —          | —       | —          | —           | 58/58   | Passing  |
@@ -104,9 +104,9 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `split`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `stat`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `stdbuf`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Coreutils  | `stty`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `stty`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `sum`        | Yes           | 8/8   | 8/8      | —        | —         | —          | —       | —          | —           | 16/16   | Passing  |
-| Coreutils  | `sync`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `sync`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `tac`        | Yes           | 12/12 | 12/12    | —        | —         | —          | —       | —          | —           | 24/24   | Passing  |
 | Coreutils  | `tail`       | Yes           | 52/52 | 52/52    | —        | 4/4       | —          | —       | —          | —           | 108/108 | Passing  |
 | Coreutils  | `tee`        | Yes           | 4/4   | 4/4      | —        | —         | —          | —       | —          | —           | 8/8     | Passing  |
@@ -122,75 +122,75 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `unexpand`   | Yes           | 28/28 | 22/22    | —        | —         | —          | —       | —          | —           | 50/50   | Passing  |
 | Coreutils  | `uniq`       | Yes           | 42/42 | 42/42    | —        | —         | —          | —       | —          | —           | 84/84   | Passing  |
 | Coreutils  | `unlink`     | Yes           | 18/18 | 10/10    | —        | —         | —          | —       | —          | —           | 28/28   | Passing  |
-| Coreutils  | `uptime`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Coreutils  | `users`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `uptime`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Coreutils  | `users`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `vdir`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `wc`         | Yes           | 50/50 | 47/50    | —        | —         | —          | —       | —          | —           | 97/100  | Failing  |
-| Coreutils  | `who`        | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Coreutils  | `who`        | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `whoami`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `yes`        | Yes           | 12/12 | 12/12    | —        | —         | —          | —       | —          | —           | 24/24   | Passing  |
 | Findutils  | `find`       | Yes           | 6/6   | —        | —        | —         | 8/12       | —       | —          | —           | 14/18   | Failing  |
-| Findutils  | `locate`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Findutils  | `locate`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Findutils  | `updatedb`   | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Findutils  | `xargs`      | Yes           | 2/4   | —        | —        | —         | 8/8        | —       | —          | —           | 10/12   | Failing  |
+| Findutils  | `xargs`      | Yes           | 4/4   | —        | —        | —         | 8/8        | —       | —          | —           | 12/12   | Passing  |
 | Diffutils  | `cmp`        | Yes           | 38/38 | —        | —        | —         | 4/4        | —       | —          | —           | 42/42   | Passing  |
 | Diffutils  | `diff`       | Yes           | 4/4   | —        | —        | —         | 6/6        | —       | —          | —           | 10/10   | Passing  |
 | Diffutils  | `diff3`      | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
-| Diffutils  | `sdiff`      | Yes           | —     | —        | —        | —         | 0/2        | —       | —          | —           | 0/2     | Failing  |
-| Util-linux | `blockdev`   | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `cal`        | Yes           | —     | —        | —        | —         | 0/2        | —       | —          | —           | 0/2     | Failing  |
-| Util-linux | `chcpu`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `ctrlaltdel` | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `dmesg`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `fdisk`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `fsfreeze`   | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Diffutils  | `sdiff`      | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| Util-linux | `blockdev`   | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `cal`        | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| Util-linux | `chcpu`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `ctrlaltdel` | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `dmesg`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `fdisk`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `fsfreeze`   | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Util-linux | `hexdump`    | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
-| Util-linux | `kill`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `last`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Util-linux | `kill`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `last`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Util-linux | `lsblk`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `lscpu`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `lsipc`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `lslocks`    | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `lsmem`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `lsns`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `mcookie`    | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `mesg`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Util-linux | `mount`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Util-linux | `lscpu`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `lsipc`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `lslocks`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `lsmem`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `lsns`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `mcookie`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `mesg`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Util-linux | `mount`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Util-linux | `mountpoint` | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | Util-linux | `nologin`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Util-linux | `renice`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Util-linux | `renice`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Util-linux | `rev`        | Yes           | —     | —        | —        | —         | 17/17      | —       | —          | —           | 17/17   | Passing  |
 | Util-linux | `setpgid`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Util-linux | `setsid`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Util-linux | `umount`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Util-linux | `umount`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Util-linux | `uuidgen`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Procps     | `free`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `hugetop`    | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `kill`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `pgrep`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Procps     | `hugetop`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Procps     | `kill`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Procps     | `pgrep`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Procps     | `pidof`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Procps     | `pidwait`    | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Procps     | `pidwait`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Procps     | `pkill`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `pmap`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Procps     | `pmap`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Procps     | `ps`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Procps     | `pwdx`       | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `skill`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Procps     | `pwdx`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Procps     | `skill`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Procps     | `slabtop`    | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `snice`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Procps     | `snice`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Procps     | `sysctl`     | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
-| Procps     | `tload`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `top`        | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `uptime`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Procps     | `tload`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Procps     | `top`        | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Procps     | `uptime`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Procps     | `vmstat`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | Procps     | `w`          | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Procps     | `watch`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Procps     | `watch`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Sed        | `sed`        | Yes           | 6/6   | —        | —        | —         | 6/10       | —       | —          | —           | 12/16   | Failing  |
 | Tar        | `tar`        | Yes           | —     | —        | —        | —         | 4/6        | —       | —          | —           | 4/6     | Failing  |
-| Acl        | `chacl`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Acl        | `getfacl`    | Yes           | —     | —        | —        | —         | 0/2        | —       | —          | —           | 0/2     | Failing  |
-| Acl        | `setfacl`    | Yes           | —     | —        | —        | —         | 0/4        | —       | —          | —           | 0/4     | Failing  |
+| Acl        | `chacl`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Acl        | `getfacl`    | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| Acl        | `setfacl`    | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | Hostname   | `hostname`   | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | Login      | `login`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Login      | `newgrp`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
+| Login      | `newgrp`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Login      | `su`         | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | Grep       | `grep`       | Yes           | 56/56 | —        | —        | —         | —          | —       | —          | —           | 56/56   | Passing  |
