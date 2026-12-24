@@ -114,6 +114,22 @@ Result lu_fifo(Arg path) {
     return mkfifo(lean_string_cstr(path), 0666) ? sys_error() : done();
 }
 
+// The applet creates directories serially. Apply -m at creation so a private
+// directory is never exposed and no later chmod can follow a swapped path.
+Result lu_mkdir_mode(Arg path, uint32_t mode, uint8_t parents) {
+    const char *name = lean_string_cstr(path);
+    mode_t saved = umask(0);
+    int rc = mkdir(name, mode);
+    int err = errno;
+    umask(saved);
+    if (rc == 0) return done();
+    if (parents && err == EEXIST) {
+        struct stat st;
+        if (stat(name, &st) == 0 && S_ISDIR(st.st_mode)) return done();
+    }
+    return failure(strerror(err));
+}
+
 #include <fcntl.h>
 #include <sys/statvfs.h>
 
