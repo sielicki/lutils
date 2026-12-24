@@ -52,5 +52,5 @@ jobs:
           --util md5sum --util rev --util rm --util rmdir --util tac
           --util sha1sum --util sha224sum --util tee --util tr --util uniq
           --util sha256sum --util sha384sum --util tail --util unexpand
-          --util sha512sum --util sleep --util sum --util yes
+          --util sha512sum --util sleep --util sum --util unlink --util yes
           CASES

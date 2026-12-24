@@ -147,7 +147,7 @@ for implemented applets. The detailed pass counts are in
 | Coreutils | `uname` | No | Basic case |
 | Coreutils | `unexpand` | Yes | GNU/uutils corpus |
 | Coreutils | `uniq` | Yes | GNU/uutils corpus |
-| Coreutils | `unlink` | No | Basic case |
+| Coreutils | `unlink` | Yes | GNU/uutils corpus |
 | Coreutils | `uptime` | No | Basic case |
 | Coreutils | `users` | No | Basic case |
 | Coreutils | `vdir` | No | Basic case |
