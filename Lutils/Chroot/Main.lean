@@ -1,10 +1,14 @@
-/- Placeholder for the `chroot` utility. -/
-import Lutils.Shared.Stub
+/- chroot utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `chroot` is tracked in the README and awaits implementation. -/
-def runChroot : Applet := unimplementedApplet
+open Posix
+
+def runChroot : Applet := command "chroot NEWROOT COMMAND..." fun args => do
+  let dir :: cmd := args | invalid "expected a root directory and command"
+  if dir.startsWith "-" then invalid "unsupported option"
+  launch "chroot" dir cmd
 
 /-- Multicall registration for `chroot`. -/
 abbrev ChrootApplet := AppletTag "chroot" runChroot

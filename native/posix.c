@@ -195,3 +195,61 @@ Result lu_kill(uint32_t pid, uint32_t sig, lean_obj_arg world) {
 Result lu_priority(uint32_t pid, uint32_t shifted, lean_obj_arg world) {
     return setpriority(PRIO_PROCESS, pid, (int)shifted - 20) ? sys_error() : done();
 }
+
+Result lu_nice(lean_obj_arg world) {
+    errno = 0;
+    int n = getpriority(PRIO_PROCESS, 0);
+    return errno ? sys_error() : number(n);
+}
+
+static int detach_tty(void) {
+    if (signal(SIGHUP, SIG_IGN) == SIG_ERR) return -1;
+    if (isatty(STDIN_FILENO)) {
+        int fd = open("/dev/null", O_RDONLY);
+        if (fd < 0 || dup2(fd, STDIN_FILENO) < 0) return -1;
+        close(fd);
+    }
+    if (isatty(STDOUT_FILENO)) {
+        int fd = open("nohup.out", O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK, 0600);
+        if (fd < 0 || dup2(fd, STDOUT_FILENO) < 0) return -1;
+        close(fd);
+    }
+    if (isatty(STDERR_FILENO) && dup2(STDOUT_FILENO, STDERR_FILENO) < 0) return -1;
+    return 0;
+}
+
+// Replace this process so the caller sees the requested program's status and signals.
+Result lu_launch(Arg mode, Arg option, Arg args, lean_obj_arg world) {
+    const char *op = lean_string_cstr(mode), *value = lean_string_cstr(option);
+    size_t n = lean_array_size(args);
+    if (n == 0) return failure("expected a command");
+    char **argv = calloc(n + 1, sizeof(*argv));
+    if (!argv) return sys_error();
+    for (size_t i = 0; i < n; i++)
+        argv[i] = (char *)lean_string_cstr(lean_array_get_core(args, i));
+    if (!strcmp(op, "nice")) {
+        unsigned shifted;
+        if (!numeric_id(value, &shifted) || shifted > 39) {
+            free(argv);
+            return failure("bad priority adjustment");
+        }
+        errno = 0;
+        if (nice((int)shifted - 20) == -1 && errno) goto error;
+    } else if (!strcmp(op, "setsid")) {
+        if (setsid() < 0) goto error;
+    } else if (!strcmp(op, "setpgid")) {
+        if (setpgid(0, 0)) goto error;
+    } else if (!strcmp(op, "nohup")) {
+        if (detach_tty()) goto error;
+    } else if (!strcmp(op, "chroot")) {
+        if (chroot(value) || chdir("/")) goto error;
+    } else {
+        free(argv);
+        return failure("unsupported launch mode");
+    }
+    execvp(argv[0], argv);
+error:;
+    Result result = sys_error();
+    free(argv);
+    return result;
+}

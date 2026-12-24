@@ -109,3 +109,15 @@ def signalArgs (args : List String) : IO Unit := do
   for pid in pids do sendSignal pid sig
 
 end Lutils.Posix
+
+namespace Lutils.Posix
+
+@[extern "lu_nice"] opaque currentNice : IO String
+@[extern "lu_launch"] private opaque exec (op option : @& String) (args : @& Array String) : IO Unit
+
+def launch (op option : String) (args : List String) : IO Unit := do
+  let cmd := if args.head? == some "--" then args.drop 1 else args
+  if cmd.isEmpty then invalid "missing command"
+  exec op option cmd.toArray
+
+end Lutils.Posix

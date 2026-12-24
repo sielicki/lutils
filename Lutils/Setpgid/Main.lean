@@ -1,10 +1,11 @@
-/- Placeholder for the `setpgid` utility. -/
-import Lutils.Shared.Stub
+/- setpgid utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `setpgid` is tracked in the README and awaits implementation. -/
-def runSetpgid : Applet := unimplementedApplet
+open Posix
+
+def runSetpgid : Applet := command "setpgid COMMAND..." (launch "setpgid" "")
 
 /-- Multicall registration for `setpgid`. -/
 abbrev SetpgidApplet := AppletTag "setpgid" runSetpgid

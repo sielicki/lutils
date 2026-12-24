@@ -80,3 +80,14 @@ libc = ctypes.CDLL(None)
 name = f"lut{os.getpid()}"
 assert libc.prctl(15, name.encode(), 0, 0, 0) == 0
 run("pkill", "-0", "-x", name)
+
+assert run("nice") == str(os.getpriority(os.PRIO_PROCESS, 0))
+assert run("nice", "-n", "0", "printf", "ok") == "ok"
+assert run("nohup", "sh", "-c", "kill -HUP $$; printf alive") == "alive"
+for tool, call in (("setpgid", "os.getpgrp()"), ("setsid", "os.getsid(0)")):
+    assert run(tool, sys.executable, "-c", f"import os;print({call} == os.getpid())") == "True"
+# No privilege required. A failed root change must not run the command.
+with tempfile.TemporaryDirectory() as tmp:
+    marker = Path(tmp, "forbidden")
+    run("chroot", Path(tmp, "missing"), "touch", marker, status=1)
+    assert not marker.exists()
