@@ -36,6 +36,8 @@ private def runBatch (cmd : String) (args : List String) : IO UInt32 := do
   let code ← child.wait
   return if code == 0 then 0 else if code == 255 then 124 else 123
 
+/-- Run `xargs [-0|--null] [-r|--no-run-if-empty] [-n N | --max-args=N | -I STRING] [--] [COMMAND ...]`.
+The batch size counts input arguments only. -/
 def runXargs : Applet := fun prog args => do
   let mut rest := args
   let mut nullSep := false
@@ -44,18 +46,19 @@ def runXargs : Applet := fun prog args => do
   let mut replace : Option String := none
   while !rest.isEmpty do
     match rest with
-    | "--help" :: _ => return ← helpAndExit prog "xargs [-0r] [-n N | -I STRING] [COMMAND ...]"
+    | "--help" :: _ =>
+        return ← helpAndExit prog "xargs [-0|--null] [-r|--no-run-if-empty] [-n N | --max-args=N | -I STRING] [--] [COMMAND ...]"
     | "--version" :: _ => return ← versionAndExit prog
     | "--" :: more =>
         rest := more
         break
-    | "-0" :: more =>
+    | "-0" :: more | "--null" :: more =>
         nullSep := true
         rest := more
-    | "-r" :: more =>
+    | "-r" :: more | "--no-run-if-empty" :: more =>
         skipEmpty := true
         rest := more
-    | "-n" :: count :: more =>
+    | "-n" :: count :: more | "--max-args" :: count :: more =>
         let some n := count.toNat? | do
           reportError prog "expected positive group size"
           return exitFail
@@ -70,7 +73,10 @@ def runXargs : Applet := fun prog args => do
           return exitFail
         replace := some marker
         rest := more
-    | opt :: _ =>
+    | opt :: more =>
+        if opt.startsWith "--max-args=" then
+          rest := "-n" :: (opt.drop "--max-args=".length).copy :: more
+          continue
         if opt.startsWith "-" then
           reportError prog s!"unsupported option '{opt}'"
           return exitFail
