@@ -12,14 +12,22 @@ private def blockSize (hex : String) : IO Nat := do
     size := size * 16 + digit
   return size
 
-def runLsmem : Applet := linuxApplet "lsmem [-o RANGE]" fun args => do
-  let onlyRange := args == ["-o", "RANGE"] || args == ["--output", "RANGE"]
-  unless args.isEmpty || onlyRange do usageError
+private def parseOptions (args : List String) (headings onlyRange : Bool) : IO (Bool × Bool) :=
+  match args with
+  | [] => pure (headings, onlyRange)
+  | "-n" :: rest | "--noheadings" :: rest => parseOptions rest false onlyRange
+  | "-o" :: "RANGE" :: rest | "--output" :: "RANGE" :: rest =>
+      if onlyRange then usageError else parseOptions rest headings true
+  | _ => usageError
+
+/-- List memory blocks. Use -n or --noheadings to omit the header, including with -o RANGE. -/
+def runLsmem : Applet := linuxApplet "lsmem [-n | --noheadings] [-o RANGE | --output RANGE]" fun args => do
+  let (headings, onlyRange) ← parseOptions args true false
   let root := "/sys/devices/system/memory"
   let size ← blockSize (← textAt (root ++ "/block_size_bytes"))
   let names ← entries root
   let ids := names.filterMap fun n => if n.startsWith "memory" then (n.drop 6).copy.toNat? else none
-  IO.println (if onlyRange then "RANGE" else "RANGE STATE BLOCK")
+  if headings then IO.println (if onlyRange then "RANGE" else "RANGE STATE BLOCK")
   for id in ids.mergeSort do
     let span := s!"{id * size}-{(id + 1) * size - 1}"
     if onlyRange then IO.println span
