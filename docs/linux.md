@@ -32,3 +32,7 @@ subset of the supported behavior on the GitHub Linux runner.
 - `pwdx` resolves working directories for numeric PIDs.
 - `pmap` displays the kernel's raw memory map for each numeric PID or `self`. The kernel may restrict access.
 - `lsns` lists namespace types for the caller or one PID. It does not group processes by namespace inode.
+
+- `pgrep` matches kernel command names with the project's single-branch extended regex subset. It accepts separate `-x`, `-l`, and `-c` flags.
+- `pidof [-s]` matches exact kernel names. Names can be truncated by the kernel.
+- `pidwait` polls by exact name or `-F PIDFILE` until the initial matches exit. It checks start times to distinguish PID reuse. It treats a task disappearing from procfs as an exit.

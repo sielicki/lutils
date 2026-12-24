@@ -47,3 +47,13 @@ assert f"{pid}: {Path.cwd().resolve()}" in run("pwdx", pid)
 assert "[stack]" in run("pmap", "self")
 assert any(line.startswith(pid + " ") for line in run("top", "-b", "-n", "1").splitlines())
 assert f"mnt {pid}" in run("lsns", "-p", pid)
+
+name = Path("/proc/self/comm").read_text().strip()
+assert pid in run("pidof", name).split()
+assert pid in run("pgrep", "-x", name).split()
+with tempfile.TemporaryDirectory() as directory:
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"]) as child:
+        pidfile = Path(directory) / "pid"
+        pidfile.write_text(str(child.pid) + "\n")
+        run("pidwait", "-F", pidfile)
+        assert child.wait(timeout=0.5) == 0
