@@ -1,0 +1,23 @@
+"""Positive smoke checks for the initial text applets, run after the CI build."""
+
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+BINARY = Path(sys.argv[1]).resolve()
+
+
+def check(*args, data=b"", out=b"", code=0, files=None):
+    with tempfile.TemporaryDirectory() as work:
+        for name, content in (files or {}).items():
+            Path(work, name).write_bytes(content)
+        proc = subprocess.run([BINARY, *args], input=data, capture_output=True,
+                              cwd=work, timeout=10)
+        if (proc.returncode, proc.stdout, proc.stderr) != (code, out, b""):
+            raise AssertionError(f"{args}: {proc!r}")
+
+check("test", "3", "-gt", "2")
+check("test", "3", "-lt", "2", code=1)
+check("[", "!", "-z", "abc", "]")
+check("[", "4", "-eq", "4", "]")
