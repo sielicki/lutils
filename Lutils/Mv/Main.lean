@@ -13,6 +13,19 @@ private inductive MvOverwrite where
   | skip
   deriving BEq
 
+@[extern "lu_mv_same_file"] private opaque sameMoveFile
+    (src dst : @& String) (followSource : Bool) : IO Bool
+
+private def moveConflict (src dst : FilePath) (source dest : IO.FS.Metadata) : IO Bool := do
+  -- Rename replaces a destination symlink itself. In the other direction,
+  -- moving a link over its own referent would destroy the referent.
+  let follow := source.type == .symlink && dest.type != .symlink
+  if !(← sameMoveFile src.toString dst.toString follow) then return false
+  if follow && dest.numLinks > 1 then
+    -- Replacing a different hard link still leaves the referent in place.
+    return (← IO.FS.realPath src) == (← IO.FS.realPath dst)
+  return true
+
 private def moveOne (prog : String) (src dst : FilePath)
     (overwrite : MvOverwrite) (update : Bool) : IO UInt32 := do
   let source ← match ← src.symlinkMetadata.toBaseIO with
@@ -21,11 +34,14 @@ private def moveOne (prog : String) (src dst : FilePath)
         reportError prog s!"cannot stat '{src}': {describeError e}"
         return exitFail
   let target ← copyDest src dst
-  if update || overwrite != .replace then
+  try
     -- A dangling symlink still occupies the destination name.
     match ← target.symlinkMetadata.toBaseIO with
     | .ok dest =>
         if overwrite == .skip then return exitOk
+        if ← moveConflict src target source dest then
+          reportError prog s!"'{src}' and '{target}' are the same file"
+          return exitFail
         if update && compare source.modified dest.modified != .gt then return exitOk
         if !(← confirmIf (overwrite == .ask) s!"{prog}: overwrite '{target}'? ") then
           return exitFail
@@ -33,6 +49,9 @@ private def moveOne (prog : String) (src dst : FilePath)
     | .error e =>
         reportError prog s!"cannot stat '{target}': {describeError e}"
         return exitFail
+  catch e =>
+    reportError prog s!"cannot move '{src}' to '{target}': {describeError e}"
+    return exitFail
   try
     -- A new entry may have appeared since the metadata lookup.
     if overwrite == .skip then IO.FS.renameIfNew src target

@@ -131,6 +131,20 @@ Result lu_copy_target(Arg input, Arg output, uint8_t update) {
     return lean_io_result_mk_ok(lean_box(S_ISREG(dst.st_mode) ? REGULAR : OTHER));
 }
 
+// Compare rename operands without opening them or following the destination.
+Result lu_mv_same_file(Arg src, Arg dst, uint8_t follow_source) {
+    struct stat from, to;
+    const char *name = lean_string_cstr(src);
+    if (follow_source ? stat(name, &from) : lstat(name, &from)) {
+        // A dangling or looping source symlink can still be moved.
+        if (follow_source && (errno == ENOENT || errno == ENOTDIR || errno == ELOOP))
+            return lean_io_result_mk_ok(lean_box(0));
+        return sys_error();
+    }
+    if (lstat(lean_string_cstr(dst), &to)) return sys_error();
+    return lean_io_result_mk_ok(lean_box(from.st_dev == to.st_dev && from.st_ino == to.st_ino));
+}
+
 Result lu_fifo(Arg path) {
     return mkfifo(lean_string_cstr(path), 0666) ? sys_error() : done();
 }
