@@ -286,6 +286,14 @@ def implemented_cases() -> list[Case]:
          files=[("file", b"ordinary")])
     both("mkdir", "leading-dash-operand", ["--", "-directory"])
 
+    both("head", "delimiter-at-read-boundary", ["-n", "1", "input"],
+         files=[("input", b"a" * 65535 + b"\nextra")])
+    both("head", "nul-record-spanning-reads", ["-z", "-n", "2", "input"],
+         files=[("input", b"one\0" + b"b" * 65536 + b"\0extra")])
+    both("head", "byte-prefix-spanning-reads", ["-c", "65537", "input"],
+         files=[("input", b"a" * 65536 + b"\xffextra")])
+    both("head", "unterminated-final-line", ["-n", "3"], stdin=b"first\nlast")
+
     lines = b"one\ntwo\nthree\nfour\nfive\n"
     both("tail", "empty-input", stdin=b"")
     both("tail", "fewer-than-ten-lines", stdin=lines)
