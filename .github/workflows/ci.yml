@@ -24,17 +24,12 @@ jobs:
       - name: Test the Python harness
         run: python3 -m unittest discover -s tests
 
-      # The release toolchain uses C. Keep dependencies and targets in sync
-      # with the LLVM build without compiling Lean from source on every PR.
-      - name: Prepare portable Lake configuration
-        run: sed -E '/^(backend|moreLeancArgs|moreLinkArgs) =/d' lakefile.toml > lakefile.ci.toml
-
       - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
         with:
           auto-config: false
           use-github-cache: true
           build: true
-          build-args: -f lakefile.ci.toml lutils
+          build-args: -Kportable=1 lutils
 
       - name: Check head against open pipes
         run: python3 tests/head_pipe.py
