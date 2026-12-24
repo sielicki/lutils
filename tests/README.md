@@ -1,5 +1,23 @@
 # Conformance and performance testing
 
+## Pull request checks
+
+[GitHub Actions](../.github/workflows/ci.yml) runs the Python harness tests
+and builds the multicall binary on Linux with the release Lean toolchain's
+C backend. It runs all four GNU suites, the imported uutils cases, and the
+full corpus for applets listed in the workflow. Add an applet to that list
+when its reference cases pass in both locales. The explicit list keeps a
+regression visible even if the status report is regenerated.
+
+The Lean action restores `.lake` from a previous build with the same platform,
+toolchain and manifest. Lake then checks which targets need rebuilding.
+The reference tests run on every PR update, with up to four groups at once.
+Each line in the workflow’s applet list is one group.
+
+The optimized LLVM build and the full corpus remain separate checks.
+
+## Full conformance run
+
 Run the test environment and the conformance runner:
 
 ```sh

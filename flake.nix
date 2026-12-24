@@ -8,8 +8,8 @@
   outputs = { nixpkgs, lean4-nix, ... }:
     let
       forSystems = f: builtins.mapAttrs (_system: pkgs: f pkgs) nixpkgs.legacyPackages;
-      # Match lean-toolchain; Lean 4.35.0 requires LLVM 19 for its LLVM backend.
-      leanManifest = import "${lean4-nix}/manifests/v4.35.0.nix";
+      # Match lean-toolchain; Lean 4.37.1 requires LLVM 19 for its LLVM backend.
+      leanManifest = import "${lean4-nix}/manifests/v4.37.1.nix";
       leanLLVMOverlay = lean4-nix.readRev (leanManifest // {
         # Preserve the manifest's argument signature for callPackage.
         bootstrap = nixpkgs.lib.setFunctionArgs
@@ -36,7 +36,7 @@
             mkdir -p $out/lib/lean
             cp lean.h.bc $out/lib/lean/lean.h.bc
           '';
-        in pkgs.runCommand "lean-llvm-4.35.0" {} ''
+        in pkgs.runCommand "lean-llvm-4.37.1" {} ''
           mkdir -p $out
           cp -a ${leanAll}/. $out/
           chmod u+w $out/lib/lean
