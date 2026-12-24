@@ -17,11 +17,12 @@ def runFsfreeze : Applet := command "fsfreeze (-f|--freeze|-u|--unfreeze) [--] M
     | _ =>
         if arg.startsWith "-" && arg != "-" then invalid s!"unsupported option '{arg}'"
         paths := arg :: paths
-  if freeze && thaw then invalid "--freeze and --unfreeze are mutually exclusive"
-  unless freeze || thaw do invalid "expected --freeze or --unfreeze"
-  let [path] := paths | invalid "expected one mountpoint"
-  try mountOp (if freeze then "freeze" else "thaw") path
-  catch e => invalid s!"{path}: {describeError e}"
+    if freeze && thaw then invalid "mutually exclusive arguments: --freeze --unfreeze"
+  unless freeze || thaw do invalid "neither --freeze or --unfreeze specified"
+  match paths with
+  | [] => invalid "no filename specified"
+  | [path] => mountOp (if freeze then "freeze" else "thaw") path
+  | _ => invalid "unexpected number of arguments\nTry 'fsfreeze --help' for more information."
 
 /-- Multicall registration for `fsfreeze`. -/
 abbrev FsfreezeApplet := AppletTag "fsfreeze" runFsfreeze

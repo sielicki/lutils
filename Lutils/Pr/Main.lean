@@ -3,6 +3,16 @@ import Lutils.Shared.TextApplet
 
 namespace Lutils
 
+@[extern "lu_pr_timestamp"] private opaque prTimestamp (file : @& String) : IO String
+
+private def prHeader (timestamp title : String) (page : Nat) : String :=
+  let label := s!"Page {page}"
+  -- Split spare columns around the title, keeping both separators on overflow.
+  let spare := 72 - timestamp.length - title.length - label.length
+  let left := TextApplet.spaces (max 1 (spare / 2))
+  let right := TextApplet.spaces (max 1 (spare - spare / 2))
+  s!"\n\n{timestamp}{left}{title}{right}{label}\n\n\n"
+
 def runPr : Applet := TextApplet.run "pr [-t] [-n] [-d] [-h TITLE] [FILE]..." fun args => do
   let opts ← TextApplet.parse args ["-t", "-d", "-n", "-f"] ["-h", "-l"]
   let height ← TextApplet.natural (opts.get "-l" "66")
@@ -11,11 +21,12 @@ def runPr : Applet := TextApplet.run "pr [-t] [-n] [-d] [-h TITLE] [FILE]..." fu
   let capacity := if headers then height - 10 else height
   for file in operandsOrStdin opts.operands do
     let title := opts.get "-h" (if file == "-" then "" else file)
+    let timestamp ← if headers then prTimestamp file else pure ""
     let mut number := 1
     let mut page := 1
     let mut row := 0
     for line in (linesOf (← readOperandText file)).1 do
-      if row == 0 && headers then putStr s!"\n\n{title}  Page {page}\n\n\n"
+      if row == 0 && headers then putStr (prHeader timestamp title page)
       let label := if opts.has "-n" then padLeft 5 ' ' (toString number) ++ "\t" else ""
       putStr (label ++ line ++ "\n")
       number := number + 1

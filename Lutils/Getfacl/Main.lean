@@ -5,6 +5,13 @@ namespace Lutils
 
 open Posix
 
+private structure AclHeader where
+  owner : String
+  group : String
+  flags : String
+
+@[extern "lu_getfacl_header"] private opaque aclHeader (path : @& String) : IO AclHeader
+
 private def aclDisplayName (path : String) : String :=
   let name := if path.startsWith "./" then (path.drop 1).toString else path
   let stripped := (name.dropWhile (· == '/')).toString
@@ -35,7 +42,11 @@ def runGetfacl : Applet := command "getfacl [-acp] [--] FILE..." fun args => do
       warned.set true
     if !compact then
       let name := if absolute then path else aclDisplayName path
+      let header ← aclHeader path
       IO.println s!"# file: {name}"
+      IO.println s!"# owner: {header.owner}"
+      IO.println s!"# group: {header.group}"
+      if header.flags != "---" then IO.println s!"# flags: {header.flags}"
     IO.println acl
 
 /-- Multicall registration for `getfacl`. -/

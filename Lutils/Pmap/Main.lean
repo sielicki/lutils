@@ -12,14 +12,32 @@ private def mapAddress (hex : String) : IO Nat := do
     value := value * 16 + digit
   return value
 
-/-- List mappings for each PID or self. Use -q or --quiet to omit each mapped size total. -/
-def runPmap : Applet := linuxApplet "pmap [-q|--quiet] PID|self..." fun args => do
-  let (flags, pids) := args.partition fun arg => arg == "-q" || arg == "--quiet"
-  if pids.isEmpty then usageError
-  for arg in pids do
-    let pid ← if arg == "self" then pure (← IO.Process.getPID).toNat else number arg
+private def pmapPid (arg : String) : IO Nat := do
+  if arg == "self" then return (← IO.Process.getPID).toNat
+  let pid ← number arg
+  if pid == 0 || pid > 0x7fffffff then usageError
+  return pid
+
+private def readProcessMaps (pid : Nat) : IO (Option (String × List String)) := do
+  try
     let name ← textAt s!"/proc/{pid}/comm"
     let maps ← rows s!"/proc/{pid}/maps"
+    return some (name, maps)
+  catch e =>
+    if let .noFileOrDirectory .. := e then return none
+    throw e
+
+/-- List mappings for each PID or self. Use -q or --quiet to omit each mapped size total. -/
+def runPmap : Applet := linuxApplet "pmap [-q|--quiet] PID|self..." fun args => do
+  let (flags, operands) := args.partition fun arg => arg == "-q" || arg == "--quiet"
+  if operands.isEmpty then usageError
+  let pids ← operands.mapM pmapPid
+  let mut status := exitOk
+  for pid in pids do
+    let some (name, maps) ← readProcessMaps pid | do
+      -- procps reports missing processes only through the final status.
+      status := 42
+      continue
     IO.println s!"{pid}: {name}"
     let mut total := 0
     for line in maps do
@@ -30,7 +48,7 @@ def runPmap : Applet := linuxApplet "pmap [-q|--quiet] PID|self..." fun args => 
         total := total + ((← mapAddress hi) - (← mapAddress lo))
     if flags.isEmpty then
       IO.println s!" total {padLeft 16 ' ' (toString (total / 1024))}K"
-  return exitOk
+  return status
 
 abbrev PmapApplet := AppletTag "pmap" runPmap
 

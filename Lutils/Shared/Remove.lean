@@ -1,5 +1,6 @@
 /- Shared recursive remove support. -/
 import Lutils.Shared.Common
+import Lutils.Shared.Path
 
 namespace Lutils
 
@@ -25,6 +26,8 @@ def reportRemoved (verbose isDir : Bool) (path : FilePath) : IO Unit := do
   if verbose then
     IO.println (if isDir then s!"removed directory '{path}'" else s!"removed '{path}'")
 
+@[extern "lu_rm_check_directory"] private opaque checkDirectory (path : @& String) : IO Unit
+
 partial def removeRecursive (prog : String) (force interactive verbose : Bool)
     (path : FilePath) : IO UInt32 := do
   match ← path.symlinkMetadata.toBaseIO with
@@ -38,6 +41,8 @@ partial def removeRecursive (prog : String) (force interactive verbose : Bool)
         if md.type == .dir then
           if !(← confirmIf interactive s!"{prog}: descend into directory '{path}'? ") then
             return exitOk
+          -- A bind mount of the root can occur anywhere in the tree.
+          checkDirectory (stripTrailingSlashes path.toString)
           let mut status := exitOk
           for entry in ← path.readDir do
             let code ← removeRecursive prog force interactive verbose entry.path

@@ -1,5 +1,6 @@
 /- Rm utility implementation. -/
 import Lutils.Shared.Common
+import Lutils.Shared.Path
 import Lutils.Shared.Remove
 
 namespace Lutils
@@ -29,7 +30,9 @@ def runRm : Applet := fun prog args => do
       | "--preserve-root" => pure ()
       | "--no-preserve-root" => pure ()  -- still refused below; safer default
       | "--verbose" => verbose := true
-      | "--one-file-system" => pure ()
+      | "--one-file-system" =>
+          reportError prog "unsupported option '--one-file-system'"
+          return exitFail
       | _ =>
           reportError prog s!"invalid option -- '{a}'"
           return exitFail
@@ -54,18 +57,25 @@ def runRm : Applet := fun prog args => do
     return exitFail
   let mut status := exitOk
   for f in files do
-    if f == "/" || f == "." || f == ".." then
+    let leaf := baseNameOf f
+    if leaf == "/" || leaf == "." || leaf == ".." then
       reportError prog s!"refusing to remove '{f}'"
       status := exitFail
       continue
+    -- A trailing slash makes even lstat follow the final symlink. Require
+    -- a directory while inspecting the entry itself, before descending.
     let p : FilePath := f
-    match ← p.symlinkMetadata.toBaseIO with
+    let entry : FilePath := stripTrailingSlashes f
+    match ← entry.symlinkMetadata.toBaseIO with
     | .error e =>
         if !force then
           reportError prog s!"cannot remove '{f}': {describeError e}"
           status := exitFail
     | .ok md =>
-        if md.type == .dir && !recursive && !dirOnly then
+        if f.endsWith '/' && md.type != .dir then
+          reportError prog s!"cannot remove '{f}': Not a directory"
+          status := exitFail
+        else if md.type == .dir && !recursive && !dirOnly then
           reportError prog s!"cannot remove '{f}': Is a directory"
           status := exitFail
         else if recursive then

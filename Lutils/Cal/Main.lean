@@ -8,7 +8,7 @@ namespace Lutils
 private def printMonth (mondayFirst : Bool) (month year : Nat) : IO Unit := do
   if year == 0 || year > 9999 || month == 0 || month > 12 then
     throw (IO.userError "invalid month or year")
-  let title := Calendar.monthName month ++ " " ++ toString year
+  let title := Calendar.monthName month ++ " " ++ padLeft 4 '0' (toString year)
   let leap := year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
   let sizes := [31, if leap then 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
   let past := year - 1
@@ -17,15 +17,18 @@ private def printMonth (mondayFirst : Bool) (month year : Nat) : IO Unit := do
   let weekday := (offset + past + past / 4 - past / 100 + past / 400 + (sizes.take (month - 1)).sum) % 7
   let count := (sizes[month-1]?).getD 0
   let header := if mondayFirst then "Mo Tu We Th Fr Sa Su" else "Su Mo Tu We Th Fr Sa"
-  putStr (TextApplet.spaces ((20 - title.length) / 2) ++ title ++ "\n" ++ header ++ "\n")
-  let mut row := TextApplet.spaces (3 * weekday)
-  for i in [:count] do
-    row := row ++ padLeft 2 ' ' (toString (i + 1))
-    if (weekday + i) % 7 == 6 || i + 1 == count then
-      putStr (row ++ "\n")
-      row := ""
-    else
-      row := row.push ' '
+  -- util-linux gives the extra space to the left and prints all six weeks.
+  let gap := header.length - title.length
+  let centered := TextApplet.spaces ((gap + 1) / 2) ++ title ++ TextApplet.spaces (gap / 2)
+  putStr (centered ++ "\n" ++ header ++ "\n")
+  for week in [:6] do
+    let mut row := ""
+    for column in [:7] do
+      if column != 0 then row := row.push ' '
+      let slot := week * 7 + column
+      let day := if slot < weekday || slot >= weekday + count then "" else toString (slot - weekday + 1)
+      row := row ++ padLeft 2 ' ' day
+    putStr (row ++ "\n")
 
 def runCal : Applet := TextApplet.run "cal [-m | --monday] [[MONTH] YEAR]" fun args => do
   let opts ← TextApplet.parse args ["-m", "--monday"] []
