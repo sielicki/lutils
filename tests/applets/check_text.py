@@ -21,3 +21,6 @@ check("test", "3", "-gt", "2")
 check("test", "3", "-lt", "2", code=1)
 check("[", "!", "-z", "abc", "]")
 check("[", "4", "-eq", "4", "]")
+
+check("expr", "13", "+", "4", out=b"17\n")
+check("expr", "3", "=", "4", out=b"0\n", code=1)
