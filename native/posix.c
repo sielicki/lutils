@@ -153,6 +153,23 @@ Result lu_sync_all(void) {
     return done();
 }
 
+Result lu_touch(Arg path, uint8_t no_create) {
+    const char *name = lean_string_cstr(path);
+    if (utimensat(AT_FDCWD, name, NULL, 0) == 0) return done();
+    if (errno != ENOENT) return sys_error();
+    if (no_create) return done();
+
+    // Follow dangling symlinks without truncating a file created concurrently.
+    int fd = open(name, O_WRONLY | O_CREAT | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, 0666);
+    if (fd < 0) return sys_error();
+    if (futimens(fd, NULL)) {
+        Result error = sys_error();
+        close(fd);
+        return error;
+    }
+    return close(fd) ? sys_error() : done();
+}
+
 Result lu_fsync(Arg path) {
     int fd = open(lean_string_cstr(path), O_RDONLY | O_NONBLOCK);
     if (fd < 0) return sys_error();

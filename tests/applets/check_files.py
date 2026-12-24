@@ -58,8 +58,25 @@ with tempfile.TemporaryDirectory() as work:
 
     run("touch", "new")
     assert Path("new").read_bytes() == b""
-    run("touch", "input", status=1)
-    assert Path("input").read_bytes() == b"abcd"
+    old = 946684800
+    for options in ((), ("-c",), ("--no-create",)):
+        os.utime("input", (old, old))
+        run("touch", *options, "input")
+        metadata = Path("input").stat()
+        assert metadata.st_atime > old and metadata.st_mtime > old
+        assert Path("input").samefile("second")
+        assert Path("input").read_bytes() == b"abcd"
+    run("touch", "-c", "absent")
+    assert not Path("absent").exists()
+    Path("dangling").symlink_to("target")
+    run("touch", "--no-create", "dangling")
+    assert not Path("target").exists()
+    run("touch", "dangling")
+    assert Path("dangling").is_symlink() and Path("target").read_bytes() == b""
+    Path("folder").mkdir()
+    os.utime("folder", (old, old))
+    run("touch", "-c", "folder")
+    assert Path("folder").stat().st_mtime > old
     run("install", "-d", "stage/bin")
     run("install", "input", "stage/bin")
     installed = Path("stage/bin/input")

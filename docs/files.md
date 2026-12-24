@@ -12,7 +12,7 @@ The smoke checks in `tests/applets/check_files.py` cover these forms.
 - `env` supports `-i`, `-u NAME`, assignments and command execution. Printing inherited entries uses Linux procfs.
 - `timeout DURATION COMMAND ...` uses sleep duration syntax and sends TERM to a new process group. A zero duration disables the timeout. There is no escalation if the child ignores TERM.
 - `xargs` buffers UTF-8 input and supports quoting, `-0`, `-n N`, `-r` and simple line replacement with `-I`. Default output joins arguments with spaces.
-- `touch` creates missing files. `-c` skips missing paths. Updating an existing timestamp reports an error.
+- `touch` updates access and modification times to now and creates missing files unless `-c` or `--no-create` is given.
 - `install` copies one regular file to a new executable file with mode 0755. `-d` creates directories using the process umask.
 - `truncate -s SIZE` creates, shrinks or extends single-link regular files by absolute byte count, reading to the new position and writing zeros for extensions.
 - `shred [-n N] [-z] FILE` overwrites the visible bytes of a single regular file with one link. Use only in trusted directories. It provides no guarantee of secure erasure, synced storage, or removal of old copies.
