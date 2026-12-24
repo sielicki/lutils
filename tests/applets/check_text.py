@@ -42,3 +42,8 @@ check("hexdump", "-C", data=b"ABC\x00",
 
 check("printf", r"%s:%d%%\n", "a", "10", "b", "20", out=b"a:10%\nb:20%\n")
 check("ptx", "-w", "17", data=b"one two\n", out=b"          one two\n    one   two\n")
+
+check("shuf", "-n", "1", "-e", "single", out=b"single\n")
+check("tsort", data=b"b c\na b\n", out=b"a\nb\nc\n")
+check("join", "a", "b", files={"a": b"k 1\nv 2\n", "b": b"k A\nk B\n"},
+      out=b"k 1 A\nk 1 B\n")

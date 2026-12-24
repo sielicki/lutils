@@ -22,3 +22,6 @@ as UTF-8 using the repository's fallback for malformed data.
 
 - `printf` repeats formats containing `%s`, `%c`, `%b`, `%d`, `%i`, `%%` and text escapes.
 - `ptx` builds a keyword-in-context index per line, with `-w` width and `-f` case folding.
+
+- `shuf` samples without replacement with `-e` and `-n`. `tsort` orders whitespace-separated pairs and detects cycles.
+- `join` performs an inner join on whitespace fields or a `-t` delimiter, with `-1`, `-2` or `-j` field selection.
