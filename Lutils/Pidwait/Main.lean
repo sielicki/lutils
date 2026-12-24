@@ -5,13 +5,15 @@ namespace Lutils
 
 open Linux
 
-def runPidwait : Applet := linuxApplet "pidwait NAME | -F PIDFILE" fun args => do
+/-- Wait for all processes with a literal comm name (optionally marked exact)
+or for the single PID read from a file. -/
+def runPidwait : Applet := linuxApplet "pidwait [-x|--exact] NAME | (-F|--pidfile) PIDFILE" fun args => do
   let targets ← match args with
     | ["-F", path] | ["--pidfile", path] => do
         let pid ← number (← textAt path)
         if pid == (← IO.Process.getPID).toNat then usageError
         pure [pid]
-    | [name] => do
+    | [name] | ["-x", name] | ["--exact", name] => do
         if name.startsWith "-" then usageError
         pure ((← matchingNames [name]).map (·.pid))
     | _ => usageError
