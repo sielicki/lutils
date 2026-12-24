@@ -13,3 +13,7 @@ as UTF-8 using the repository's fallback for malformed data.
 
 - `fmt -w WIDTH` greedily reflows words across nonblank lines.
 - `fold -w WIDTH` tracks Unicode column widths, tabs, CR and backspace. `-b` folds bytes.
+
+- `nl` supports nonblank, all or no numbering and custom width, separator, start and increment.
+- `pr` provides single-column pages with simple titles and numbering, `-t`, `-d`, `-f` and page length.
+- `more` provides noninteractive byte output for pipes with headers for multiple files. Terminal paging is pending.

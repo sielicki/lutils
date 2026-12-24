@@ -31,3 +31,7 @@ check("numfmt", "--to=iec", "1024", "1536", out=b"1.0K\n1.5K\n")
 check("fmt", "-w", "7", data=b"one\ntwo three\n", out=b"one two\nthree\n")
 check("fold", "-w3", data=b"abcd\n", out=b"abc\nd\n")
 check("fold", "-b", "-w", "2", data=b"\xffabc", out=b"\xffa\nbc")
+
+check("nl", "-ba", "-w2", data=b"a\n\nb\n", out=b" 1\ta\n 2\t\n 3\tb\n")
+check("pr", "-t", "-d", data=b"one\ntwo\n", out=b"one\n\ntwo\n\n")
+check("more", data=b"a\x00b\n", out=b"a\x00b\n")
