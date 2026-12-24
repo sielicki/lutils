@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as tmp:
     original = b"x" * 65537
     target.write_bytes(original)
     inode = target.stat().st_ino
-    cmd = [sys.argv[1], "shred", "-n", "0", "-z", target]
+    cmd = [sys.argv[1], "shred", "-n", "0", "-x", "-z", target]
 
     # A write-only file needs neither read access nor truncation.
     target.chmod(0o200)
@@ -34,3 +34,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert result.returncode == 1 and not result.stdout, result
     assert result.stderr.startswith(b"shred: "), result
     assert target.read_bytes() == bytes(17) + original[17:]
+
+    # During rounding, the first short write grows the file. Retrying should
+    # reach the child's size limit, without reporting a concurrent change.
+    target.write_bytes(b"abcd")
+    result = subprocess.run([sys.argv[1], "shred", "-n", "0", "-z", target],
+                            capture_output=True, timeout=5, preexec_fn=limit_writes)
+    assert result.returncode == 1 and not result.stdout, result
+    assert b"File too large" in result.stderr, result
+    assert target.read_bytes() == bytes(17)

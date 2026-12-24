@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory() as work:
     assert installed.read_bytes() == b"ab"
     run("truncate", "-s", "5", installed)
     assert installed.read_bytes() == b"ab\0\0\0"
-    run("shred", "-n", "1", "-z", installed)
+    run("shred", "-n", "1", "-x", "-z", installed)
     assert installed.read_bytes() == bytes(5)
 
     assert run("find", "stage", "-name", "in*", "-type", "f", "-print0") == b"stage/bin/input\0"
