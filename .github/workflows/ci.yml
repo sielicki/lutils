@@ -59,4 +59,5 @@ jobs:
           --util sha1sum --util sha224sum --util tee --util tr --util uniq
           --util realpath --util sha256sum --util sha384sum --util tail --util unexpand
           --util sha512sum --util sleep --util sum --util yes
+          --source behavior --util cp
           CASES
