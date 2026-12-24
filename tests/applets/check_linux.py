@@ -21,3 +21,11 @@ assert run("uname", "-snrm").strip() == " ".join(
 assert run("hostname", "-s").strip() == host.nodename.split(".")[0]
 assert run("sysctl", "-n", "kernel.ostype").strip() == host.sysname
 run("sysctl", "kernel.ostype=other", code=1)
+
+assert int(run("nproc")) == len(os.sched_getaffinity(0))
+assert run("nproc", "--ignore=999999").strip() == "1"
+cpus = {int(line) for line in run("lscpu", "--parse=CPU").splitlines()
+        if not line.startswith("#")}
+assert os.sched_getaffinity(0) <= cpus
+assert {int(line.split()[0]) for line in run("chcpu", "--list").splitlines()
+        if line.endswith(" online")} == cpus
