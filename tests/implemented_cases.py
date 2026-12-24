@@ -623,6 +623,18 @@ def implemented_cases() -> list[Case]:
 
     both("pwd", "physical-path", ["-P"])
     both("pwd", "logical-path", ["-L"])
+    for name, args, suffix in [
+        ("stale-directory", ("-L",), "other"),
+        ("logical-symlink", ("-L",), "alias"),
+        ("physical-symlink", ("-P",), "alias"),
+        ("default-symlink", (), "alias"),
+        ("logical-dot", ("-L",), "./alias"),
+        ("logical-dot-dot", ("-L",), "other/.."),
+        ("logical-missing", ("-L",), "missing"),
+    ]:
+        out.append(Case("gnu", "pwd", name, args, dirs=("other",),
+                        links=(("alias", "."),), pwd_suffix=suffix))
+
     both("printenv", "known-variable", ["LC_ALL"])
     both("printenv", "several-variables", ["LC_ALL", "TZ"])
     both("printenv", "missing-variable", ["LUTILS_UNSET_VARIABLE_9E4B"])

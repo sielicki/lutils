@@ -137,6 +137,10 @@ def execute(binary: list[str], case, *, timeout: float = 10,
         prepare(work, case)
         env = {**os.environ, "LC_ALL": case.locale, "TZ": "UTC",
                "LANG": case.locale, "LANGUAGE": ""}
+        if case.pwd_suffix is not None:
+            # Preserve literal dot components so pwd can validate them.
+            env["PWD"] = f"{work}/{case.pwd_suffix}"
+
         def normalize(data, *, diagnostic=False):
             data = (data.replace(str(work).encode(), b"<WORK>")
                     .replace(str(binary[0]).encode(), case.util.encode()))

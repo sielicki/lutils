@@ -123,6 +123,13 @@ def status_table(rows: list[tuple[str, str, str]], counts: dict) -> str:
     )
 
 
+def case_key(case: Case) -> tuple:
+    """Identify the same invocation and fixture across reference families."""
+    return (case.util, case.locale, case.args, case.stdin, case.files,
+            case.dirs, case.links, case.output_limit, case.min_runtime,
+            case.max_runtime, case.pwd_suffix)
+
+
 def render(counts: dict, suite_cases: dict[str, int],
            locale_counts: dict[str, list[int]]) -> str:
     rows = []
@@ -150,13 +157,7 @@ def render(counts: dict, suite_cases: dict[str, int],
                   for util in tested), key=lambda item: item[1], reverse=True)[:8]
     top_passes = sum(value for _, value in top)
     all_cases = cases(SOURCES)
-    unique_shapes = len({(case.util, case.locale, case.args, case.stdin,
-                          case.files, case.dirs, case.links, case.output_limit,
-                          case.min_runtime, case.max_runtime)
-                         for case in all_cases})
-    case_key = lambda case: (case.util, case.locale, case.args, case.stdin,
-                             case.files, case.dirs, case.links, case.output_limit,
-                             case.min_runtime, case.max_runtime)
+    unique_shapes = len({case_key(case) for case in all_cases})
     gnu_cases = {case_key(case): case for case in all_cases if case.family == "gnu"}
     uutils_cases = {case_key(case): case for case in all_cases if case.family == "uutils"}
     shared = gnu_cases.keys() & uutils_cases.keys()

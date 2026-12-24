@@ -30,6 +30,7 @@ class Case:
     max_runtime: float | None = None
     locale: str = "C"
     locales: tuple[str, ...] | None = None
+    pwd_suffix: str | None = None  # Append to the fixture root to set PWD.
 
 
 def permute_locales(corpus: list[Case], locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Case]:
