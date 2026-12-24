@@ -14,7 +14,7 @@ task = ("-p", pid, "-t", "mnt")
 for args in (
     ("--output", "BAD"),
     ("-o", "TYPE,bogus,PID"),
-    ("--output=PID,Missing"),
+    ("--output=PID,Missing",),
     ("-o+nonexistent",),
     ("--output=",),
     ("-o", "TYPE,,PID"),
