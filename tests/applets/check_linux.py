@@ -124,8 +124,16 @@ with tempfile.TemporaryDirectory() as directory:
     image.write_bytes(mbr)
     assert "1 2048 6143 4096 131" in run("fdisk", "-l", image)
     assert image.read_bytes() == mbr
-ranges = run("lsmem", "-o", "RANGE").splitlines()
+ranges = run("lsmem", "-o", "RANGE").split("\n\n")[0].splitlines()
 assert ranges[0] == "RANGE" and len(ranges) > 1
-first, last = map(int, ranges[1].split("-"))
-size = int(Path("/sys/devices/system/memory/block_size_bytes").read_text(), 16)
-assert last - first + 1 == size
+memory = Path("/sys/devices/system/memory")
+size = int((memory / "block_size_bytes").read_text(), 16)
+blocks = []
+for span in ranges[1:]:
+    first, last = (int(value, 16) for value in span.split("-"))
+    assert first <= last and first % size == (last + 1) % size == 0
+    blocks.extend(range(first // size, (last + 1) // size))
+assert blocks == sorted(int(path.name[6:]) for path in memory.glob("memory[0-9]*"))
+assert [line.split()[0] for line in run("lsmem", "-n").splitlines()] == [
+    f"{block * size}-{(block + 1) * size - 1}" for block in blocks
+]
