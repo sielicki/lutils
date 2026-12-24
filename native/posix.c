@@ -55,9 +55,13 @@ Result lu_identity(Arg field, lean_obj_arg world) {
 #include <stdint.h>
 
 static int numeric_id(const char *s, unsigned *value) {
-    if (!*s || strspn(s, "0123456789") != strlen(s)) return 0;
-    unsigned long n = strtoul(s, NULL, 10);
-    if (n >= UINT32_MAX) return 0;
+    if (!*s) return 0;
+    uint64_t n = 0;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9') return 0;
+        n = n * 10 + (*s - '0');
+        if (n >= UINT32_MAX) return 0;
+    }
     *value = n;
     return 1;
 }
