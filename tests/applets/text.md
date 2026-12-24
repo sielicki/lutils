@@ -31,3 +31,5 @@ as UTF-8 using the repository's fallback for malformed data.
 
 - `pathchk` checks static length limits plus `-p` and `-P` portability rules. It does not probe each filesystem.
 - `dircolors` emits sh or csh assignments from a small built-in table or simple keyword and extension rules.
+
+- `sed` accepts `-n`, repeated `-e`, numeric addresses and ranges, `p`, `d` and literal `s/old/new/g` with optional `g`. In-place edits and regular expressions are unsupported.

@@ -57,3 +57,6 @@ check("cal", "2", "2000", out=(
 check("pathchk", "-p", "bin/ok-name")
 check("dircolors", "-b", "-", data=b"DIR 01;34\n.txt 31\n",
       out=b"LS_COLORS='di=01;34:*.txt=31:';\nexport LS_COLORS\n")
+
+check("sed", "-n", "2,3p", data=b"a\nb\nc\nd\n", out=b"b\nc\n")
+check("sed", "-e", "1d", "-e", "s/a/A/g", data=b"a\naba\na", out=b"AbA\nA")
