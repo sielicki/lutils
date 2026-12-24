@@ -155,6 +155,10 @@ def implemented_cases() -> list[Case]:
     both("uniq", "group-separate", ["--group"], stdin=b"a\na\nb\n")
     both("uniq", "output-operand", ["input", "output"],
          files=[("input", b"x\nx\ny\n")])
+    both("uniq", "long-run", ["-c"], stdin=b"same\n" * 20000 + b"last")
+    both("uniq", "many-groups", ["--group"], stdin=b"a\nb\n" * 5000)
+    both("uniq", "distinct-records-same-key", ["-iD"], stdin=b"One\none\nONE\nsingle\nTwo\ntwo")
+    both("uniq", "skip-past-empty", ["-f", "1000000"], stdin=b"\nfirst\nsecond\n")
     both("uniq", "missing-file", ["missing"])
     both("uniq", "binary-input", stdin=b"a\xffb\na\xfeb\na\xffb\n")
 
