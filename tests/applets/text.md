@@ -25,3 +25,6 @@ as UTF-8 using the repository's fallback for malformed data.
 
 - `shuf` samples without replacement with `-e` and `-n`. `tsort` orders whitespace-separated pairs and detects cycles.
 - `join` performs an inner join on whitespace fields or a `-t` delimiter, with `-1`, `-2` or `-j` field selection.
+
+- `date` displays UTC now or `-d @SECONDS`, with common numeric date/time, weekday and month format codes. It does not set the clock.
+- `cal` displays a Gregorian month, the current UTC month or a year as stacked months.

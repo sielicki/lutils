@@ -47,3 +47,9 @@ check("shuf", "-n", "1", "-e", "single", out=b"single\n")
 check("tsort", data=b"b c\na b\n", out=b"a\nb\nc\n")
 check("join", "a", "b", files={"a": b"k 1\nv 2\n", "b": b"k A\nk B\n"},
       out=b"k 1 A\nk 1 B\n")
+
+check("date", "-u", "-d", "@0", "+%Y-%m-%d %T", out=b"1970-01-01 00:00:00\n")
+check("cal", "2", "2000", out=(
+    b"   February 2000\nSu Mo Tu We Th Fr Sa\n"
+    b"       1  2  3  4  5\n 6  7  8  9 10 11 12\n"
+    b"13 14 15 16 17 18 19\n20 21 22 23 24 25 26\n27 28 29\n"))
