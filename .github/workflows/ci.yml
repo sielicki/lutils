@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
@@ -20,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Test the Python harness
         run: python3 -m unittest discover -s tests
@@ -64,3 +66,26 @@ jobs:
           --util sha512sum --util sleep --util sum --util unlink --util yes
           --source behavior --util cp
           CASES
+
+      - name: Generate the full status report on request or when coverage changes
+        id: report
+        if: github.event_name != 'push'
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Compare the PR merge tree to the base. Skip a second generation
+            # once the PR includes its refreshed report.
+            if git diff --quiet HEAD^ HEAD -- README.md tests/report.py ||
+               ! git diff --quiet HEAD^ HEAD -- tests/STATUS.md; then
+              exit 0
+            fi
+          fi
+          nix develop --command uv run tests/report.py --no-build --output tests/STATUS.md
+          echo 'generated=true' >> "$GITHUB_OUTPUT"
+
+      - name: Upload the reference results
+        if: steps.report.outputs.generated == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: utility-status
+          path: tests/STATUS.md
+          if-no-files-found: error

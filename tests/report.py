@@ -205,14 +205,14 @@ def render(counts: dict, suite_cases: dict[str, int],
              "). They count as four suite checks in the headline.", "",
              f"Curated behavioral cases add {len(deep)} executions across "
              f"{len(deep_utils)} utilities. {len(basic_only)} utilities still have "
-             "only a baseline case; these rows indicate test reach, not deep "
-             "conformance. Privileged and interactive commands need isolated "
+             "only a baseline reference case. See the focused checks for additional "
+             "coverage. Privileged and interactive commands need isolated "
              "system fixtures before positive paths can be checked.", "",
              "Each cell is passed/total. `—` means no test in that source. "
              "An imported check is a ported uutils case; a GNU suite counts as one "
              "suite check. The same utility appears in multiple project rows with "
              "the same test counts; the headline counts each check once. "
-             "Failures from stubs are expected.", "",
+             "The focused applet smoke checks run separately from these reference cases.", "",
              status_table(rows, counts)]
     return "\n".join(lines) + "\n"
 
