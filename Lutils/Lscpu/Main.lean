@@ -10,6 +10,9 @@ def runLscpu : Applet := linuxApplet "lscpu [-p=CPU | --parse=CPU | -e=CPU | --e
   match args with
   | ["--parse=CPU"] | ["-p=CPU"] =>
       let online ← cpuSet "online"
+      IO.println "# The following is the parsable format, which can be fed to other"
+      IO.println "# programs. Each different item in every column has an unique ID"
+      IO.println "# starting usually from zero."
       IO.println "# CPU"
       for n in ← cpuIds online do IO.println n
   | ["--extended=CPU"] | ["-e=CPU"] =>
