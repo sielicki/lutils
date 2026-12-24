@@ -75,3 +75,11 @@ def uptime_seconds():
 assert uptime_seconds() <= int(run("uptime", "--raw")) <= uptime_seconds()
 assert [line.split()[0] for line in run("tload").splitlines()] == ["1m", "5m", "15m"]
 assert "load average:" in run("w")
+
+assert run("watch", "-t", "-n", "0.1", "--count", "2",
+           sys.executable, "-c", "print('sample')") == "sample\nsample\n"
+with tempfile.TemporaryDirectory() as directory:
+    log = Path(directory) / "messages"
+    log.write_bytes(b"<6>[1] booted\n<3>failure > detail\n")
+    assert run("dmesg", "--file", log) == "[1] booted\nfailure > detail\n"
+    assert run("dmesg", "-r", "-F", log) == log.read_text()

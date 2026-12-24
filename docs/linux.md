@@ -49,3 +49,8 @@ subset of the supported behavior on the GitHub Linux runner.
 - `uptime` reports elapsed time and load averages. `-p` omits load and `--raw` prints whole seconds. Calendar boot time is unsupported.
 - `tload` renders a snapshot of one-, five- and fifteen-minute averages. Bars show whole units, capped at 70 columns.
 - `w` lists foreground processes on controlling terminals with numeric user, terminal and session IDs. This is a procfs view rather than a utmp login history.
+
+## Command and log output
+
+- `watch` executes a command directly without a shell. It prints successive snapshots to stdout. Use `-t` to suppress titles, `-n` for the interval (minimum 100 ms), and `--count N` to stop after N runs and return the last command’s exit code.
+- `dmesg -F FILE` displays a saved syslog-format kernel log, stripping leading priority tags unless `-r` is given. Reading the live ring buffer is unsupported.
