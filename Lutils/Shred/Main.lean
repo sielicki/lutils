@@ -15,23 +15,33 @@ private def overwritePass (h : IO.FS.Handle) (size : Nat) (zero : Bool) : IO Uni
     remaining := remaining - count
   h.flush
 
-/-- Best-effort in-place overwrite of a single ordinary file. -/
+private def parseIterations (raw : String) : IO Nat := do
+  let some n := raw.toNat? | throw (IO.userError "invalid iteration count")
+  return n
+
+/-- `shred [-n N | --iterations=N] [-z | --zero] FILE` overwrites one single-link
+regular file in place. Three random passes by default, with an optional final zero pass. -/
 def runShred : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "shred [-n N] [-z] FILE" args then return code
+  let usage := "shred [-n N | --iterations=N] [-z | --zero] FILE"
+  if let some code ← handleMetaFlags prog usage args then return code
   let mut count := 3
   let mut zero := false
   let mut rest := args
   try
     while rest.length > 1 do
       match rest with
-      | "-n" :: raw :: more =>
-          let some n := raw.toNat? | throw (IO.userError "invalid iteration count")
-          count := n
+      | "-n" :: raw :: more | "--iterations" :: raw :: more =>
+          count ← parseIterations raw
           rest := more
-      | "-z" :: more =>
+      | "-z" :: more | "--zero" :: more =>
           zero := true
           rest := more
-      | _ => throw (IO.userError "expected [-n N] [-z] FILE")
+      | option :: more =>
+          unless option.startsWith "--iterations=" do
+            throw (IO.userError s!"expected {usage}")
+          count ← parseIterations (option.drop "--iterations=".length).copy
+          rest := more
+      | [] => break
     let [file] := rest | throw (IO.userError "missing file")
     if file.startsWith "-" then throw (IO.userError "expected a file operand")
     let path : System.FilePath := file
