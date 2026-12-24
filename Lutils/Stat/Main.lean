@@ -29,20 +29,45 @@ private def formatStat (fmt name : String) (md : IO.FS.Metadata) : Except String
   if percent then throw "incomplete format"
   return out
 
+/-- `stat [-L|--dereference] [-c FORMAT] [--] FILE...` reports each link's own
+metadata by default. Following links leaves the operand name in `%n` unchanged. -/
 def runStat : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "stat [-c FORMAT] FILE..." args then return code
-  let (fmt, files) := match args with
-    | "-c" :: fmt :: more => (fmt, more)
-    | _ => ("  File: %n\n  Size: %s\tLinks: %h\t%F", args)
-  if files.isEmpty || files.any (·.startsWith "-") then
+  let usage := "stat [-L|--dereference] [-c FORMAT] [--] FILE..."
+  if let some code ← handleMetaFlags prog usage args then return code
+  let mut fmt := "  File: %n\n  Size: %s\tLinks: %h\t%F"
+  let mut followLinks := false
+  let mut needFormat := false
+  let mut parseOptions := true
+  let mut filesRev : List String := []
+  for arg in args do
+    if needFormat then
+      fmt := arg
+      needFormat := false
+    else if parseOptions && arg == "--" then
+      parseOptions := false
+    else if parseOptions && (arg == "-L" || arg == "--dereference") then
+      followLinks := true
+    else if parseOptions && (arg == "-c" || arg == "-Lc") then
+      if arg == "-Lc" then followLinks := true
+      needFormat := true
+    else if parseOptions && arg.startsWith "-" then
+      reportError prog s!"unsupported option '{arg}'"
+      return exitFail
+    else
+      filesRev := arg :: filesRev
+  if needFormat then
+    reportError prog "option '-c' requires a format"
+    return exitFail
+  let files := filesRev.reverse
+  if files.isEmpty then
     reportError prog "expected file operands"
     return exitFail
   let mut status := exitOk
   for file in files do
     try
       let path : System.FilePath := file
-      let result := formatStat fmt file (← path.symlinkMetadata)
-      match result with
+      let md ← if followLinks then path.metadata else path.symlinkMetadata
+      match formatStat fmt file md with
       | .ok text => IO.println text
       | .error reason => throw (IO.userError reason)
     catch e =>
