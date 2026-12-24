@@ -56,7 +56,7 @@ jobs:
           --util base64 --util comm --util cut --util paste --util sort
           --util cksum --util expand --util grep --util head --util printenv
           --util link --util md5sum --util rev --util rm --util rmdir --util tac
-          --util sha1sum --util sha224sum --util tee --util tr --util uniq
+          --util ls --util sha1sum --util sha224sum --util tee --util tr --util uniq
           --util realpath --util sha256sum --util sha384sum --util tail --util unexpand
           --util sha512sum --util sleep --util sum --util yes
           --source behavior --util cp

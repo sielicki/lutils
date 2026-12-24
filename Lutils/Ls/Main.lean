@@ -45,12 +45,18 @@ theorem columnCount_eq_entries {entryCount maxLen width : Nat}
     columnCount entryCount maxLen width = entryCount := by
   exact Nat.min_eq_left h
 
+inductive LsIndicator where
+  | none
+  | slash
+  | classify
+  deriving BEq
+
 /-- `ls` options (subset). -/
 structure LsOpts where
   all : Bool := false
   almostAll : Bool := false
   onePerLine : Bool := false
-  classify : Bool := false
+  indicator : LsIndicator := .none
   directory : Bool := false
   recursive : Bool := false
   reverse : Bool := false
@@ -68,7 +74,9 @@ def parseLs (prog : String) (args : List String) : IO (Except UInt32 LsOpts) := 
       match a with
       | "--all" => opts := { opts with all := true }
       | "--almost-all" => opts := { opts with almostAll := true }
-      | "--classify" => opts := { opts with classify := true }
+      | "--indicator-style=slash" => opts := { opts with indicator := .slash }
+      | "--indicator-style=none" => opts := { opts with indicator := .none }
+      | "--classify" | "--indicator-style=classify" => opts := { opts with indicator := .classify }
       | "--directory" => opts := { opts with directory := true }
       | "--recursive" => opts := { opts with recursive := true }
       | "--reverse" => opts := { opts with reverse := true }
@@ -82,7 +90,8 @@ def parseLs (prog : String) (args : List String) : IO (Except UInt32 LsOpts) := 
         | 'a' => opts := { opts with all := true }
         | 'A' => opts := { opts with almostAll := true }
         | '1' => opts := { opts with onePerLine := true }
-        | 'F' => opts := { opts with classify := true }
+        | 'p' => opts := { opts with indicator := .slash }
+        | 'F' => opts := { opts with indicator := .classify }
         | 'd' => opts := { opts with directory := true }
         | 'R' => opts := { opts with recursive := true }
         | 'r' => opts := { opts with reverse := true }
@@ -176,9 +185,11 @@ def displayEntries (opts : LsOpts) (tty : Bool)
   let mut namesRev : List String := []
   for (name, path) in entries do
     let suffix ←
-      if opts.classify then do
+      if opts.indicator != .none then do
         match ← path.symlinkMetadata.toBaseIO with
-        | .ok md => pure (classifySuffix md)
+        | .ok md =>
+            if opts.indicator == .slash && md.type != .dir then pure ""
+            else pure (classifySuffix md)
         | .error _ => pure ""
       else pure ""
     namesRev := (displayName tty name ++ suffix) :: namesRev
@@ -220,7 +231,7 @@ partial def listDir (prog : String) (opts : LsOpts) (tty : Bool) (width : Nat)
     reportFileError prog (toString path) e
     return exitFail
 
-/-- `ls [-aA1CFdRrSt] [FILE]...`: list directory contents (subset; no `-l`). -/
+/-- `ls [-aA1CFdpRrSt] [FILE]...`: list directory contents (subset; no `-l`). -/
 def runLs : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "ls [OPTION]... [FILE]..." args then
     return code

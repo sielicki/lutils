@@ -326,6 +326,10 @@ def implemented_cases() -> list[Case]:
     both("ls", "reverse-order", ["-1r", "."], files=listing)
     both("ls", "sort-by-size", ["-1S", "."], files=listing)
     both("ls", "directory-indicator", ["-1p", "."], files=listing)
+    both("ls", "slash-operand", ["-1dp", "sub", "alpha"], files=listing)
+    both("ls", "slash-symlink", ["-1Fp", "."], dirs=["sub"], links=[("alias", "sub")])
+    both("ls", "classify-after-slash", ["-1pF", "."], dirs=["sub"], links=[("alias", "sub")])
+    both("ls", "disable-indicators", ["-1p", "--indicator-style=none", "."], files=listing)
     both("ls", "recursive-tree", ["-1R", "sub"], files=listing)
     both("ls", "directory-as-operand", ["-1d", "sub"], files=listing)
     both("ls", "symlink-as-operand", ["-1d", "alias"],
