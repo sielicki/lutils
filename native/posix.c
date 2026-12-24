@@ -477,6 +477,29 @@ Result lu_terminal(Arg request) {
 #include <dlfcn.h>
 #endif
 
+// Follow the target just as acl_get_file does. The three strings match AclHeader.
+Result lu_getfacl_header(Arg file) {
+    struct stat st;
+    if (stat(lean_string_cstr(file), &st)) return sys_error();
+
+    lean_object *header = lean_alloc_ctor(0, 3, 0);
+    char id[32];
+    struct passwd *owner = getpwuid(st.st_uid);
+    if (!owner) snprintf(id, sizeof id, "%u", (unsigned)st.st_uid);
+    lean_ctor_set(header, 0, lean_mk_string(owner ? owner->pw_name : id));
+
+    struct group *group = getgrgid(st.st_gid);
+    if (!group) snprintf(id, sizeof id, "%u", (unsigned)st.st_gid);
+    lean_ctor_set(header, 1, lean_mk_string(group ? group->gr_name : id));
+
+    char flags[] = {
+        st.st_mode & S_ISUID ? 's' : '-', st.st_mode & S_ISGID ? 's' : '-',
+        st.st_mode & S_ISVTX ? 't' : '-', '\0'
+    };
+    lean_ctor_set(header, 2, lean_mk_string(flags));
+    return lean_io_result_mk_ok(header);
+}
+
 // Load the Linux access ACL API on demand. Other utilities, including the
 // rest of the filesystem tools, remain usable on hosts without libacl.
 Result lu_access_acl(Arg file, Arg spec) {
