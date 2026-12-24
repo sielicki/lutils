@@ -121,3 +121,10 @@ def launch (op option : String) (args : List String) : IO Unit := do
   exec op option cmd.toArray
 
 end Lutils.Posix
+
+namespace Lutils.Posix
+
+@[extern "lu_blockdev"] opaque deviceQuery (query dev : @& String) : IO String
+@[extern "lu_mount_op"] opaque mountOp (op path : @& String) : IO Unit
+
+end Lutils.Posix

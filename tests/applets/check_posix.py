@@ -91,3 +91,12 @@ with tempfile.TemporaryDirectory() as tmp:
     marker = Path(tmp, "forbidden")
     run("chroot", Path(tmp, "missing"), "touch", marker, status=1)
     assert not marker.exists()
+
+# Never freeze a real filesystem, change reboot settings, or unmount a device.
+with tempfile.TemporaryDirectory() as tmp:
+    missing = Path(tmp, "absent")
+    run("blockdev", "--getsize64", "/dev/null", status=1)
+    run("fsfreeze", "--freeze", missing, status=1)
+    run("umount", missing, status=1)
+if Path("/proc/sys/kernel/ctrl-alt-del").exists():
+    assert run("ctrlaltdel") in ("hard", "soft")

@@ -253,3 +253,46 @@ error:;
     free(argv);
     return result;
 }
+
+#include <sys/ioctl.h>
+#ifdef __linux__
+#include <linux/fs.h>
+#include <sys/mount.h>
+#endif
+
+Result lu_blockdev(Arg query, Arg dev, lean_obj_arg world) {
+#ifdef __linux__
+    const char *op = lean_string_cstr(query);
+    int fd = open(lean_string_cstr(dev), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return sys_error();
+    Result r;
+    if (!strcmp(op, "--getsize64")) {
+        unsigned long long size;
+        r = ioctl(fd, BLKGETSIZE64, &size) ? sys_error() : number(size);
+    } else {
+        int n;
+        r = ioctl(fd, !strcmp(op, "--getro") ? BLKROGET : BLKSSZGET, &n)
+            ? sys_error() : number(n);
+    }
+    close(fd);
+    return r;
+#else
+    return failure("requires Linux block device ioctls");
+#endif
+}
+
+Result lu_mount_op(Arg action, Arg target, lean_obj_arg world) {
+#ifdef __linux__
+    const char *op = lean_string_cstr(action), *path = lean_string_cstr(target);
+    if (!strcmp(op, "umount")) return umount(path) ? sys_error() : done();
+    if (strcmp(op, "freeze") && strcmp(op, "thaw")) return failure("unknown operation");
+    int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0) return sys_error();
+    int rc = ioctl(fd, !strcmp(op, "freeze") ? FIFREEZE : FITHAW, 0);
+    Result result = rc ? sys_error() : done();
+    close(fd);
+    return result;
+#else
+    return failure("requires Linux mount operations");
+#endif
+}
