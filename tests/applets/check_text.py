@@ -51,9 +51,10 @@ check("join", "a", "b", files={"a": b"k 1\nv 2\n", "b": b"k A\nk B\n"},
 check("date", "-u", "-d", "@0", "+%Y-%m-%d %T", out=b"1970-01-01 00:00:00\n")
 check("date", "-d", "@-1", "+%a %F %T", out=b"Wed 1969-12-31 23:59:59\n")
 check("cal", "2", "2000", out=(
-    b"   February 2000\nSu Mo Tu We Th Fr Sa\n"
+    b"    February 2000   \nSu Mo Tu We Th Fr Sa\n"
     b"       1  2  3  4  5\n 6  7  8  9 10 11 12\n"
-    b"13 14 15 16 17 18 19\n20 21 22 23 24 25 26\n27 28 29\n"))
+    b"13 14 15 16 17 18 19\n20 21 22 23 24 25 26\n27 28 29            \n"
+    b"                    \n"))
 
 check("pathchk", "-p", "bin/ok-name")
 check("dircolors", "-b", "-", data=b"DIR 01;34\n.txt 31\n",
