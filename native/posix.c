@@ -277,6 +277,21 @@ Result lu_launch(Arg mode, Arg option, Arg args) {
         errno = 0;
         if (nice((int)shifted - 20) == -1 && errno) goto error;
     } else if (!strcmp(op, "setsid")) {
+        // A process group leader cannot become a session leader without forking.
+        if (!strcmp(value, "fork") || getpgrp() == getpid()) {
+            pid_t child = fork();
+            if (child < 0) goto error;
+            if (child > 0) {
+                free(argv);
+                return done();
+            }
+            // Never return to the threaded Lean runtime in the child.
+            if (setsid() >= 0) execvp(argv[0], argv);
+            static const char msg[] = "setsid: failed to start command in new session\n";
+            ssize_t ignored = write(STDERR_FILENO, msg, sizeof msg - 1);
+            (void)ignored;
+            _exit(1);
+        }
         if (setsid() < 0) goto error;
     } else if (!strcmp(op, "setpgid")) {
         if (setpgid(0, 0)) goto error;

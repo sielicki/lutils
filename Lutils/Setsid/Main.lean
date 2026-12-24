@@ -1,11 +1,15 @@
-/- setsid utility. -/
+/- setsid [-f|--fork] [--] COMMAND [ARG]... -/
 import Lutils.Shared.Posix
 
 namespace Lutils
 
 open Posix
 
-def runSetsid : Applet := command "setsid COMMAND..." (launch "setsid" "")
+/-- Start a new session, forking when requested or when already a process group leader. -/
+def runSetsid : Applet := command "setsid [-f|--fork] [--] COMMAND [ARG]..." fun args => do
+  match args with
+  | "-f" :: rest | "--fork" :: rest => launch "setsid" "fork" rest
+  | _ => launch "setsid" "" args
 
 /-- Multicall registration for `setsid`. -/
 abbrev SetsidApplet := AppletTag "setsid" runSetsid
