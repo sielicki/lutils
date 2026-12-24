@@ -35,3 +35,7 @@ check("fold", "-b", "-w", "2", data=b"\xffabc", out=b"\xffa\nbc")
 check("nl", "-ba", "-w2", data=b"a\n\nb\n", out=b" 1\ta\n 2\t\n 3\tb\n")
 check("pr", "-t", "-d", data=b"one\ntwo\n", out=b"one\n\ntwo\n\n")
 check("more", data=b"a\x00b\n", out=b"a\x00b\n")
+
+check("od", "-An", "-tx1", data=b"A\xff", out=b" 41 ff\n")
+check("hexdump", "-C", data=b"ABC\x00",
+      out=b"00000000  41 42 43 00" + b" " * 39 + b"|ABC.|\n00000004\n")
