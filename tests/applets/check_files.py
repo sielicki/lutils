@@ -26,7 +26,11 @@ with tempfile.TemporaryDirectory() as work:
     Path("input").write_bytes(b"abcd")
     for applet in ("dir", "vdir"):
         assert run(applet, "-1", ".") == b"input\n"
+    assert run("vdir", ".").split() == [
+        b"1", b"4", str(int(Path("input").stat().st_mtime)).encode(), b"input",
+    ]
     run("ln", "input", "second")
+    assert run("dir", ".") == b"input   second\n"
     assert Path("input").samefile("second")
     Path("alias").symlink_to("input")
     assert run("readlink", "-f", "alias") == os.fsencode(Path("input").resolve()) + b"\n"
