@@ -4,10 +4,10 @@ namespace Lutils
 
 open Linux
 
-def runPmap : Applet := linuxApplet "pmap PID..." fun args => do
+def runPmap : Applet := linuxApplet "pmap PID|self..." fun args => do
   if args.isEmpty then usageError
   for arg in args do
-    let pid ← number arg
+    let pid ← if arg == "self" then pure (← IO.Process.getPID).toNat else number arg
     let name ← textAt s!"/proc/{pid}/comm"
     let maps ← rows s!"/proc/{pid}/maps"
     IO.println s!"{pid}: {name}"

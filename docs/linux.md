@@ -30,5 +30,5 @@ subset of the supported behavior on the GitHub Linux runner.
 - `ps` lists all visible processes with PID, parent, numeric UID, state, resident memory and command name. It accepts a comma-separated PID selection and two headerless output formats (`-o pid=` and `-o comm=`).
 - `top` prints a single snapshot sorted by resident memory.
 - `pwdx` resolves working directories for numeric PIDs.
-- `pmap` displays the kernel's raw memory map for each numeric PID. The kernel may restrict access.
+- `pmap` displays the kernel's raw memory map for each numeric PID or `self`. The kernel may restrict access.
 - `lsns` lists namespace types for the caller or one PID. It does not group processes by namespace inode.

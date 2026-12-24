@@ -44,6 +44,6 @@ with tempfile.TemporaryDirectory() as directory:
 pid = str(os.getpid())
 assert run("ps", "-p", pid, "-o", "pid=").strip() == pid
 assert f"{pid}: {Path.cwd().resolve()}" in run("pwdx", pid)
-# Yama can restrict a child process from reading its parent's maps.
+assert "[stack]" in run("pmap", "self")
 assert any(line.startswith(pid + " ") for line in run("top", "-b", "-n", "1").splitlines())
 assert f"mnt {pid}" in run("lsns", "-p", pid)
