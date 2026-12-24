@@ -23,7 +23,8 @@ private def walkFromDepth (path : System.FilePath)
         walkFromDepth entry.path visit n (maxDepth.map Nat.pred)
 
 /-- `find [PATH] [-mindepth N] [-maxdepth N] [-name PATTERN] [-type f|d|l] [-empty] [-print|-print0]`.
-The starting path is at depth zero. Both depth limits are inclusive. -/
+The starting path is at depth zero. Both depth limits are inclusive.
+Repeated name and type tests are combined by implicit AND. -/
 def runFind : Applet := fun prog args => do
   let usage := "find [PATH] [-mindepth N] [-maxdepth N] [-name PATTERN] [-type f|d|l] [-empty] [-print|-print0]"
   if let some code ← handleMetaFlags prog usage args then return code
@@ -35,8 +36,8 @@ def runFind : Applet := fun prog args => do
       rest := more
   let mut minDepth := 0
   let mut maxDepth := none
-  let mut pattern := "*"
-  let mut kind : Option IO.FS.FileType := none
+  let mut patterns : List String := []
+  let mut kinds : List IO.FS.FileType := []
   let mut checkEmpty := false
   let mut term := "\n"
   try
@@ -53,13 +54,13 @@ def runFind : Applet := fun prog args => do
       | "-name" :: value :: more =>
           if (value.splitOn "*").length > 2 || value.contains '?' || value.contains '[' then
             throw (IO.userError "only one * wildcard is supported")
-          pattern := value
+          patterns := value :: patterns
           rest := more
       | "-type" :: value :: more =>
-          kind ← match value with
-            | "f" => pure (some .file)
-            | "d" => pure (some .dir)
-            | "l" => pure (some .symlink)
+          kinds ← match value with
+            | "f" => pure (.file :: kinds)
+            | "d" => pure (.dir :: kinds)
+            | "l" => pure (.symlink :: kinds)
             | _ => throw (IO.userError "expected f, d or l")
           rest := more
       | "-empty" :: more =>
@@ -71,9 +72,9 @@ def runFind : Applet := fun prog args => do
       | ["-print"] => break
       | _ => throw (IO.userError "unsupported find expression")
     let visit := fun (path : System.FilePath) (md : IO.FS.Metadata) => do
-      if !matchesName pattern (baseNameOf path.toString) then return ()
-      if let some select := kind then
-        if md.type != select then return ()
+      unless kinds.all (· == md.type) do return ()
+      let name := baseNameOf path.toString
+      unless patterns.all (fun pattern => matchesName pattern name) do return ()
       if checkEmpty then
         if md.type == .dir then
           unless (← path.readDir).isEmpty do return ()
