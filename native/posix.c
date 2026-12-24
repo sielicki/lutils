@@ -157,16 +157,22 @@ Result lu_sync_all(void) {
     return done();
 }
 
-Result lu_touch(Arg path, uint8_t no_create) {
+Result lu_touch(Arg path, uint8_t no_create, uint8_t access, uint8_t modify) {
     const char *name = lean_string_cstr(path);
-    if (utimensat(AT_FDCWD, name, NULL, 0) == 0) return done();
+    const struct timespec selected[2] = {
+        {0, access ? UTIME_NOW : UTIME_OMIT},
+        {0, modify ? UTIME_NOW : UTIME_OMIT}
+    };
+    // Both flags or neither means update both timestamps.
+    const struct timespec *times = access == modify ? NULL : selected;
+    if (utimensat(AT_FDCWD, name, times, 0) == 0) return done();
     if (errno != ENOENT) return sys_error();
     if (no_create) return done();
 
     // Follow dangling symlinks without truncating a file created concurrently.
     int fd = open(name, O_WRONLY | O_CREAT | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, 0666);
     if (fd < 0) return sys_error();
-    if (futimens(fd, NULL)) {
+    if (futimens(fd, times)) {
         Result error = sys_error();
         close(fd);
         return error;
