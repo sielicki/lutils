@@ -572,12 +572,24 @@ Result lu_mount_op(Arg action, Arg target) {
 #ifdef __linux__
     const char *op = lean_string_cstr(action), *path = lean_string_cstr(target);
     if (!strcmp(op, "umount")) return umount(path) ? sys_error() : done();
-    if (strcmp(op, "freeze") && strcmp(op, "thaw")) return failure("unknown operation");
+    int freeze = !strcmp(op, "freeze");
+    if (!freeze && strcmp(op, "thaw")) return failure("unknown operation");
     int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    if (fd < 0) return sys_error();
-    int rc = ioctl(fd, !strcmp(op, "freeze") ? FIFREEZE : FITHAW, 0);
-    Result result = rc ? sys_error() : done();
-    close(fd);
+    char *message;
+    if (fd < 0) {
+        if (asprintf(&message, "cannot open %s: %s", path, strerror(errno)) < 0)
+            return sys_error();
+    } else {
+        int rc = ioctl(fd, freeze ? FIFREEZE : FITHAW, 0);
+        int cause = errno;
+        close(fd);
+        if (!rc) return done();
+        if (asprintf(&message, "%s: %s failed: %s", path,
+                     freeze ? "freeze" : "unfreeze", strerror(cause)) < 0)
+            return sys_error();
+    }
+    Result result = failure(message);
+    free(message);
     return result;
 #else
     return failure("requires Linux mount operations");
