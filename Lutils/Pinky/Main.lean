@@ -1,19 +1,76 @@
-/- pinky utility. -/
+/- pinky lists selected login sessions or long account information. -/
 import Lutils.Shared.Posix
+import Lutils.Shared.Calendar
 
 namespace Lutils
 
 open Posix
 
-def runPinky : Applet := command "pinky [-s] [USER...] | -l USER..." fun args => do
-  if args.head? == some "-l" then
-    if args.length == 1 then invalid "expected user name"
-    for user in args.drop 1 do IO.println (← accountInfo user)
-  else
-    let names := if args.head? == some "-s" then args.drop 1 else args
-    IO.println "Login\tTTY\tLogin time\tHost"
-    for row in ← sessions [] false do
-      if names.isEmpty || names.contains ((row.splitOn "\t").headD "") then IO.println row
+@[extern "lu_pinky_name"] private opaque pinkyName (login : @& String) : IO String
+
+private def pinkyShortTime : IO Bool := do
+  for key in ["LC_ALL", "LC_TIME", "LANG"] do
+    let some locale ← IO.getEnv key | continue
+    if !locale.isEmpty then return locale == "C" || locale == "POSIX"
+  return true
+
+private def pinkyTime (stamp : String) : String := Id.run do
+  let [date, clock] := stamp.splitOn " " | return stamp
+  let [_, month, day] := date.splitOn "-" | return stamp
+  let some m := month.toNat? | return stamp
+  let some d := day.toNat? | return stamp
+  return ((Calendar.monthName m).take 3).copy ++ " " ++ padLeft 2 ' ' (toString d) ++ " " ++ clock
+
+private def pinkyField (width : Nat) (value : String) : String :=
+  value ++ TextApplet.spaces (width - value.length)
+
+def runPinky : Applet := command "pinky [-sfwiq] [--] [USER...] | -l USER..." fun args => do
+  let (before, after) := splitDoubleDash args
+  let (opts, users) := before.partition fun arg => arg.startsWith "-" && arg != "-"
+  let names := users ++ after
+  let mut long := false
+  let mut heading := true
+  let mut fullName := true
+  let mut host := true
+  let mut idle := true
+  for opt in opts do
+    if opt.startsWith "--" then
+      invalid s!"unrecognized option '{opt}'\nTry 'pinky --help' for more information."
+    for c in opt.toList.drop 1 do
+      match c with
+      | 'l' => long := true
+      | 's' => long := false
+      | 'f' => heading := false
+      | 'w' => fullName := false
+      | 'i' | 'q' =>
+        fullName := false
+        host := false
+        if c == 'q' then idle := false
+      | _ => invalid s!"invalid option -- '{c}'\nTry 'pinky --help' for more information."
+  if long then
+    if names.isEmpty then invalid "expected user name"
+    for user in names do IO.println (← accountInfo user)
+    return
+  let rows ← sessions [] false
+  let shortTime ← pinkyShortTime
+  let format := fun (login name tty idleTime stamp remote : String) =>
+    pinkyField 8 login ++ (if fullName then " " ++ pinkyField 19 name else "") ++
+    " " ++ pinkyField 9 tty ++ (if idle then " " ++ pinkyField 6 idleTime else "") ++
+    " " ++ stamp ++ (if host && !remote.isEmpty then " " ++ remote else "")
+  if heading then
+    let stamp := pinkyField (if shortTime then 12 else 16) "When"
+    IO.println (format "Login" "Name" " TTY" "Idle" stamp "Where")
+  for row in rows do
+    let [login, tty, stamp, remote] := row.splitOn "\t" | continue
+    if !names.isEmpty && !names.contains login then continue
+    let mut name := ""
+    if fullName then
+      match ← (pinkyName login).toBaseIO with
+      | .ok value => name := (value.take 19).copy
+      | .error _ => name := padLeft 19 ' ' "???"
+    -- The session reader does not supply terminal permissions or idle time.
+    let stamp := if shortTime then pinkyTime stamp else stamp
+    IO.println (format login name ("?" ++ tty) "?????" stamp remote)
 
 /-- Multicall registration for `pinky`. -/
 abbrev PinkyApplet := AppletTag "pinky" runPinky

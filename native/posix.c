@@ -201,6 +201,19 @@ Result lu_fsync(Arg path) {
 #include <utmpx.h>
 #endif
 
+// Short pinky needs only the name, never other GECOS fields, home or shell.
+Result lu_pinky_name(Arg name) {
+    struct passwd *p = getpwnam(lean_string_cstr(name));
+    if (!p || !p->pw_gecos) return failure("unknown user");
+    char *display = strndup(p->pw_gecos, strcspn(p->pw_gecos, ","));
+    if (!display) return sys_error();
+    for (char *c = display; *c; c++)
+        if ((unsigned char)*c < ' ' || *c == 127) *c = '?';
+    Result r = text(display);
+    free(display);
+    return r;
+}
+
 Result lu_account_info(Arg name) {
     struct passwd *p = getpwnam(lean_string_cstr(name));
     if (!p) return failure("unknown user");
