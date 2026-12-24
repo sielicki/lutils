@@ -203,6 +203,35 @@ Result lu_cat_check_input(Arg handle) {
     return done();
 }
 
+// Create the private index without ever granting group or other access.
+// A restrictive umask can remove owner bits. Restore them only via the fd.
+Result lu_updatedb_write(Arg path, Arg entries) {
+    int flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
+    int fd = open(lean_string_cstr(path), flags, 0600);
+    if (fd < 0) return sys_error();
+    struct stat st;
+    if (fstat(fd, &st) || ((st.st_mode & 0777) != 0600 && fchmod(fd, 0600)))
+        goto error;
+
+    const uint8_t *bytes = lean_sarray_cptr(entries);
+    size_t left = lean_sarray_size(entries);
+    while (left) {
+        ssize_t n = write(fd, bytes, left);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            if (!n) errno = EIO;
+            goto error;
+        }
+        bytes += n;
+        left -= n;
+    }
+    return close(fd) ? sys_error() : done();
+error:;
+    Result error = sys_error();
+    close(fd);
+    return error;
+}
+
 Result lu_statvfs(Arg path) {
     struct statvfs s;
     if (statvfs(lean_string_cstr(path), &s)) return sys_error();
