@@ -101,7 +101,8 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
             add(family, util, "multiple", ["-a", "a/b", "x/y"] if util == "basename" else ["a/b", "x/y"])
         for i, args in enumerate([[], ["hello"], ["-n", "hello"], ["hello", "world"],
                                   ["-e", "a\\tb"], ["-e", "a\\nb"], ["-e", "\\x41"],
-                                  ["-E", "a\\tb"], ["-n", "-e", "hi\\n"], ["--", "-n"]]):
+                                  ["-E", "a\\tb"], ["-n", "-e", "hi\\n"], ["--", "-n"],
+                                  ["--"], ["-n", "--"], ["-e", "--", "a\\tb"]]):
             add(family, "echo", f"args-{i}", args)
         for i, args in enumerate([["3"], ["0"], ["1", "5"], ["5", "-1", "1"],
                                   ["-s", ",", "2", "5"], ["-w", "8", "12"],
