@@ -7,25 +7,77 @@ namespace Lutils
 
 open System (FilePath)
 
-/-- `mv [-f] SOURCE... DEST`: `rename` with copy+remove fallback (EXDEV). -/
+private inductive MvOverwrite where
+  | replace
+  | ask
+  | skip
+  deriving BEq
+
+private def moveOne (prog : String) (src dst : FilePath)
+    (overwrite : MvOverwrite) (update : Bool) : IO UInt32 := do
+  let source ← match ← src.symlinkMetadata.toBaseIO with
+    | .ok md => pure md
+    | .error e =>
+        reportError prog s!"cannot stat '{src}': {describeError e}"
+        return exitFail
+  let target ← copyDest src dst
+  if update || overwrite != .replace then
+    -- A dangling symlink still occupies the destination name.
+    match ← target.symlinkMetadata.toBaseIO with
+    | .ok dest =>
+        if overwrite == .skip then return exitOk
+        if update && compare source.modified dest.modified != .gt then return exitOk
+        if !(← confirmIf (overwrite == .ask) s!"{prog}: overwrite '{target}'? ") then
+          return exitOk
+    | .error (.noFileOrDirectory ..) => pure ()
+    | .error e =>
+        reportError prog s!"cannot stat '{target}': {describeError e}"
+        return exitFail
+  try
+    -- A new entry may have appeared since the metadata lookup.
+    if overwrite == .skip then IO.FS.renameIfNew src target
+    else IO.FS.rename src target
+    return exitOk
+  catch e =>
+    if overwrite == .skip then
+      if let .alreadyExists .. := e then return exitOk
+    else if let .unsupportedOperation 18 _ := e then
+      -- EXDEV: the copy fallback opens its destination for overwriting.
+      let code ← copyRecursive prog src target
+      if code != exitOk then return exitFail
+      return ← removeRecursive prog false false false src
+    reportError prog s!"cannot move '{src}' to '{target}': {describeError e}"
+    return exitFail
+
+/-- `mv [-finu] SOURCE... DEST`: `rename` with copy+remove fallback (EXDEV). -/
 def runMv : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "mv [OPTION]... SOURCE... DEST" args then
     return code
   let (before, positional) := splitDoubleDash args
+  let mut overwrite := MvOverwrite.replace
+  let mut update := false
   let mut filesRev : List String := []
   for a in before do
     if a == "-" then
       filesRev := a :: filesRev
     else if a.startsWith "--" then
       match a with
-      | "--force" | "--verbose" | "--interactive" | "--no-clobber" | "--update" => pure ()
+      | "--force" => overwrite := .replace
+      | "--interactive" => overwrite := .ask
+      | "--no-clobber" => overwrite := .skip
+      | "--update" => update := true
+      | "--verbose" => pure ()
       | _ =>
           reportError prog s!"invalid option -- '{a}'"
           return exitFail
     else if a.startsWith "-" && a.length > 1 then
       for c in a.toList.drop 1 do
         match c with
-        | 'f' | 'i' | 'v' | 'n' | 'u' => pure ()
+        | 'f' => overwrite := .replace
+        | 'i' => overwrite := .ask
+        | 'n' => overwrite := .skip
+        | 'u' => update := true
+        | 'v' => pure ()
         | _ =>
             reportError prog s!"invalid option -- '{c}'"
             return exitFail
@@ -49,23 +101,8 @@ def runMv : Applet := fun prog args => do
         return exitFail
       let mut status := exitOk
       for src in srcs do
-        let srcPath : FilePath := src
-        let target ← copyDest srcPath dstPath
-        try
-          IO.FS.rename srcPath target
-        catch e =>
-          -- EXDEV: rename cannot cross filesystems; copy then remove the source.
-          match e with
-          | .unsupportedOperation 18 _ =>
-              let code ← copyRecursive prog srcPath target
-              if code == exitOk then
-                let rc ← removeRecursive prog false false false srcPath
-                if rc != exitOk then status := exitFail
-              else
-                status := exitFail
-          | _ =>
-              reportError prog s!"cannot move '{src}' to '{target}': {describeError e}"
-              status := exitFail
+        let code ← moveOne prog src dstPath overwrite update
+        if code != exitOk then status := exitFail
       return status
 
 /-- Multicall registration for `mv`. -/
