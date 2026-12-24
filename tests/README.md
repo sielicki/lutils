@@ -1,5 +1,18 @@
 # Conformance and performance testing
 
+## Pull request checks
+
+[GitHub Actions](../.github/workflows/ci.yml) runs the Python harness tests
+and builds the multicall binary on Linux with the release Lean toolchain's
+C backend. It runs all four GNU suites, the imported uutils cases, and the
+full corpus for applets listed in the workflow. Add an applet to that list
+when its reference cases pass in both locales. The explicit list keeps a
+regression visible even if the status report is regenerated.
+
+The optimized LLVM build and the full corpus remain separate checks.
+
+## Full conformance run
+
 Run the test environment and the conformance runner:
 
 ```sh

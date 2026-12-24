@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the Python harness
+        run: python3 -m unittest discover -s tests
+
+      # The release toolchain uses C. Keep dependencies and targets in sync
+      # with the LLVM build without compiling Lean from source on every PR.
+      - name: Prepare portable Lake configuration
+        run: sed -E '/^(backend|moreLeancArgs|moreLinkArgs) =/d' lakefile.toml > lakefile.ci.toml
+
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
+        with:
+          auto-config: false
+          build: true
+          build-args: -f lakefile.ci.toml lutils
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Run GNU suites and imported uutils tests
+        run: nix develop --command python3 tests/conformance.py --no-build --source legacy
+
+      - name: Check applets with passing reference suites
+        run: |
+          nix develop --command python3 tests/conformance.py --no-build \
+            --util b2sum --util base32 --util base64 --util basename --util basenc \
+            --util cksum --util cmp --util comm --util cut --util dirname --util expand \
+            --util false --util grep --util head --util md5sum --util paste --util printenv \
+            --util rev --util rm --util rmdir --util sha1sum --util sha224sum \
+            --util sha256sum --util sha384sum --util sha512sum --util sleep --util sort \
+            --util sum --util tac --util tail --util tee --util tr --util true \
+            --util unexpand --util uniq --util yes
