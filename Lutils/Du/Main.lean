@@ -28,6 +28,8 @@ def runDu : Applet := fun prog args => do
     try
       let total ← IO.mkRef 0
       walkEntries root fun path md => do
+        -- GNU apparent size counts regular files and symlink contents only.
+        if useApparent && md.type != .file && md.type != .symlink then return ()
         let size ← if useApparent then pure md.byteSize.toNat
                    else pure ((← allocatedBlocks path.toString).toNat * 512)
         total.modify (· + size)
