@@ -1,10 +1,11 @@
-/- Placeholder for the `kill` utility. -/
-import Lutils.Shared.Stub
+/- kill utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `kill` is tracked in the README and awaits implementation. -/
-def runKill : Applet := unimplementedApplet
+open Posix
+
+def runKill : Applet := command "kill [-s SIGNAL | -SIGNAL] PID..." signalArgs
 
 /-- Multicall registration for `kill`. -/
 abbrev KillApplet := AppletTag "kill" runKill

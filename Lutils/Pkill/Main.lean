@@ -1,10 +1,30 @@
-/- Placeholder for the `pkill` utility. -/
-import Lutils.Shared.Stub
+/- pkill utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `pkill` is tracked in the README and awaits implementation. -/
-def runPkill : Applet := unimplementedApplet
+open Posix
+
+/-- Exact comm names only. Require -x to make the selection explicit. -/
+def runPkill : Applet := command "pkill [-SIGNAL] -x NAME" fun args => do
+  let (signal, name) ← match args with
+    | ["-x", name] => pure ("TERM", name)
+    | [flag, "-x", name] =>
+        if !flag.startsWith "-" then invalid "expected -SIGNAL"
+        pure ((flag.drop 1).toString, name)
+    | _ => invalid "expected [-SIGNAL] -x NAME"
+  if name.isEmpty then invalid "empty name"
+  let sig ← signalNumber signal
+  let self ← IO.Process.getPID
+  let mut count := 0
+  for entry in ← System.FilePath.readDir "/proc" do
+    let some pid := entry.fileName.toNat? | continue
+    if pid == self.toNat || pid <= 1 then continue
+    let .ok comm ← (IO.FS.readFile (entry.path / "comm")).toBaseIO | continue
+    if comm == name ++ "\n" then
+      sendSignal pid.toUInt32 sig
+      count := count + 1
+  if count == 0 then invalid "no matching processes"
 
 /-- Multicall registration for `pkill`. -/
 abbrev PkillApplet := AppletTag "pkill" runPkill

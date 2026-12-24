@@ -65,3 +65,47 @@ def sessions (args : List String) (history : Bool) : IO (List String) := do
   return (← readSessions path).toList
 
 end Lutils.Posix
+
+namespace Lutils.Posix
+
+@[extern "lu_kill"] opaque sendSignal (pid sig : UInt32) : IO Unit
+@[extern "lu_priority"] opaque setPriority (pid shifted : UInt32) : IO Unit
+
+def processId (raw : String) : IO UInt32 := do
+  let some n := raw.toNat? | invalid "expected a positive PID"
+  unless n > 0 && n <= 2147483647 do invalid "invalid PID"
+  return n.toUInt32
+
+def priority (level : String) : IO UInt32 := do
+  let raw := if level.startsWith "+" then (level.drop 1).toString else level
+  let some n := raw.toInt? | invalid "expected a priority"
+  if n < -20 || n > 19 then invalid "priority out of range"
+  return (n + 20).toNat.toUInt32
+
+def changePriority (pid level : String) : IO Unit := do
+  setPriority (← processId pid) (← priority level)
+
+private def signals : List (String × UInt32) :=
+  [("HUP", 1), ("INT", 2), ("QUIT", 3), ("KILL", 9), ("PIPE", 13),
+   ("ALRM", 14), ("TERM", 15)]
+
+def signalNumber (raw : String) : IO UInt32 := do
+  let name := raw.toUpper
+  let key := if name.startsWith "SIG" then (name.drop 3).toString else name
+  if let some n := key.toNat? then
+    if n <= 64 then return n.toUInt32
+  let some (_, n) := signals.find? (fun pair => pair.1 == key) | invalid "unknown signal"
+  return n
+
+def signalArgs (args : List String) : IO Unit := do
+  if args == ["-l"] then return ← IO.println (" ".intercalate (signals.map Prod.fst))
+  let (raw, ids) := match args with
+    | "-s" :: name :: ids => (name, ids)
+    | flag :: ids => if flag.startsWith "-" then ((flag.drop 1).toString, ids) else ("TERM", args)
+    | [] => ("TERM", [])
+  if ids.isEmpty then invalid "missing process ID"
+  let sig ← signalNumber raw
+  let pids ← ids.mapM processId
+  for pid in pids do sendSignal pid sig
+
+end Lutils.Posix

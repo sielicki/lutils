@@ -179,3 +179,15 @@ Result lu_sessions(Arg path, lean_obj_arg world) {
     return failure("Linux utmpx records required");
 #endif
 }
+
+#include <signal.h>
+#include <sys/resource.h>
+
+Result lu_kill(uint32_t pid, uint32_t sig, lean_obj_arg world) {
+    if (!pid || pid > INT32_MAX) return failure("expected a positive PID");
+    return kill((pid_t)pid, sig) ? sys_error() : done();
+}
+
+Result lu_priority(uint32_t pid, uint32_t shifted, lean_obj_arg world) {
+    return setpriority(PRIO_PROCESS, pid, (int)shifted - 20) ? sys_error() : done();
+}

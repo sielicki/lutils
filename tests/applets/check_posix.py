@@ -60,3 +60,23 @@ with tempfile.NamedTemporaryFile() as f:
     assert run("users", f.name) == "alice zed"
     assert run("who", f.name).startswith("zed\ttty1\t")
     assert run("last", "-f", f.name).startswith("alice\ttty1\t")
+
+# Signal zero checks process existence without sending a signal.
+import ctypes
+with subprocess.Popen(["sleep", "15"]) as child:
+    try:
+        pid = str(child.pid)
+        run("kill", "-0", pid)
+        run("skill", "-0", "-p", pid)
+        run("kill", "-0", "0", status=1)
+        level = min(19, os.getpriority(os.PRIO_PROCESS, child.pid) + 1)
+        run("renice", "-n", str(level), "-p", pid)
+        assert os.getpriority(os.PRIO_PROCESS, child.pid) == level
+        run("snice", "+" + str(level), "-p", pid)
+    finally:
+        child.terminate()
+# Use a unique comm for the smoke process; select exactly that name.
+libc = ctypes.CDLL(None)
+name = f"lut{os.getpid()}"
+assert libc.prctl(15, name.encode(), 0, 0, 0) == 0
+run("pkill", "-0", "-x", name)
