@@ -14,13 +14,14 @@ def check(*args, error):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    check("-f", "--", "--unfreeze", error="--unfreeze: No such file or directory")
-    check("--unfreeze", "--", "-f", error="-f: No such file or directory")
-    check("missing", "-u", error="missing: No such file or directory")
-    conflict = "--freeze and --unfreeze are mutually exclusive"
+    check("-f", "--", "--unfreeze", error="cannot open --unfreeze: No such file or directory")
+    check("--unfreeze", "--", "-f", error="cannot open -f: No such file or directory")
+    check("missing", "-u", error="cannot open missing: No such file or directory")
+    conflict = "mutually exclusive arguments: --freeze --unfreeze"
     check("-f", "--unfreeze", error=conflict)
     check("-u", "--freeze", "missing", error=conflict)
-    check("-f", "--", error="expected one mountpoint")
-    check("-u", "missing", "--", "another", error="expected one mountpoint")
+    check("-f", "--", error="no filename specified")
+    check("-u", "missing", "--", "another",
+          error="unexpected number of arguments\nTry 'fsfreeze --help' for more information.")
     check("-f", "--unknown", error="unsupported option '--unknown'")
-    check("--", "-u", error="expected --freeze or --unfreeze")
+    check("--", "-u", error="neither --freeze or --unfreeze specified")
