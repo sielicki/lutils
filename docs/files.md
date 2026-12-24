@@ -5,7 +5,7 @@ The smoke checks in `tests/applets/check_files.py` cover these forms.
 
 - `dir` and `vdir` support `-1` through the `ls` engine. `dir` uses columns for a single directory. `vdir` defaults to link count, byte size, modification time in epoch seconds and name. Owner and mode fields are unavailable.
 - `ln TARGET [LINK_NAME]` makes a hard link. Existing names are preserved. Symbolic link creation is unsupported.
-- `readlink` supports canonicalization modes `-f`, `-e`, `-m` and NUL output. Raw symlink contents are unavailable.
+- `readlink` prints raw symlink targets, including dangling or relative targets, and supports `-z` for NUL output or `-f`, `-e`, `-m` for canonicalization.
 - `mktemp` creates private temporary names with the runtime. Use `-d` for a directory. Templates are unsupported.
 - `uuidgen` supports random v4 and the v3 DNS form `-n @dns -N NAME -m`. `mcookie` reads 16 bytes from `/dev/urandom`.
 - `tty` checks standard input and uses Linux procfs for device names. `-s` suppresses output. `nologin` always refuses login with the default message.
