@@ -428,7 +428,9 @@ Result lu_account_shell(Arg mode, Arg name, Arg command) {
     }
     struct passwd *pw = getpwuid(getuid());
     if (!pw) return failure("unknown current account");
-    if (strcmp(op, "group") && strcmp(pw->pw_name, requested))
+    if (!strcmp(op, "primary-group")) {
+        if (setgid(pw->pw_gid)) return sys_error();
+    } else if (strcmp(op, "group") && strcmp(pw->pw_name, requested))
         return failure("only the current account is supported");
     const char *shell = pw->pw_shell[0] ? pw->pw_shell : "/bin/sh";
     if (!strcmp(op, "command")) {
