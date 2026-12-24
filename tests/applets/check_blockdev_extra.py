@@ -14,6 +14,7 @@ assert failure.returncode == 1 and not failure.stdout and b"/dev/null" in failur
 # Simulate a BLKGETSIZE64 response large enough to exceed 32 bits even in sectors.
 stub = """
 #include <errno.h>
+#include <stddef.h>
 #include <linux/fs.h>
 #include <stdarg.h>
 #include <sys/ioctl.h>
