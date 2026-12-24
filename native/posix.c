@@ -392,15 +392,17 @@ Result lu_mount_op(Arg action, Arg target) {
 Result lu_terminal(Arg request) {
     const char *op = lean_string_cstr(request);
     if (!strcmp(op, "mesg") || !strcmp(op, "y") || !strcmp(op, "n")) {
-        int fd = STDERR_FILENO;
-        if (!isatty(fd)) return failure("standard error is not a terminal");
+        // Return the state on success and an empty string if no stream is a tty.
+        int fd = STDIN_FILENO;
+        while (fd <= STDERR_FILENO && !isatty(fd)) fd++;
+        if (fd > STDERR_FILENO) return text("");
         struct stat st;
         if (fstat(fd, &st)) return sys_error();
-        if (!strcmp(op, "mesg")) return text((st.st_mode & S_IWGRP) ? "y" : "n");
+        if (!strcmp(op, "mesg")) return text((st.st_mode & (S_IWGRP | S_IWOTH)) ? "y" : "n");
         mode_t bits = st.st_mode & 0777;
         if (*op == 'y') bits |= S_IWGRP;
         else bits &= ~(S_IWGRP | S_IWOTH);
-        return fchmod(fd, bits) ? sys_error() : text("");
+        return fchmod(fd, bits) ? sys_error() : text(op);
     }
     char buf[128];
     if (!strcmp(op, "size")) {
