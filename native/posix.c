@@ -553,6 +553,91 @@ Result lu_access_acl(Arg file, Arg spec) {
 #endif
 }
 
+#ifdef __linux__
+#include <linux/posix_acl.h>
+#endif
+
+// Apply a partial access ACL by tag and numeric qualifier, preserving other
+// entries even if account names cannot be resolved or permissions are masked.
+Result lu_modify_access_acl(Arg file, Arg spec) {
+#ifdef __linux__
+    void *lib = dlopen("libacl.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return failure("libacl.so.1 is required");
+    void *(*get_file)(const char *, int) = dlsym(lib, "acl_get_file");
+    int (*set_file)(const char *, int, void *) = dlsym(lib, "acl_set_file");
+    void *(*from_text)(const char *) = dlsym(lib, "acl_from_text");
+    int (*release)(void *) = dlsym(lib, "acl_free");
+    int (*valid)(void *) = dlsym(lib, "acl_valid");
+    int (*entries)(void *) = dlsym(lib, "acl_entries");
+    int (*get_entry)(void *, int, void **) = dlsym(lib, "acl_get_entry");
+    int (*get_tag)(void *, int *) = dlsym(lib, "acl_get_tag_type");
+    void *(*qualifier)(void *) = dlsym(lib, "acl_get_qualifier");
+    int (*create_entry)(void **, void **) = dlsym(lib, "acl_create_entry");
+    int (*copy_entry)(void *, void *) = dlsym(lib, "acl_copy_entry");
+    int (*calc_mask)(void **) = dlsym(lib, "acl_calc_mask");
+    if (!get_file || !set_file || !from_text || !release || !valid || !entries ||
+        !get_entry || !get_tag || !qualifier || !create_entry || !copy_entry || !calc_mask) {
+        dlclose(lib);
+        return failure("missing access ACL API");
+    }
+
+    void *changes = from_text(lean_string_cstr(spec)), *acl = NULL;
+    int fd = -1, explicit_mask = 0, rc;
+    Result result;
+    if (!changes) goto error;
+    // Pin the same inode for both operations without opening it for data I/O.
+    fd = open(lean_string_cstr(file), O_PATH | O_CLOEXEC);
+    if (fd < 0) goto error;
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+    acl = get_file(path, ACL_TYPE_ACCESS);
+    if (!acl) goto error;
+
+    enum { FIRST = 0, NEXT = 1 };
+    void *change, *entry;
+    for (int step = FIRST; (rc = get_entry(changes, step, &change)) == 1; step = NEXT) {
+        int tag, match;
+        if (get_tag(change, &tag)) goto error;
+        if (tag == ACL_MASK) explicit_mask = 1;
+        id_t wanted = 0;
+        if (tag == ACL_USER || tag == ACL_GROUP) {
+            id_t *id = qualifier(change);
+            if (!id) goto error;
+            wanted = *id;
+            release(id);
+        }
+        for (int pos = FIRST; (match = get_entry(acl, pos, &entry)) == 1; pos = NEXT) {
+            int current;
+            if (get_tag(entry, &current)) goto error;
+            if (tag != current) continue;
+            if (tag != ACL_USER && tag != ACL_GROUP) break;
+            id_t *id = qualifier(entry);
+            if (!id) goto error;
+            int same = wanted == *id;
+            release(id);
+            if (same) break;
+        }
+        if (match < 0 || (!match && create_entry(&acl, &entry))) goto error;
+        if (copy_entry(entry, change)) goto error;
+    }
+    if (rc < 0) goto error;
+    if (!explicit_mask && entries(acl) > 3 && calc_mask(&acl)) goto error;
+    if (valid(acl) || set_file(path, ACL_TYPE_ACCESS, acl)) goto error;
+    result = done();
+    goto cleanup;
+error:
+    result = sys_error();
+cleanup:
+    if (fd >= 0) close(fd);
+    if (changes) release(changes);
+    if (acl) release(acl);
+    dlclose(lib);
+    return result;
+#else
+    return failure("Linux access ACLs required");
+#endif
+}
+
 // No authentication and no privileged installation. This launcher never
 // changes the account, and setgid is checked by the kernel as the caller.
 Result lu_account_shell(Arg mode, Arg name, Arg command) {
