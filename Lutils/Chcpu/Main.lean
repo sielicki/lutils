@@ -20,15 +20,26 @@ private def enableCpu (base : String) (id : Nat) (online : List Nat) : IO Unit :
   handle.flush
   IO.println s!"CPU {id} enabled"
 
-def runChcpu : Applet := linuxApplet "chcpu [--sysroot DIR] [--list | -e CPU | --enable CPU]" fun args => do
-  let (root, opts) := match args with
+private def splitAttached (flag : String) (args : List String) : List String :=
+  match args with
+  | arg :: rest =>
+      if arg.startsWith (flag ++ "=") then
+        flag :: (arg.drop (flag.length + 1)).copy :: rest
+      else args
+  | [] => []
+
+/-- List CPUs by default or enable one CPU. Put the optional sysroot first.
+    Both long options with values accept a space or an equals sign. -/
+def runChcpu : Applet := linuxApplet
+    "chcpu [-s DIR | --sysroot DIR | --sysroot=DIR] [--list | -e CPU | --enable CPU | --enable=CPU]" fun args => do
+  let (root, opts) := match splitAttached "--sysroot" args with
     | "--sysroot" :: dir :: rest | "-s" :: dir :: rest => (dir, rest)
     | _ => ("/", args)
   if root.isEmpty then usageError
   let base := ((root : System.FilePath) / "sys/devices/system/cpu").toString
   let online ← cpuIds (← textAt (base ++ "/online"))
   let present ← cpuIds (← textAt (base ++ "/present"))
-  match opts with
+  match splitAttached "--enable" opts with
   | [] | ["--list"] =>
       IO.println "CPU STATE"
       for id in present do
