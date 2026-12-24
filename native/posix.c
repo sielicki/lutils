@@ -259,6 +259,25 @@ static int detach_tty(void) {
     return 0;
 }
 
+static int foreground_group(void) {
+    // The new group starts in the background. Block SIGTTOU only for the handoff.
+    sigset_t block, old;
+    if (sigemptyset(&block) || sigaddset(&block, SIGTTOU)) return -1;
+    int fd = open("/dev/tty", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;  // No controlling terminal.
+    int error = 0;
+    if (sigprocmask(SIG_BLOCK, &block, &old)) {
+        error = errno;
+    } else {
+        if (tcsetpgrp(fd, getpgrp())) error = errno;
+        if (sigprocmask(SIG_SETMASK, &old, NULL)) error = errno;
+    }
+    close(fd);
+    if (!error) return 0;
+    errno = error;
+    return -1;
+}
+
 // Replace this process so the caller sees the requested program's status and signals.
 Result lu_launch(Arg mode, Arg option, Arg args) {
     const char *op = lean_string_cstr(mode), *value = lean_string_cstr(option);
@@ -280,6 +299,7 @@ Result lu_launch(Arg mode, Arg option, Arg args) {
         if (setsid() < 0) goto error;
     } else if (!strcmp(op, "setpgid")) {
         if (setpgid(0, 0)) goto error;
+        if (!strcmp(value, "foreground") && foreground_group()) goto error;
     } else if (!strcmp(op, "nohup")) {
         if (detach_tty()) goto error;
     } else if (!strcmp(op, "chroot")) {
