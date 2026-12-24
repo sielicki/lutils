@@ -5,20 +5,31 @@ namespace Lutils
 
 open Linux
 
-def runMountpoint : Applet := linuxApplet "mountpoint [-q] PATH" fun args => do
-  let (silent, path) ← match args with
-    | ["-q", path] | ["--quiet", path] => pure (true, path)
-    | [path] => pure (false, path)
-    | _ => usageError
+/-- `mountpoint [-q|--quiet] [-d|--fs-devno] PATH` checks a mount target.
+Quiet mode suppresses messages but still prints the requested device number. -/
+def runMountpoint : Applet := linuxApplet "mountpoint [-q|--quiet] [-d|--fs-devno] PATH" fun args => do
+  let path :: options := args.reverse | usageError
   if path.startsWith "-" then usageError
+  let mut silent := false
+  let mut fsDevno := false
+  for arg in options do
+    match arg with
+    | "-q" | "--quiet" => silent := true
+    | "-d" | "--fs-devno" => fsDevno := true
+    | "-qd" | "-dq" =>
+        silent := true
+        fsDevno := true
+    | _ => usageError
   let .ok real ← (IO.FS.realPath path).toBaseIO | do
     unless silent do reportError "mountpoint" s!"{path}: cannot resolve path"
     return exitFail
-  for line in ← rows "/proc/self/mountinfo" do
-    if let some dir := (wordsOf line)[4]? then
-      if mountName dir == toString real then
-        unless silent do IO.println s!"{path} is a mountpoint"
-        return exitOk
+  -- Search from the last entry in case several mounts share a target.
+  for line in (← rows "/proc/self/mountinfo").reverse do
+    let _ :: _ :: devno :: _ :: dir :: _ := wordsOf line | continue
+    if mountName dir == toString real then
+      if fsDevno then IO.println devno
+      else if !silent then IO.println s!"{path} is a mountpoint"
+      return exitOk
   unless silent do IO.println s!"{path} is not a mountpoint"
   return 32
 
