@@ -1,4 +1,7 @@
-/- sed utility implementation. -/
+/-
+Usage: sed [-n] SCRIPT [FILE]... or sed [-n] -e SCRIPT [-e SCRIPT]... [FILE]...
+Supports p, d, literal s (optional g), and q with at most one numeric address.
+-/
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -6,6 +9,7 @@ namespace Lutils
 private inductive SedOp where
   | print
   | delete
+  | quit
   | replace (needle replacement : String) (all : Bool)
 
 private structure SedCommand where
@@ -28,6 +32,9 @@ private def parseSed (script : String) : IO SedCommand := do
   let op ← match rest with
     | ['p'] => pure SedOp.print
     | ['d'] => pure SedOp.delete
+    | ['q'] => do
+        if address.contains ',' then throw (IO.userError "q accepts only one address")
+        pure SedOp.quit
     | 's' :: delim :: body => do
         let [needle, replacement, flags] := (String.ofList body).splitOn (String.singleton delim)
           | throw (IO.userError "invalid substitution")
@@ -46,6 +53,23 @@ private def sedReplace (text needle replacement : String) (all : Bool) : String 
     | first :: second :: more => first ++ replacement ++ needle.intercalate (second :: more)
     | _ => text
 
+private def sedCycle (commands : List SedCommand) (silent : Bool) (number : Nat)
+    (text : String) : List String × Bool := Id.run do
+  let mut line := text
+  let mut output := #[]
+  let mut quit := false
+  for command in commands do
+    if number < command.first || command.last.any (fun n => number > n) then continue
+    match command.op with
+    | .delete => return (output.toList, false)
+    | .quit =>
+        quit := true
+        break
+    | .print => output := output.push line
+    | .replace needle replacement all => line := sedReplace line needle replacement all
+  if !silent then output := output.push line
+  return (output.toList, quit)
+
 def runSed : Applet := TextApplet.run "sed [-n] [-e SCRIPT] [FILE]..." fun args => do
   let opts ← TextApplet.parse args ["-n"] ["-e"]
   let (scripts, files) ← if opts.options.isEmpty then do
@@ -53,22 +77,27 @@ def runSed : Applet := TextApplet.run "sed [-n] [-e SCRIPT] [FILE]..." fun args 
       pure ([script], files)
     else pure (opts.options.reverse.map Prod.snd, opts.operands)
   let commands ← (scripts.flatMap (fun s => s.splitOn ";")).mapM parseSed
-  let (lines, finalNl) := linesOf (← TextApplet.readText files)
-  let mut output := #[]
-  for (text, i) in lines.zipIdx do
-    let mut line := text
-    let mut deleted := false
-    for command in commands do
-      if i + 1 < command.first || command.last.any (fun n => i + 1 > n) then continue
-      match command.op with
-      | .delete =>
-          deleted := true
-          break
-      | .print => output := output.push (line, i)
-      | .replace needle replacement all => line := sedReplace line needle replacement all
-    if !deleted && !opts.has "-n" then output := output.push (line, i)
-  let terminated := finalNl || output.back?.any (fun entry => entry.2 + 1 < lines.length)
-  putStr (unlinesOf (output.toList.map Prod.fst) terminated)
+  let silent := opts.has "-n"
+  let mut number := 0
+  let mut pendingNl := false
+  for file in operandsOrStdin files do
+    let input ← if file == "-" then IO.getStdin else do
+      let path : System.FilePath := file
+      if (← path.metadata).type == .dir then throw (IO.userError "Is a directory")
+      IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
+    repeat
+      let raw ← input.getLine
+      if raw.isEmpty then break
+      number := number + 1
+      let terminated := raw.endsWith "\n"
+      let line := if terminated then (raw.dropEnd 1).copy else raw
+      let (output, quit) := sedCycle commands silent number line
+      if !output.isEmpty then
+        -- Separate output across files even when the preceding line lacked a newline.
+        if pendingNl then putStr "\n"
+        putStr (unlinesOf output terminated)
+        pendingNl := !terminated
+      if quit then return exitOk
   return exitOk
 
 /-- Multicall registration for `sed`. -/
