@@ -6,24 +6,6 @@ namespace Lutils
 
 open System (FilePath)
 
-/-- Resolve existing path components while retaining missing destination components.
-This lets us check a prospective copy target before creating it. -/
-def prospectiveRealPath (path : FilePath) : IO FilePath := do
-  let cwd ← IO.Process.getCurrentDir
-  let absolute := if path.isAbsolute then path else cwd / path
-  let mut resolved : FilePath := "/"
-  for part in absolute.components do
-    if part.isEmpty || part == "." then
-      continue
-    if part == ".." then
-      resolved := resolved.parent.getD resolved
-    else
-      let next := resolved / part
-      match ← (IO.FS.realPath next).toBaseIO with
-      | .ok canonical => resolved := canonical
-      | .error _ => resolved := next
-  return resolved
-
 inductive CopyConflict where
   | sameFile
   | insideSource
