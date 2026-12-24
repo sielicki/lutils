@@ -2,8 +2,9 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
+@[extern "lu_touch"] private opaque touchPath (file : @& String) (noCreate : Bool) : IO Unit
 
-/-- Create missing entries only. The runtime has no timestamp-only update. -/
+/-- Set access and modification times to now, creating missing files unless -c was given. -/
 def runTouch : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "touch [-c] FILE..." args then return code
   let (before, positional) := splitDoubleDash args
@@ -20,18 +21,10 @@ def runTouch : Applet := fun prog args => do
     return exitFail
   let mut code := exitOk
   for file in files.reverse ++ positional do
-    let path : System.FilePath := file
     try
-      if noCreate then
-        match ← path.symlinkMetadata.toBaseIO with
-        | .error (.noFileOrDirectory ..) => continue
-        | .error e => throw e
-        | .ok _ => throw (IO.userError "updating existing timestamps is unsupported")
-      else discard <| IO.FS.Handle.mk path .writeNew
+      touchPath file noCreate
     catch e =>
-      if let .alreadyExists .. := e then
-        reportError prog s!"{file}: updating existing timestamps is unsupported"
-      else reportFileError prog file e
+      reportFileError prog file e
       code := exitFail
   return code
 
