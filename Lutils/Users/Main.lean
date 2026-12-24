@@ -15,7 +15,9 @@ def runUsers : Applet := command "users [--] [FILE]" fun args => do
           s!"invalid option -- '{(arg.drop 1).take 1}'"
       invalid s!"{message}\nTry 'users --help' for more information."
   let rows ← sessions (before ++ after) false
-  let names := rows.filterMap fun row => (row.splitOn "\t").head?
+  let names := rows.map fun row =>
+    let name := (row.splitOn "\t").headD ""
+    (name.dropEndWhile ' ').copy
   if !names.isEmpty then IO.println (" ".intercalate (names.mergeSort (· ≤ ·)))
 
 /-- Multicall registration for `users`. -/
