@@ -474,7 +474,14 @@ Result lu_account_shell(Arg mode, Arg name, Arg command) {
     const char *op = lean_string_cstr(mode), *requested = lean_string_cstr(name);
     if (!strcmp(op, "group")) {
         struct group *group = getgrnam(requested);
-        if (!group) return failure("unknown group");
+        if (!group) {
+            char *message;
+            if (asprintf(&message, "group '%s' does not exist", requested) < 0)
+                return sys_error();
+            Result error = failure(message);
+            free(message);
+            return error;
+        }
         if (setgid(group->gr_gid)) return sys_error();
     }
     struct passwd *pw = getpwuid(getuid());
