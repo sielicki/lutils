@@ -348,21 +348,43 @@ error:;
 #ifdef __linux__
 #include <linux/fs.h>
 #include <sys/mount.h>
+
+static Result blockdev_error(const char *operation, const char *name) {
+    char *message;
+    if (asprintf(&message, "%s %s: %s", operation, name, strerror(errno)) < 0)
+        return sys_error();
+    Result r = failure(message);
+    free(message);
+    return r;
+}
 #endif
 
 Result lu_blockdev(Arg query, Arg dev) {
 #ifdef __linux__
     const char *op = lean_string_cstr(query);
-    int fd = open(lean_string_cstr(dev), O_RDONLY | O_NONBLOCK);
-    if (fd < 0) return sys_error();
+    const char *path = lean_string_cstr(dev);
+    int fd = open(path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return blockdev_error("cannot open", path);
     Result r;
-    if (!strcmp(op, "--getsize64")) {
+    if (!strcmp(op, "--getsz")) {
         unsigned long long size;
-        r = ioctl(fd, BLKGETSIZE64, &size) ? sys_error() : number(size);
+        struct stat st;
+        // Only --getsz accepts a regular file as a disk image.
+        if (ioctl(fd, BLKGETSIZE64, &size) == 0)
+            r = number(size / 512);
+        else if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+            r = number(st.st_size / 512);
+        else
+            r = failure("could not get device size");
+    } else if (!strcmp(op, "--getsize64")) {
+        unsigned long long size;
+        r = ioctl(fd, BLKGETSIZE64, &size)
+            ? blockdev_error("ioctl error on", "BLKGETSIZE64") : number(size);
     } else {
+        int ro = !strcmp(op, "--getro");
         int n;
-        r = ioctl(fd, !strcmp(op, "--getro") ? BLKROGET : BLKSSZGET, &n)
-            ? sys_error() : number(n);
+        r = ioctl(fd, ro ? BLKROGET : BLKSSZGET, &n)
+            ? blockdev_error("ioctl error on", ro ? "BLKROGET" : "BLKSSZGET") : number(n);
     }
     close(fd);
     return r;
