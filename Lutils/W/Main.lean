@@ -1,12 +1,24 @@
-/- Placeholder for the `w` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
+import Lutils.Shared.LinuxLoad
+import Lutils.Shared.LinuxProcess
 
 namespace Lutils
 
-/-- `w` is tracked in the README and awaits implementation. -/
-def runW : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `w`. -/
+def runW : Applet := linuxApplet "w [-h]" fun args => do
+  unless args.isEmpty || args == ["-h"] do usageError
+  if args.isEmpty then
+    IO.println (← uptimeSummary)
+    IO.println "UID TTY_NR SESSION PID WHAT"
+  for row in ← processes do
+    let .ok stat ← (textAt s!"/proc/{row.pid}/stat").toBaseIO | continue
+    let fields := wordsOf ((stat.splitOn ") ").getLast?.getD "")
+    let _ :: _ :: group :: session :: tty :: foreground :: _ := fields | continue
+    if tty != "0" && group == foreground then
+      IO.println s!"{row.uid} {tty} {session} {row.pid} {row.name}"
+  return exitOk
+
 abbrev WApplet := AppletTag "w" runW
 
 end Lutils

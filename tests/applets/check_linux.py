@@ -67,3 +67,11 @@ import fcntl
 with tempfile.TemporaryFile() as held:
     fcntl.flock(held, fcntl.LOCK_EX)
     assert f"{pid} FLOCK WRITE" in run("lslocks", "-p", pid)
+
+def uptime_seconds():
+    return int(float(Path("/proc/uptime").read_text().split()[0]))
+
+
+assert uptime_seconds() <= int(run("uptime", "--raw")) <= uptime_seconds()
+assert [line.split()[0] for line in run("tload").splitlines()] == ["1m", "5m", "15m"]
+assert "load average:" in run("w")

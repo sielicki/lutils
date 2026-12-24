@@ -1,12 +1,18 @@
-/- Placeholder for the `tload` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
+import Lutils.Shared.LinuxLoad
 
 namespace Lutils
 
-/-- `tload` is tracked in the README and awaits implementation. -/
-def runTload : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `tload`. -/
+def runTload : Applet := linuxApplet "tload" fun args => do
+  unless args.isEmpty do usageError
+  for (minutes, avg) in [1, 5, 15].zip (← loads) do
+    let full ← number ((avg.splitOn ".").headD "")
+    let bar := String.ofList (List.replicate (min full 70) '#')
+    IO.println s!"{minutes}m {avg} {bar}"
+  return exitOk
+
 abbrev TloadApplet := AppletTag "tload" runTload
 
 end Lutils

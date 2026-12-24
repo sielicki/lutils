@@ -43,3 +43,9 @@ subset of the supported behavior on the GitHub Linux runner.
 - `mountpoint [-q] PATH` resolves symlinks and looks for the path in mountinfo. Ordinary paths return status 32.
 - `lslocks [-p PID]` displays held locks from procfs with device and inode. It skips waiters.
 - `lsipc` shows the kernel’s System V IPC tables. Use `-m`, `-q` or `-s` for shared memory, message queues or semaphores.
+
+## System load
+
+- `uptime` reports elapsed time and load averages. `-p` omits load and `--raw` prints whole seconds. Calendar boot time is unsupported.
+- `tload` renders a snapshot of one-, five- and fifteen-minute averages. Bars show whole units, capped at 70 columns.
+- `w` lists foreground processes on controlling terminals with numeric user, terminal and session IDs. This is a procfs view rather than a utmp login history.
