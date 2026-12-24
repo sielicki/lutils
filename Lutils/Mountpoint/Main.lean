@@ -10,6 +10,7 @@ def runMountpoint : Applet := linuxApplet "mountpoint [-q] PATH" fun args => do
     | ["-q", path] | ["--quiet", path] => pure (true, path)
     | [path] => pure (false, path)
     | _ => usageError
+  if path.startsWith "-" then usageError
   let .ok real ← (IO.FS.realPath path).toBaseIO | do
     unless silent do reportError "mountpoint" s!"{path}: cannot resolve path"
     return exitFail

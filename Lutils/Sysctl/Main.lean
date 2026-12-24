@@ -10,6 +10,7 @@ def runSysctl : Applet := linuxApplet "sysctl [-n] KEY..." fun args => do
     | _ => (false, args)
   if keys.isEmpty then usageError
   for key in keys do
+    if key.startsWith "-" then usageError
     unless key.toList.all (fun c => c.isAlphanum || "._-/".contains c) do usageError
     let path := key.replace "." "/"
     unless (path.splitOn "/").all (fun part => !part.isEmpty) do usageError

@@ -1,4 +1,5 @@
 """Smoke checks for the read-only Linux applets. Run on a Linux CI host."""
+import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -21,6 +22,15 @@ assert run("uname", "-snrm").strip() == " ".join(
 assert run("hostname", "-s").strip() == host.nodename.split(".")[0]
 assert run("sysctl", "-n", "kernel.ostype").strip() == host.sysname
 run("sysctl", "kernel.ostype=other", code=1)
+
+for applet in (
+    "arch chcpu dmesg fdisk free hostname hugetop lsblk lscpu lsipc lslocks "
+    "lsmem lsns mount mountpoint nproc pgrep pidof pidwait pmap ps pwdx "
+    "slabtop sysctl tload top uname uptime vmstat w watch"
+).split():
+    run(applet, "--unsupported-option", code=1)
+run("chcpu", "--enable", "invalid-cpu", code=1)
+run("mount", "missing-source", "missing-target", code=1)
 
 assert int(run("nproc")) == len(os.sched_getaffinity(0))
 assert run("nproc", "--ignore=999999").strip() == "1"
@@ -63,10 +73,10 @@ assert run("mountpoint", "-q", "/") == ""
 with tempfile.TemporaryDirectory() as directory:
     run("mountpoint", "-q", directory, code=32)
 assert "shmid" in run("lsipc", "-m")
-import fcntl
 with tempfile.TemporaryFile() as held:
     fcntl.flock(held, fcntl.LOCK_EX)
     assert f"{pid} FLOCK WRITE" in run("lslocks", "-p", pid)
+
 
 def uptime_seconds():
     return int(float(Path("/proc/uptime").read_text().split()[0]))
@@ -78,6 +88,8 @@ assert "load average:" in run("w")
 
 assert run("watch", "-t", "-n", "0.1", "--count", "2",
            sys.executable, "-c", "print('sample')") == "sample\nsample\n"
+assert run("watch", "-t", "--count", "1", sys.executable, "-c",
+           "import sys; print(sys.argv[1])", "--help") == "--help\n"
 with tempfile.TemporaryDirectory() as directory:
     log = Path(directory) / "messages"
     log.write_bytes(b"<6>[1] booted\n<3>failure > detail\n")

@@ -15,6 +15,7 @@ def runFdisk : Applet := linuxApplet "fdisk -l [IMAGE...]" fun args => do
         let sectors ← number (← textAt s!"/sys/block/{name}/size")
         IO.println s!"Disk /dev/{name}: {sectors * 512} bytes, {sectors} sectors"
   | "-l" :: files | "--list" :: files =>
+      if files.any (·.startsWith "-") then usageError
       for path in files do
         let input ← IO.FS.Handle.mk path .read
         let sector ← input.read 512

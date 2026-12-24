@@ -5,7 +5,7 @@ namespace Lutils
 
 open Linux
 
-def runWatch : Applet := linuxApplet "watch [-xt] [-n SECONDS] [--count N] COMMAND [ARG...]" fun args => do
+def runWatch : Applet := linuxApplet "watch [-x] [-t] [-n SECONDS] [--count N] COMMAND [ARG...]" fun args => do
   let mut rest := args
   let mut interval := 2000
   let mut limit := none

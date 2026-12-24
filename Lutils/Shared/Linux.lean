@@ -4,7 +4,9 @@ import Lutils.Shared.Common
 namespace Lutils.Linux
 
 def linuxApplet (usage : String) (run : List String → IO UInt32) : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog usage args then return code
+  -- A flag following an operand can belong to a child command (watch).
+  if let [_] := args then
+    if let some code ← handleMetaFlags prog usage args then return code
   try
     run args
   catch e =>

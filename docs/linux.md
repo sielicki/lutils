@@ -32,7 +32,6 @@ subset of the supported behavior on the GitHub Linux runner.
 - `pwdx` resolves working directories for numeric PIDs.
 - `pmap` displays the kernel's raw memory map for each numeric PID or `self`. The kernel may restrict access.
 - `lsns` lists namespace types for the caller or one PID. It does not group processes by namespace inode.
-
 - `pgrep` matches kernel command names with the project's single-branch extended regex subset. It accepts separate `-x`, `-l`, and `-c` flags.
 - `pidof [-s]` matches exact kernel names. Names can be truncated by the kernel.
 - `pidwait` polls by exact name or `-F PIDFILE` until the initial matches exit. It checks start times to distinguish PID reuse. It treats a task disappearing from procfs as an exit.
@@ -48,7 +47,7 @@ subset of the supported behavior on the GitHub Linux runner.
 
 - `uptime` reports elapsed time and load averages. `-p` omits load and `--raw` prints whole seconds. Calendar boot time is unsupported.
 - `tload` renders a snapshot of one-, five- and fifteen-minute averages. Bars show whole units, capped at 70 columns.
-- `w` lists foreground processes on controlling terminals with numeric user, terminal and session IDs. This is a procfs view rather than a utmp login history.
+- `w` lists foreground processes on controlling terminals with numeric user, terminal and session IDs. It uses procfs and omits login history.
 
 ## Command and log output
 
@@ -57,6 +56,6 @@ subset of the supported behavior on the GitHub Linux runner.
 
 ## Device tables
 
-- `lsblk` lists device names, major/minor numbers and KiB counts from the partitions table. `-b` converts those KiB counts to bytes. The output is flat.
+- `lsblk` lists device names, major/minor numbers and KiB counts from the partitions table. `-b` converts those KiB counts to bytes. The output is flat. Device selections use kernel names or `/dev/NAME`.
 - `fdisk -l` reports Linux disk sector counts. With files or devices it reads only the first sector and lists nonempty MBR entries, with decimal partition types. GPT decoding, extended partitions and all writes are unsupported.
 - `lsmem` shows unmerged physical memory block ranges in decimal bytes and their states from sysfs. `-o RANGE` selects just the intervals.

@@ -8,7 +8,8 @@ def runLsblk : Applet := linuxApplet "lsblk [-b] [DEVICE...]" fun args => do
   let bytes := args.head? == some "-b"
   let paths := if bytes then args.tail else args
   if paths.any (·.startsWith "-") then usageError
-  let names := paths.map fun path => (path.splitOn "/").getLast?.getD ""
+  let names := paths.map fun path =>
+    if path.startsWith "/dev/" then (path.drop 5).copy else path
   let mut missing := names
   IO.println (if bytes then "NAME MAJ:MIN SIZE_BYTES" else "NAME MAJ:MIN SIZE_KiB")
   for line in ← rows "/proc/partitions" do
