@@ -526,6 +526,15 @@ def implemented_cases() -> list[Case]:
     both("realpath", "no-symlinks", ["-s", "alias"],
          files=[("target", b"data")], links=[("alias", "target")])
     both("realpath", "missing-default", ["absent"])
+    both("realpath", "missing-leaf-through-link", ["alias/future"],
+         dirs=["tree"], links=[("alias", "tree")])
+    both("realpath", "physical-parent-after-link", ["-m", "alias/../new/file"],
+         dirs=["tree/child"], links=[("alias", "tree/child")])
+    both("realpath", "lexical-missing", ["-s", "-m", "alias/new/file"],
+         dirs=["tree"], links=[("alias", "tree")])
+    out.append(Case("gnu", "realpath", "reject-missing-parent", ("absent/new",)))
+    out.append(Case("gnu", "realpath", "existing-overrides-missing", ("-m", "-e", "absent")))
+    out.append(Case("gnu", "realpath", "missing-overrides-existing", ("-e", "-m", "new/file")))
     both("realpath", "leading-dash-operand", ["--", "-file"],
          files=[("-file", b"data")])
 
