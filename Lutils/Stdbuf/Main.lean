@@ -1,5 +1,10 @@
-/- Configure libc buffering in a child process on Linux. -/
-import Lutils.Shared.HeadTail
+/-
+Usage: stdbuf [-i MODE] [-o MODE] [-e MODE] [--] COMMAND [ARG]...
+Choose at least one stream. MODE is 0 for unbuffered, L for line-buffered
+output or error, or a byte count with an optional size suffix (K, KB, KiB,
+etc.). A suffix alone means one unit. Requires Linux and libstdbuf.so.
+-/
+import Lutils.Shared.Common
 
 namespace Lutils
 
@@ -8,11 +13,21 @@ private structure BufferModes where
   output : Option String := none
   error : Option String := none
 
+private def bufferMultiplier (unit : List Char) : Option Nat := do
+  let letter :: ending := unit | return 1
+  let units := "KMGTPEZYRQ".toList
+  let index := units.idxOf (if letter == 'k' then 'K' else letter)
+  if index == units.length then none
+  let base ← match ending with
+    | [] | ['i', 'B'] => some 1024
+    | ['B'] | ['D'] => some 1000
+    | _ => none
+  return base ^ (index + 1)
+
 private def parseBufferSize (s : String) : Option String := do
   let (digits, unit) := s.toList.span Char.isDigit
-  let value ← (String.ofList digits).toNat?
-  let suffix := String.ofList unit
-  let multiplier ← if suffix == "kB" then some 1000 else sizeSuffixMultiplier suffix
+  let value ← if digits.isEmpty && !unit.isEmpty then some 1 else (String.ofList digits).toNat?
+  let multiplier ← bufferMultiplier unit
   let bytes := value * multiplier
   if bytes > UInt64.size - 1 then none else some (toString bytes)
 
