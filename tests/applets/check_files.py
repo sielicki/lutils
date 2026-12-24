@@ -66,3 +66,11 @@ with tempfile.TemporaryDirectory() as work:
     assert installed.read_bytes() == b"ab\0\0\0"
     run("shred", "-n", "1", "-z", installed)
     assert installed.read_bytes() == bytes(5)
+
+    assert run("find", "stage", "-name", "in*", "-type", "f", "-print0") == b"stage/bin/input\0"
+    assert run("find", "stage", "-maxdepth", "1", "-type", "f") == b""
+    assert run("du", "-sb", "input") == b"4\tinput\n"
+    assert run("stat", "-c", "%s %n %h", "input") == b"4 input 2\n"
+    run("updatedb", "-U", "stage", "-o", "paths.db")
+    assert run("locate", "-d", "paths.db", "bin/input") == os.fsencode(installed.resolve()) + b"\n"
+    run("locate", "-d", "paths.db", "no-such-entry", status=1)

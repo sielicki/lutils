@@ -16,3 +16,6 @@ The smoke checks in `tests/applets/check_files.py` cover these forms.
 - `install` copies one regular file to a new executable file with mode 0755. `-d` creates directories using the process umask.
 - `truncate -s SIZE` shrinks or extends regular files by absolute byte count, reading to the new position and writing zeros for extensions.
 - `shred [-n N] [-z] FILE` overwrites the visible bytes of a single regular file with one link. Use only in trusted directories. It provides no guarantee of secure erasure, synced storage, or removal of old copies.
+- `find` walks one path without following symlinks, with optional `-maxdepth`, `-type f|d|l`, `-empty`, a name containing at most one `*`, and final `-print` or `-print0`.
+- `du` prints one apparent-size summary per operand in KiB, or bytes with `-b`. Each entry counts independently, including hard links. `stat -c` supports %s, %n, %h, %X, %Y, %F and %%.
+- `updatedb -U ROOT -o NEW_DATABASE` builds a NUL-delimited list of full paths in memory. `locate -d DATABASE TEXT` searches it for literal substrings. This private format differs from plocate. Keep the database in a private directory because all stored names are visible to readers.
