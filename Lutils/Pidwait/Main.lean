@@ -15,7 +15,12 @@ def runPidwait : Applet := linuxApplet "pidwait [-x|--exact] NAME | (-F|--pidfil
         pure [pid]
     | [name] | ["-x", name] | ["--exact", name] => do
         if name.startsWith "-" then usageError
-        pure ((← matchingNames [name]).map (·.pid))
+        let found ← matchingNames [name]
+        -- procps counts bytes and suppresses this warning for alternatives and bracket expressions.
+        if found.isEmpty && name.utf8ByteSize > 15 && !name.contains '|' && !name.contains '[' then
+          reportError "pidwait" ("pattern that searches for process name longer than 15 characters " ++
+            "will result in zero matches\nTry `pidwait -f' option to match against the complete command line.")
+        pure (found.map (·.pid))
     | _ => usageError
   let mut pending := #[]
   for pid in targets do
