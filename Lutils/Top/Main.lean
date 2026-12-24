@@ -8,6 +8,7 @@ open Linux
 /-- top [-b] [-n 1] [-o RES] [-p PID[,PID...]]...
 Print one RSS-sorted snapshot. Repeated PID lists combine, and PID 0 selects top itself. -/
 def runTop : Applet := linuxApplet "top [-b] [-n 1] [-o RES] [-p PID[,PID...]]..." fun args => do
+  let self := (← IO.Process.getPID).toNat
   let mut rest := args
   let mut ids : List Nat := []
   repeat
@@ -17,7 +18,7 @@ def runTop : Applet := linuxApplet "top [-b] [-n 1] [-o RES] [-p PID[,PID...]]..
     | "-p" :: value :: tail | "--pid" :: value :: tail =>
         for item in value.splitOn "," do
           let pid ← number item
-          let pid := if pid == 0 then (← IO.Process.getPID).toNat else pid
+          let pid := if pid == 0 then self else pid
           ids := pid :: ids
         rest := tail
     | _ => usageError
