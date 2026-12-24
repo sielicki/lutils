@@ -6,8 +6,9 @@ namespace Lutils
 
 open Linux
 
-def runW : Applet := linuxApplet "w [-h]" fun args => do
-  unless args.isEmpty || args == ["-h"] do usageError
+/-- `w [-h|--no-header]` lists foreground terminal processes, optionally omitting both header lines. -/
+def runW : Applet := linuxApplet "w [-h|--no-header]" fun args => do
+  unless [[], ["-h"], ["--no-header"]].contains args do usageError
   if args.isEmpty then
     IO.println (← uptimeSummary)
     IO.println "UID TTY_NR SESSION PID WHAT"
