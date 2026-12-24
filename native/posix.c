@@ -333,3 +333,43 @@ Result lu_terminal(Arg request, lean_obj_arg world) {
     else return failure("invalid terminal operation");
     return tcsetattr(STDIN_FILENO, TCSANOW, &t) ? sys_error() : text("");
 }
+
+#ifdef __linux__
+#include <dlfcn.h>
+#endif
+
+// Load the Linux access ACL API on demand. Other utilities, including the
+// rest of the filesystem tools, remain usable on hosts without libacl.
+Result lu_access_acl(Arg file, Arg spec, lean_obj_arg world) {
+#ifdef __linux__
+    void *lib = dlopen("libacl.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return failure("libacl.so.1 is required");
+    void *(*get_file)(const char *, int) = dlsym(lib, "acl_get_file");
+    int (*set_file)(const char *, int, void *) = dlsym(lib, "acl_set_file");
+    void *(*from_text)(const char *) = dlsym(lib, "acl_from_text");
+    char *(*to_text)(void *, ssize_t *) = dlsym(lib, "acl_to_text");
+    int (*release)(void *) = dlsym(lib, "acl_free");
+    int (*valid)(void *) = dlsym(lib, "acl_valid");
+    if (!get_file || !set_file || !from_text || !to_text || !release || !valid) {
+        dlclose(lib);
+        return failure("missing access ACL API");
+    }
+    const int access_type = 0x8000; // Linux ACL_TYPE_ACCESS
+    const char *path = lean_string_cstr(file), *s = lean_string_cstr(spec);
+    void *acl = *s ? from_text(s) : get_file(path, access_type);
+    Result result;
+    if (!acl) result = sys_error();
+    else if (*s) {
+        result = valid(acl) || set_file(path, access_type, acl) ? sys_error() : text("");
+    } else {
+        char *printed = to_text(acl, NULL);
+        result = printed ? text(printed) : sys_error();
+        if (printed) release(printed);
+    }
+    if (acl) release(acl);
+    dlclose(lib);
+    return result;
+#else
+    return failure("Linux access ACLs required");
+#endif
+}

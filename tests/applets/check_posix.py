@@ -113,3 +113,11 @@ try:
 finally:
     os.close(slave)
     os.close(master)
+
+with tempfile.NamedTemporaryFile() as f:
+    run("setfacl", "--set=u::rw-,g::r--,o::---", f.name)
+    assert stat.S_IMODE(os.stat(f.name).st_mode) == 0o640
+    assert run("getfacl", "-cp", f.name).splitlines() == ["user::rw-", "group::r--", "other::---"]
+    assert "group::r--" in run("chacl", "-l", f.name)
+    run("chacl", "u::rw-,g::---,o::---", f.name)
+    assert stat.S_IMODE(os.stat(f.name).st_mode) == 0o600
