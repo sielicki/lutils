@@ -1,12 +1,18 @@
-/- Placeholder for the `uptime` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
+import Lutils.Shared.LinuxLoad
 
 namespace Lutils
 
-/-- `uptime` is tracked in the README and awaits implementation. -/
-def runUptime : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `uptime`. -/
+def runUptime : Applet := linuxApplet "uptime [-p|--raw]" fun args => do
+  match args with
+  | [] => IO.println (← uptimeSummary)
+  | ["--raw"] => IO.println (← uptimeSeconds)
+  | ["-p"] | ["--pretty"] => IO.println (elapsedText (← uptimeSeconds))
+  | _ => usageError
+  return exitOk
+
 abbrev UptimeApplet := AppletTag "uptime" runUptime
 
 end Lutils

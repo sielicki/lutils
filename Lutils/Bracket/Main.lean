@@ -1,10 +1,14 @@
-/- Placeholder for the `[` utility. -/
-import Lutils.Shared.Stub
+/- [ utility implementation. -/
+import Lutils.Test.Main
 
 namespace Lutils
 
-/-- `[` is tracked in the README and awaits implementation. -/
-def runBracket : Applet := unimplementedApplet
+def runBracket : Applet := fun prog args => do
+  match args.reverse with
+  | "]" :: rest => runTest prog rest.reverse
+  | _ =>
+      reportError prog "missing ']'"
+      return exitUsage
 
 /-- Multicall registration for `[`. -/
 abbrev BracketApplet := AppletTag "[" runBracket

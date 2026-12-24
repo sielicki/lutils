@@ -1,12 +1,17 @@
-/- Placeholder for the `hugetop` utility. -/
-import Lutils.Shared.Stub
+import Lutils.Shared.Linux
+import Lutils.Shared.LinuxMemory
 
 namespace Lutils
 
-/-- `hugetop` is tracked in the README and awaits implementation. -/
-def runHugetop : Applet := unimplementedApplet
+open Linux
 
-/-- Multicall registration for `hugetop`. -/
+def runHugetop : Applet := linuxApplet "hugetop [-o]" fun args => do
+  unless args.isEmpty || args == ["-o"] || args == ["--once"] do usageError
+  let info ← memInfo
+  for line in info do
+    if line.contains "Huge" || line.startsWith "Hugetlb:" then IO.println line
+  return exitOk
+
 abbrev HugetopApplet := AppletTag "hugetop" runHugetop
 
 end Lutils
