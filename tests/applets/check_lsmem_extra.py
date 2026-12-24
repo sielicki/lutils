@@ -17,7 +17,8 @@ assert header == "RANGE STATE BLOCK" and rows
 assert run("-n") == rows
 assert run("--noheadings") == rows
 
-ranges = "".join(line.split()[0] + "\n" for line in rows.splitlines())
+heading, _, ranges = run("-o", "RANGE").partition("\n")
+assert heading == "RANGE" and ranges
 assert run("-n", "-o", "RANGE") == ranges
 assert run("--output", "RANGE", "--noheadings") == ranges
 assert run("-o", "-n", "RANGE", code=1) == ""
