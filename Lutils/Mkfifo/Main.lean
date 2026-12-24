@@ -1,10 +1,11 @@
-/- Placeholder for the `mkfifo` utility. -/
-import Lutils.Shared.Stub
+/- mkfifo utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `mkfifo` is tracked in the README and awaits implementation. -/
-def runMkfifo : Applet := unimplementedApplet
+open Posix
+
+def runMkfifo : Applet := command "mkfifo NAME..." fun args => forPaths args makeFifo
 
 /-- Multicall registration for `mkfifo`. -/
 abbrev MkfifoApplet := AppletTag "mkfifo" runMkfifo

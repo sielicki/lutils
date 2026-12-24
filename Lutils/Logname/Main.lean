@@ -1,10 +1,11 @@
-/- Placeholder for the `logname` utility. -/
-import Lutils.Shared.Stub
+/- logname utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `logname` is tracked in the README and awaits implementation. -/
-def runLogname : Applet := unimplementedApplet
+open Posix
+
+def runLogname : Applet := fieldCommand "logname" "login"
 
 /-- Multicall registration for `logname`. -/
 abbrev LognameApplet := AppletTag "logname" runLogname

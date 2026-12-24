@@ -1,10 +1,12 @@
-/- Placeholder for the `who` utility. -/
-import Lutils.Shared.Stub
+/- who utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `who` is tracked in the README and awaits implementation. -/
-def runWho : Applet := unimplementedApplet
+open Posix
+
+def runWho : Applet := command "who [FILE]" fun args => do
+  for line in ← sessions args false do IO.println line
 
 /-- Multicall registration for `who`. -/
 abbrev WhoApplet := AppletTag "who" runWho

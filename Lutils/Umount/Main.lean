@@ -1,10 +1,14 @@
-/- Placeholder for the `umount` utility. -/
-import Lutils.Shared.Stub
+/- umount utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `umount` is tracked in the README and awaits implementation. -/
-def runUmount : Applet := unimplementedApplet
+open Posix
+
+def runUmount : Applet := command "umount MOUNTPOINT" fun args => do
+  let [path] := args | invalid "expected one mountpoint"
+  if path.startsWith "-" then invalid "unsupported option"
+  mountOp "umount" path
 
 /-- Multicall registration for `umount`. -/
 abbrev UmountApplet := AppletTag "umount" runUmount

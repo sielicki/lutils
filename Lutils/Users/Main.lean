@@ -1,10 +1,14 @@
-/- Placeholder for the `users` utility. -/
-import Lutils.Shared.Stub
+/- users utility. -/
+import Lutils.Shared.Posix
 
 namespace Lutils
 
-/-- `users` is tracked in the README and awaits implementation. -/
-def runUsers : Applet := unimplementedApplet
+open Posix
+
+def runUsers : Applet := command "users [FILE]" fun args => do
+  let rows ← sessions args false
+  let names := rows.filterMap fun row => (row.splitOn "\t").head?
+  if !names.isEmpty then IO.println (" ".intercalate (names.mergeSort (· ≤ ·)))
 
 /-- Multicall registration for `users`. -/
 abbrev UsersApplet := AppletTag "users" runUsers
