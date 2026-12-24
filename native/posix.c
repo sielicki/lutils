@@ -420,6 +420,8 @@ Result lu_terminal(Arg request) {
     }
     if (!strcmp(op, "echo")) t.c_lflag |= ECHO;
     else if (!strcmp(op, "-echo")) t.c_lflag &= ~ECHO;
+    else if (!strcmp(op, "icanon")) t.c_lflag |= ICANON;
+    else if (!strcmp(op, "-icanon")) t.c_lflag &= ~ICANON;
     else return failure("invalid terminal operation");
     return tcsetattr(STDIN_FILENO, TCSANOW, &t) ? sys_error() : text("");
 }
