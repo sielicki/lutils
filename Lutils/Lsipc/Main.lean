@@ -4,16 +4,20 @@ namespace Lutils
 
 open Linux
 
-def runLsipc : Applet := linuxApplet "lsipc [-m|-q|-s]" fun args => do
-  let tables ← match args with
+/-- `lsipc [--noheadings] [-m|--shmems|-q|--queues|-s|--semaphores]` lists
+    System V IPC tables. `--noheadings` omits section labels and column names. -/
+def runLsipc : Applet := linuxApplet "lsipc [--noheadings] [-m|-q|-s]" fun args => do
+  let noHeadings := args.contains "--noheadings"
+  let tables ← match args.filter (· != "--noheadings") with
     | ["-m"] | ["--shmems"] => pure ["shm"]
     | ["-q"] | ["--queues"] => pure ["msg"]
     | ["-s"] | ["--semaphores"] => pure ["sem"]
     | [] => pure ["shm", "msg", "sem"]
     | _ => usageError
   for name in tables do
-    IO.println s!"[{name}]"
-    for line in ← rows ("/proc/sysvipc/" ++ name) do
+    if !noHeadings then IO.println s!"[{name}]"
+    let lines ← rows ("/proc/sysvipc/" ++ name)
+    for line in (if noHeadings then lines.drop 1 else lines) do
       IO.println (" ".intercalate (wordsOf line))
   return exitOk
 
