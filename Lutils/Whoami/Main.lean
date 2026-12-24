@@ -1,11 +1,17 @@
 /- whoami utility. -/
+import Lutils.Shared.Link
 import Lutils.Shared.Posix
 
 namespace Lutils
 
 open Posix
 
-def runWhoami : Applet := fieldCommand "whoami" "user"
+/-- `whoami [--]` prints the effective user name and accepts no operands. -/
+def runWhoami : Applet := fun prog args => do
+  match ← linkOperands prog "whoami [--]" args with
+  | .error code => return code
+  | .ok (extra :: _) => linkUsageError prog s!"extra operand {← linkQuote extra}"
+  | .ok [] => fieldCommand "whoami" "user" prog []
 
 /-- Multicall registration for `whoami`. -/
 abbrev WhoamiApplet := AppletTag "whoami" runWhoami
