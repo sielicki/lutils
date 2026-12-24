@@ -1,10 +1,25 @@
-/- Placeholder for the `link` utility. -/
-import Lutils.Shared.Stub
+/- Link utility implementation. -/
+import Lutils.Shared.Link
 
 namespace Lutils
 
-/-- `link` is tracked in the README and awaits implementation. -/
-def runLink : Applet := unimplementedApplet
+/-- Create a hard link at the exact destination without replacing an entry. -/
+def runLink : Applet := fun prog args => do
+  let operands ← linkOperands prog "link FILE1 FILE2" args
+  let files ← match operands with
+    | .ok files => pure files
+    | .error code => return code
+  match files with
+  | [] => linkUsageError prog "missing operand"
+  | [src] => linkUsageError prog s!"missing operand after {← linkQuote src}"
+  | _ :: _ :: extra :: _ => linkUsageError prog s!"extra operand {← linkQuote extra}"
+  | [src, dst] =>
+      try
+        IO.FS.hardLink src dst
+        return exitOk
+      catch e =>
+        reportError prog s!"cannot create link '{dst}' to '{src}': {describeError e}"
+        return exitFail
 
 /-- Multicall registration for `link`. -/
 abbrev LinkApplet := AppletTag "link" runLink
