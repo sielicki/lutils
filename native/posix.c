@@ -266,6 +266,36 @@ Result lu_rm_check_directory(Arg path) {
     return done();
 }
 
+Result lu_truncate(Arg path, uint64_t size, uint8_t no_create) {
+    const char *name = lean_string_cstr(path);
+    off_t length = (off_t)size;
+    if (length < 0 || (uint64_t)length != size) return failure("byte count out of range");
+
+    // Avoid opening known special files. Recheck the actual descriptor before resizing.
+    struct stat before, st;
+    int flags = O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC;
+    if (lstat(name, &before)) {
+        if (errno != ENOENT) return sys_error();
+        if (no_create) return done();
+        flags |= O_CREAT | O_EXCL;
+    } else if (!S_ISREG(before.st_mode) || before.st_nlink != 1) {
+        return failure("requires a regular file with one link");
+    }
+
+    int fd = open(name, flags, 0666);
+    if (fd < 0) return no_create && errno == ENOENT ? done() : sys_error();
+    Result error;
+    if (fstat(fd, &st)) error = sys_error();
+    else if (!S_ISREG(st.st_mode) || st.st_nlink != 1)
+        error = failure("requires a regular file with one link");
+    else if (!(flags & O_CREAT) && (st.st_dev != before.st_dev || st.st_ino != before.st_ino))
+        error = failure("file changed while opening");
+    else if (ftruncate(fd, length)) error = sys_error();
+    else return close(fd) ? sys_error() : done();
+    close(fd);
+    return error;
+}
+
 Result lu_sync_all(void) {
     sync();
     return done();
