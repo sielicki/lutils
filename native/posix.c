@@ -110,6 +110,27 @@ Result lu_chmod(Arg path, uint32_t mode) {
     return chmod(lean_string_cstr(path), mode) ? sys_error() : done();
 }
 
+// Lean's IO.FS.Handle wraps a FILE *. Match the CopyTarget constructors in
+// Lutils.Shared.Copy and compare the open files, not their path spellings.
+Result lu_copy_target(Arg input, Arg output, uint8_t update) {
+    enum { SAME_FILE, CURRENT, REGULAR, OTHER };
+    struct stat src, dst;
+    if (fstat(fileno(lean_get_external_data(input)), &src) ||
+        fstat(fileno(lean_get_external_data(output)), &dst)) return sys_error();
+    if (src.st_dev == dst.st_dev && src.st_ino == dst.st_ino)
+        return lean_io_result_mk_ok(lean_box(SAME_FILE));
+    if (update) {
+#ifdef __APPLE__
+        struct timespec a = src.st_mtimespec, b = dst.st_mtimespec;
+#else
+        struct timespec a = src.st_mtim, b = dst.st_mtim;
+#endif
+        if (a.tv_sec < b.tv_sec || (a.tv_sec == b.tv_sec && a.tv_nsec <= b.tv_nsec))
+            return lean_io_result_mk_ok(lean_box(CURRENT));
+    }
+    return lean_io_result_mk_ok(lean_box(S_ISREG(dst.st_mode) ? REGULAR : OTHER));
+}
+
 Result lu_fifo(Arg path) {
     return mkfifo(lean_string_cstr(path), 0666) ? sys_error() : done();
 }

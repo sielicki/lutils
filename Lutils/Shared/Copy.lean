@@ -65,17 +65,40 @@ inductive CopyPolicy where
   | interactive
   deriving BEq
 
-/-- Use exclusive creation for protected copies. Only a collision opening the
-destination can skip a copy or trigger a prompt. -/
-def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy) : IO UInt32 := do
+private inductive CopyTarget where
+  | sameFile
+  | current
+  | regular
+  | other
+  deriving BEq, Inhabited
+
+@[extern "lu_copy_target"] private opaque inspectCopyTarget
+    (input output : @& IO.FS.Handle) (update : Bool) : IO CopyTarget
+
+/-- Create new files exclusively. On a collision, open without truncating and
+check the handles we will actually use, including for recursive copies. -/
+def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
+    (update : Bool := false) : IO UInt32 := do
   let input ← IO.FS.Handle.mk src .read
-  let opened ← (IO.FS.Handle.mk dst (if policy == .overwrite then .write else .writeNew)).toBaseIO
+  let opened ← (IO.FS.Handle.mk dst .writeNew).toBaseIO
   let output ← match opened, policy with
     | .ok handle, _ => pure handle
     | .error (.alreadyExists ..), .noClobber => return exitOk
-    | .error (.alreadyExists ..), .interactive =>
-        if !(← confirm s!"{prog}: overwrite '{dst}'? ") then return exitFail
-        IO.FS.Handle.mk dst .write
+    | .error (.alreadyExists ..), _ =>
+        -- Do not create a dangling link's referent when opening in append mode.
+        discard dst.metadata
+        let handle ← IO.FS.Handle.mk dst .append
+        let target ← inspectCopyTarget input handle update
+        if target == .sameFile then
+          reportError prog s!"'{src}' and '{dst}' are the same file"
+          return exitFail
+        if target == .current then return exitOk
+        if !(← confirmIf (policy == .interactive) s!"{prog}: overwrite '{dst}'? ") then
+          return exitFail
+        if target == .regular then
+          handle.rewind
+          handle.truncate
+        pure handle
     | .error e, _ => throw e
   let mut reading := true
   while reading do
@@ -88,7 +111,7 @@ def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy) : IO UIn
   return exitOk
 
 partial def copyRecursive (prog : String) (src dst : FilePath)
-    (policy : CopyPolicy := .overwrite) : IO UInt32 := do
+    (policy : CopyPolicy := .overwrite) (update : Bool := false) : IO UInt32 := do
   match ← src.symlinkMetadata.toBaseIO with
   | .error e =>
       reportError prog s!"cannot stat '{src}': {describeError e}"
@@ -99,11 +122,11 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
           IO.FS.createDirAll dst
           let mut status := exitOk
           for entry in ← src.readDir do
-            let code ← copyRecursive prog entry.path (dst / entry.fileName) policy
+            let code ← copyRecursive prog entry.path (dst / entry.fileName) policy update
             if code != exitOk then status := exitFail
           return status
         else if md.type == .file then
-          copyFile prog src dst policy
+          copyFile prog src dst policy update
         else
           reportError prog s!"cannot copy special file '{src}' yet (needs FFI for symlinks/devices)"
           return exitFail
