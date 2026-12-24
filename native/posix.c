@@ -157,6 +157,20 @@ Result lu_sync_all(void) {
     return done();
 }
 
+Result lu_mktemp_exclusive(Arg path, uint8_t directory) {
+    const char *name = lean_string_cstr(path);
+    if (directory) {
+        if (mkdir(name, 0700) == 0) return lean_io_result_mk_ok(lean_box(1));
+    } else {
+        int fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd >= 0) {
+            if (close(fd)) return sys_error();
+            return lean_io_result_mk_ok(lean_box(1));
+        }
+    }
+    return errno == EEXIST ? lean_io_result_mk_ok(lean_box(0)) : sys_error();
+}
+
 Result lu_touch(Arg path, uint8_t no_create, uint8_t access, uint8_t modify) {
     const char *name = lean_string_cstr(path);
     const struct timespec selected[2] = {
