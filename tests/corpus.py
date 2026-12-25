@@ -1,5 +1,6 @@
 """Reference-backed conformance cases. Upstream source and binaries come from Nix."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 import re
@@ -244,45 +245,63 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
     return permute_locales(out + basic_cases(tracked - {case.util for case in out}), locales)
 
 
-def run_cases(binary: Path, selected: list[Case], sources: Path) -> tuple[int, int]:
+def compare_case(binary: Path, case: Case, sources: Path) -> tuple[str, str]:
+    """Return a mismatch signature and detail. Infrastructure errors cannot be expected."""
+    label = f"{case.family}/{case.util}/{case.name} [{case.locale}]"
+    if case.source:
+        source = sources/case.family/case.source
+        if not source.is_file() or case.marker not in source.read_text():
+            raise RuntimeError(f"{label}: upstream source marker missing")
+    reference_elapsed: list[float] = []
+    try:
+        if case.expected is None:
+            expected = execute(reference_command(case.reference or case.family, case.util),
+                               case, elapsed_out=reference_elapsed)
+        else:
+            expected = (0, case.expected, b"", fixture_snapshot(case))
+    except (OSError, RuntimeError) as exc:
+        raise RuntimeError(f"{label}: invalid reference: {exc}") from exc
+    if isinstance(expected[0], int) and expected[0] < 0:
+        raise RuntimeError(f"{label}: reference killed by signal {-expected[0]}")
+    if reference_elapsed and (problem := duration_error(case, reference_elapsed[0])):
+        raise RuntimeError(f"{label}: invalid reference: {problem}")
+    try:
+        actual_elapsed: list[float] = []
+        actual = execute([str(binary), case.util], case, elapsed_out=actual_elapsed)
+    except (OSError, RuntimeError) as exc:
+        return "", f"{label}: {exc}"
+    if problem := duration_error(case, actual_elapsed[0]):
+        return "", f"{label}: {problem}"
+    if actual == expected:
+        return "", ""
+    fields = ("status", "stdout", "stderr", "filesystem")
+    changed = ",".join(k for k, a, b in zip(fields, expected, actual) if a != b)
+    signature = f"{label} {changed}"
+    detail = f"{label}: {describe_difference(expected, actual)}"
+    if isinstance(actual[0], int) and actual[0] < 0:
+        return "", detail
+    return signature, detail
+
+
+def run_cases(binary: Path, selected: list[Case], sources: Path, *,
+              known: frozenset[str] = frozenset(), jobs: int = 1) -> tuple[int, int]:
     errors: list[str] = []
     counts: dict[tuple[str, str], list[int]] = {}
-    for case in selected:
-        key = (case.family, case.locale)
-        counts.setdefault(key, [0, 0])[1] += 1
-        label = f"{case.family}/{case.util}/{case.name} [{case.locale}]"
-        if case.source:
-            source = sources/case.family/case.source
-            if not source.is_file() or case.marker not in source.read_text():
-                raise RuntimeError(f"{label}: "
-                                   "upstream source marker missing")
-        reference_elapsed: list[float] = []
-        try:
-            if case.expected is None:
-                expected = execute(reference_command(case.reference or case.family, case.util),
-                                   case, elapsed_out=reference_elapsed)
-            else:
-                expected = (0, case.expected, b"", fixture_snapshot(case))
-        except (OSError, RuntimeError) as exc:
-            raise RuntimeError(f"{label}: "
-                               f"invalid reference: {exc}") from exc
-        if reference_elapsed and (problem := duration_error(case, reference_elapsed[0])):
-            raise RuntimeError(f"{label}: "
-                               f"invalid reference: {problem}")
-        try:
-            actual_elapsed: list[float] = []
-            actual = execute([str(binary), case.util], case, elapsed_out=actual_elapsed)
-            problems = []
-            if actual != expected:
-                problems.append(describe_difference(expected, actual))
-            if problem := duration_error(case, actual_elapsed[0]):
-                problems.append(problem)
-            if problems:
-                errors.append(f"{label}: " + "; ".join(problems))
-            else:
+    pending = set(known)
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = pool.map(lambda case: compare_case(binary, case, sources), selected)
+        for case, (signature, detail) in zip(selected, results):
+            key = (case.family, case.locale)
+            counts.setdefault(key, [0, 0])[1] += 1
+            if not detail:
                 counts[key][0] += 1
-        except (OSError, RuntimeError) as exc:
-            errors.append(f"{label}: {exc}")
+            elif signature and signature in pending:
+                pending.remove(signature)
+                print(f"Known difference: {detail[:500]}")
+            else:
+                errors.append(detail)
+    for signature in sorted(pending):
+        errors.append(f"Stale expectation: {signature}")
     for (family, locale), (passed, total) in counts.items():
         print(f"{family} [{locale}] corpus: {passed}/{total} cases passed")
     for error in errors[:30]:
