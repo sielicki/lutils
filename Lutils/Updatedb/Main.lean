@@ -22,12 +22,14 @@ where
     if arg.startsWith joined then
       let path := (arg.drop joined.length).copy
       if path.isEmpty then none else some (path, rest)
+    else if arg.startsWith short && arg != short then
+      some ((arg.drop short.length).copy, rest)
     else
       let path :: tail := rest | none
       if (arg == short || arg == long) && !path.isEmpty then some (path, tail) else none
 
 /-- `updatedb -U ROOT -o NEW_DATABASE` builds a private NUL-delimited index for locate.
-Accept either order and the long forms `--database-root` and `--output` with a space or `=`. -/
+Accept either order, attached short arguments and long options with a space or `=`. -/
 def runUpdatedb : Applet := fun prog args => do
   let usage := "updatedb (-U ROOT | --database-root=ROOT) (-o NEW_DATABASE | --output=NEW_DATABASE)"
   if let some code ← handleMetaFlags prog usage args then return code
