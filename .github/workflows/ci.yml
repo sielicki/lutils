@@ -41,6 +41,10 @@ jobs:
 
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
+      - name: Summarize reference corpus depth
+        shell: bash
+        run: nix develop --command python3 tests/coverage_depth.py | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Run GNU suites and imported uutils tests
         run: nix develop --command python3 tests/conformance.py --no-build --source legacy
 
