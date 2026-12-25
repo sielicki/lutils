@@ -18,9 +18,9 @@ run `git diff --cached --check` before committing.
 
 - Put reference-backed cases in `tests/implemented_cases.py` or the relevant
   existing matrix. Exercise status, output and filesystem effects as applicable.
-- Check that CI actually runs the new cases. The workflow selects applets
-  explicitly. Add an applet when its full corpus passes. For a partially
-  implemented command, add a focused check for the new behavior.
+- CI runs every corpus case. Check the Actions log for the new cases and
+  remove any resolved entries from `tests/known-failures.txt`. Keep known
+  differences visible. Add focused checks for behavior outside the corpus.
 - For new applets, update the README status. Keep `tests/STATUS.md` generated
   by the full report tool.
 - With authorization to publish, push the task branch and open a PR against
