@@ -1029,6 +1029,27 @@ cleanup:
 #endif
 }
 
+// Start with an explicit environment so the caller cannot select shell
+// startup files through variables such as ENV, BASH_ENV or ZDOTDIR.
+static Result clean_login(const struct passwd *pw, const char *shell, const char *arg0) {
+    const struct { const char *name, *value; } fields[] = {
+        {"HOME", pw->pw_dir}, {"USER", pw->pw_name}, {"LOGNAME", pw->pw_name},
+        {"SHELL", shell}, {"TERM", getenv("TERM")}
+    };
+    enum { count = sizeof fields / sizeof fields[0] };
+    char *env[count + 2] = {"PATH=/usr/local/bin:/usr/bin:/bin"};
+    size_t n = 0;
+    for (; n < count && fields[n].value; ++n) {
+        if (asprintf(&env[n + 1], "%s=%s", fields[n].name, fields[n].value) < 0)
+            goto error;
+    }
+    execle(shell, arg0, (char *)NULL, env);
+error:;
+    Result error = sys_error();
+    while (n) free(env[n--]);
+    return error;
+}
+
 // No authentication and no privileged installation. This launcher never
 // changes the account, and setgid is checked by the kernel as the caller.
 Result lu_account_shell(Arg mode, Arg name, Arg command) {
@@ -1056,11 +1077,17 @@ Result lu_account_shell(Arg mode, Arg name, Arg command) {
     const char *shell = pw->pw_shell[0] ? pw->pw_shell : "/bin/sh";
     if (!strcmp(op, "command")) {
         execl(shell, shell, "-c", lean_string_cstr(command), (char *)NULL);
-    } else if (!strcmp(op, "login")) {
+    } else if (!strcmp(op, "login") || !strcmp(op, "login-preserve")) {
+        if (chdir(pw->pw_dir)) return sys_error();
         const char *base = strrchr(shell, '/');
         char *arg0;
         if (asprintf(&arg0, "-%s", base ? base + 1 : shell) < 0) return sys_error();
-        if (chdir(pw->pw_dir) || setenv("HOME", pw->pw_dir, 1) ||
+        if (!strcmp(op, "login")) {
+            Result error = clean_login(pw, shell, arg0);
+            free(arg0);
+            return error;
+        }
+        if (setenv("HOME", pw->pw_dir, 1) ||
             setenv("USER", pw->pw_name, 1) || setenv("LOGNAME", pw->pw_name, 1) ||
             setenv("SHELL", shell, 1)) { free(arg0); return sys_error(); }
         execl(shell, arg0, (char *)NULL);
