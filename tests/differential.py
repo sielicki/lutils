@@ -62,14 +62,23 @@ def encode_case(case: Case) -> dict:
     return {"util": case.util, "locale": case.locale, "args": list(case.args),
             "stdin_b64": base64.b64encode(case.stdin).decode("ascii"),
             "files": [[name, base64.b64encode(data).decode("ascii")]
-                      for name, data in case.files], "dirs": list(case.dirs)}
+                      for name, data in case.files], "dirs": list(case.dirs),
+            "links": [list(link) for link in case.links]}
 
 
 def decode_case(record: dict) -> Case:
     return Case("gnu", record["util"], "replay", tuple(record["args"]),
                 base64.b64decode(record["stdin_b64"]),
                 tuple((name, base64.b64decode(data)) for name, data in record["files"]),
-                tuple(record["dirs"]), locale=record.get("locale", "C"))
+                tuple(record["dirs"]), links=tuple(map(tuple, record.get("links", ()))),
+                locale=record.get("locale", "C"))
+
+
+def consensus_gaps(gnu: tuple, uutils: tuple, actual: tuple) -> tuple[str, ...]:
+    """Different diagnostics must not hide agreement on status, output or a file tree."""
+    fields = ("status", "stdout", "stderr", "filesystem")
+    return tuple(name for name, a, b, c in zip(fields, gnu, uutils, actual)
+                 if a == b and a != c)
 
 
 def compare(binary: Path, case: Case) -> tuple[str, tuple | None, tuple | None, tuple | None]:
@@ -78,12 +87,15 @@ def compare(binary: Path, case: Case) -> tuple[str, tuple | None, tuple | None, 
         uutils = execute(reference_command("uutils", case.util), case)
     except ExecutionTimeout:
         return "reference timeout", None, None, None
-    if gnu != uutils:
-        return "reference disagreement", gnu, uutils, None
     try:
         actual = execute([str(binary), case.util], case)
     except ExecutionTimeout:
         return "lutils timeout", gnu, uutils, None
+    for label, result in (("GNU", gnu), ("uutils", uutils), ("lutils", actual)):
+        if isinstance(result[0], int) and result[0] < 0:
+            raise RuntimeError(f"{case.util}/{case.name}: {label} killed by signal {-result[0]}")
+    if gnu != uutils:
+        return "reference disagreement", gnu, uutils, actual
     return ("pass" if actual == gnu else "lutils mismatch"), gnu, uutils, actual
 
 
@@ -125,17 +137,23 @@ def main() -> int:
               "lutils timeout": 0, "reference disagreement": 0,
               "reference timeout": 0}
     details = []
+    shared_mismatches = 0
     for index, case in selected:
         result, gnu, uutils, actual = compare(binary, case)
         totals[result] += 1
         if result != "pass":
+            gaps = ()
             if result.endswith("timeout"):
                 comparison = "process exceeded the execution timeout"
             else:
-                comparison = describe_difference(gnu, uutils if actual is None else actual)
+                gaps = consensus_gaps(gnu, uutils, actual)
+                comparison = describe_difference(gnu, uutils if gnu != uutils else actual)
+                if gnu != uutils and gaps:
+                    shared_mismatches += 1
+                    comparison += f"; lutils disagrees with both on {', '.join(gaps)}"
             details.append(f"{index}: {case.util} [{case.locale}] {case.args!r}: "
                            f"{result}; {comparison}")
-            if args.save_dir and result == "lutils mismatch":
+            if args.save_dir and (gaps or result.endswith("timeout")):
                 args.save_dir.mkdir(parents=True, exist_ok=True)
                 target = args.save_dir / f"seed-{args.seed}-case-{index}-{case.util}.json"
                 target.write_text(json.dumps({"seed": args.seed, "iteration": index,
@@ -143,13 +161,15 @@ def main() -> int:
     print(f"seed {args.seed}: {totals['pass']} passed; "
           f"{totals['lutils mismatch']} lutils mismatches; "
           f"{totals['lutils timeout']} lutils timeouts; "
-          f"{totals['reference disagreement']} GNU/uutils disagreements; "
+          f"{totals['reference disagreement']} GNU/uutils disagreements "
+          f"({shared_mismatches} with mismatches on shared fields); "
           f"{totals['reference timeout']} reference timeouts")
     for detail in details[:20]:
         print(detail)
     if len(details) > 20:
         print(f"... {len(details)-20} more differences omitted")
-    return 1 if totals["lutils mismatch"] or totals["lutils timeout"] else 0
+    return int(bool(shared_mismatches or totals["lutils mismatch"] or totals["lutils timeout"]
+                    or totals["reference timeout"]))
 
 
 if __name__ == "__main__":

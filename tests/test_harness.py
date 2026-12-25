@@ -151,7 +151,7 @@ class HarnessTests(unittest.TestCase):
                        side_effect=lambda family, util: [str(root/family)]):
                 category, _, _, actual = compare(commands[2], case)
             self.assertEqual(category, "reference disagreement")
-            self.assertIsNone(actual)
+            self.assertEqual(actual[1], b"three")
             (root/"uutils").write_text((root/"gnu").read_text())
             with patch("differential.reference_command",
                        side_effect=lambda family, util: [str(root/family)]):
