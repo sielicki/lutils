@@ -269,6 +269,25 @@ private def preparePrefix (path : String) (count : Nat)
   let handle ← IO.FS.Handle.mk file .read
   return streamHead (IO.FS.Stream.ofHandle handle) (metadata.type == .file) count delimiter
 
+/-- For tail +N, skip N - 1 bytes or delimiters, then forward each chunk
+without waiting for EOF. An unterminated record can span many chunks. -/
+private def streamTailFrom (readChunk : IO ByteArray) (count : Nat)
+    (delimiter : Option UInt8) : IO Unit := do
+  let mut remaining := count - 1
+  repeat
+    let data ← readChunk
+    if data.isEmpty then break
+    if remaining == 0 then
+      writeStdout data
+    else
+      let (start, rest) := match delimiter with
+        | none => (min remaining data.size, remaining - data.size)
+        | some byte =>
+            let (skipped, left) := headLineChunk data byte remaining
+            (skipped.size, left)
+      remaining := rest
+      if start < data.size then writeStdout (data.extract start data.size)
+
 private def prepareHeadTail (kind : HeadTailKind) (opts : HeadTailOpts) (path : String) :
     IO (IO Unit) := do
   match kind, opts.mode with
@@ -276,6 +295,12 @@ private def prepareHeadTail (kind : HeadTailKind) (opts : HeadTailOpts) (path : 
       preparePrefix path n none
   | .head, .lines (.plain n) | .head, .lines (.plus n) =>
       preparePrefix path n (some (if opts.zeroTerminated then 0 else 10))
+  | .tail, .bytes (.plus n) | .tail, .lines (.plus n) =>
+      let readChunk ← operandChunkReader path ⟨8 * 1024, by native_decide⟩
+      let delimiter : Option UInt8 := match opts.mode with
+        | .bytes _ => none
+        | .lines _ => some (if opts.zeroTerminated then 0 else 10)
+      return streamTailFrom readChunk n delimiter
   | _, _ =>
       let data ← readOperandBytes path
       return writeStdout (sliceHeadTail kind opts data)
