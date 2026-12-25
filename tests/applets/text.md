@@ -32,7 +32,7 @@ as UTF-8 using the repository's fallback for malformed data.
 - `pathchk` checks static length limits plus `-p` and `-P` portability rules. It does not probe each filesystem.
 - `dircolors` emits sh or csh assignments from a small built-in table or simple keyword and extension rules.
 
-- `sed` accepts `-n`, repeated `-e`, numeric addresses and ranges, `p`, `d` and literal `s/old/new/g` with optional `g`. In-place edits and regular expressions are unsupported.
+- `sed` accepts `-n`, repeated `-e`, numeric addresses and ranges, `p`, `d`, `q` and literal substitutions. With `-E`, substitutions use POSIX extended regular expressions. Use `&` for the whole match or `\1` through `\9` for captures. The `g` and `p` flags can be combined. In-place editing is unsupported.
 
 - `diff` detects equality, supports brief mode and renders one changed region in normal or full-context unified format. `-b` checks whitespace-normalized equality.
 - `sdiff` compares corresponding line numbers with a configurable display width and optional common-line suppression. These tools do not compute a minimal edit script.
