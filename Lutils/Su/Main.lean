@@ -6,10 +6,12 @@ namespace Lutils
 
 open Posix
 
-/-- Run the current account's shell. The command option may precede or
-follow the required user name. No authentication or account changes. -/
-def runSu : Applet := command "su [-c COMMAND | -cCOMMAND | --command COMMAND | --command=COMMAND] [--] CURRENT_USER" fun args => do
-  let opts ← TextApplet.parse args [] ["-c", "--command"]
+/-- Run the current account's shell in the caller's session. Command options
+may precede or follow the user name. No authentication or account changes. -/
+def runSu : Applet := command
+    ("su [-c COMMAND | -cCOMMAND | --command COMMAND | --command=COMMAND | " ++
+     "--session-command COMMAND | --session-command=COMMAND] [--] CURRENT_USER") fun args => do
+  let opts ← TextApplet.parse args [] ["-c", "--command", "--session-command"]
   let [user] := opts.operands | invalid "expected exactly one user"
   if user.isEmpty || user == "-" then invalid "expected a user name"
   match opts.options with
