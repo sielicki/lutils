@@ -1,4 +1,4 @@
-import Lutils.Shared.Common
+import Lutils.Shared.Link
 
 namespace Lutils
 
@@ -23,9 +23,9 @@ private def createFromTemplate (template : String) (directory : Bool) : IO Strin
   let (xs, headRev) := rest.span (· == 'X')
   let tail := String.ofList tailRev.reverse
   if !xs.isEmpty && tail.contains '/' then
-    throw (IO.userError s!"invalid suffix '{tail}', contains directory separator")
+    throw (IO.userError s!"invalid suffix {← linkQuote tail}, contains directory separator")
   if xs.length < 3 then
-    throw (IO.userError s!"too few X's in template '{template}'")
+    throw (IO.userError s!"too few X's in template {← linkQuote template}")
   let start := String.ofList headRev.reverse
   try
     for _ in [:128] do
@@ -34,7 +34,7 @@ private def createFromTemplate (template : String) (directory : Bool) : IO Strin
     throw (IO.userError "File exists")
   catch e =>
     let kind := if directory then "directory" else "file"
-    throw (IO.userError s!"failed to create {kind} via template '{template}': {describeError e}")
+    throw (IO.userError s!"failed to create {kind} via template {← linkQuote template}: {describeError e}")
 
 /-- Use the runtime's temporary directory for default names and the specified
 path for explicit templates, replacing the last run of at least three Xs. -/
