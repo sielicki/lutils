@@ -77,6 +77,7 @@ def formatScaled (value : Int) (scale : Nat) : String :=
 
 inductive SeqFormatKind where
   | fixed
+  | scientific (upper : Bool)
   | general (upper : Bool)
 
 structure SeqFormat where
@@ -163,6 +164,8 @@ def parseSeqFormat (format : String) : Except String SeqFormat := Id.run do
         return .error s!"format '{format}' ends in %"
       let kind ← match chars[i]? with
         | some 'f' => pure SeqFormatKind.fixed
+        | some 'e' => pure (SeqFormatKind.scientific false)
+        | some 'E' => pure (SeqFormatKind.scientific true)
         | some 'g' => pure (SeqFormatKind.general false)
         | some 'G' => pure (SeqFormatKind.general true)
         | _ => return .error s!"format '{format}' has an unknown % directive"
@@ -185,19 +188,29 @@ private def compactSeqDecimal (value scale : Nat) : String :=
   if scale == 0 then toString value
   else (((formatScaled value scale).dropEndWhile '0').dropEndWhile '.').copy
 
-/-- Choose %g notation after rounding, since a carry can change the exponent. -/
-private def renderSeqGeneral (value scale precision : Nat) (upper : Bool) : String :=
-  if value == 0 then "0"
+/-- %e keeps exactly the requested fractional digits, even after a carry. -/
+private def seqMantissa (digits : String) (precision : Nat) : String :=
+  let first := (digits.take 1).copy
+  if precision == 0 then first
   else
-    let precision := max 1 precision
-    let dropped := (toString value).length - precision
+    let fraction := ((digits.drop 1).take precision).copy
+    first ++ "." ++ fraction ++ String.ofList (List.replicate (precision - fraction.length) '0')
+
+/-- Round before computing the exponent or choosing %g notation, since a carry can change both. -/
+private def renderSeqSignificant (value scale precision : Nat) (upper scientific : Bool) : String :=
+  if value == 0 && !scientific then "0"
+  else
+    let significant := if scientific then precision + 1 else max 1 precision
+    let dropped := (toString value).length - significant
     let rounded := roundSeqDigits value dropped
-    let places := (toString rounded).length - 1
-    let exponent : Int := (places : Int) + dropped - scale
-    if exponent < -4 || exponent >= (precision : Int) then
+    let digits := toString rounded
+    let places := digits.length - 1
+    let exponent : Int := if value == 0 then 0 else (places : Int) + dropped - scale
+    if scientific || exponent < -4 || exponent >= (significant : Int) then
       let marker := if upper then "E" else "e"
       let sign := if exponent < 0 then "-" else "+"
-      compactSeqDecimal rounded places ++ marker ++ sign ++ padLeft 2 '0' (toString exponent.natAbs)
+      let mantissa := if scientific then seqMantissa digits precision else compactSeqDecimal rounded places
+      mantissa ++ marker ++ sign ++ padLeft 2 '0' (toString exponent.natAbs)
     else
       compactSeqDecimal (rounded * 10 ^ (dropped - scale)) (scale - dropped)
 
@@ -208,7 +221,8 @@ def renderSeqFormat (spec : SeqFormat) (value : Int) (scale : Nat)
     | .fixed =>
         let rounded := roundSeqDigits value.natAbs (scale - precision)
         formatScaled (rounded * 10 ^ (precision - scale)) precision
-    | .general upper => renderSeqGeneral value.natAbs scale precision upper
+    | .scientific upper => renderSeqSignificant value.natAbs scale precision upper true
+    | .general upper => renderSeqSignificant value.natAbs scale precision upper false
   let sign := if value < 0 || negativeZero then "-"
               else if spec.plus then "+" else if spec.space then " " else ""
   let signed := sign ++ body
