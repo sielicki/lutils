@@ -87,7 +87,34 @@ check the child process elapsed time. BSD cases compare against
 expectations from their source scripts. Reference binaries and upstream source
 files are provided by Nix; upstream copies are not committed to this repository.
 
-Run seeded differential mutation in the Nix shell:
+## Comparing GNU, uutils and lutils
+
+CI runs [a separate sweep](sweep.py) over combinations of stream options and
+byte inputs, filesystem commands with different destination types, and four
+seeded mutations per eligible command and locale. Both `C` and `C.UTF-8` run.
+The sweep uses fixed inputs and a fixed seed so the same PR can be retried.
+The [status table](STATUS.md) counts the conformance corpus separately.
+
+The sweep compares exit status, stdout, stderr and the resulting tree. If the
+references disagree about a field, the Actions summary reports whether
+lutils matches GNU, uutils or neither overall. Fields where both references
+agree still count. For example, different diagnostics cannot mask a missing
+file. A new consensus gap, changed set of affected fields, stale expectation,
+crash or timeout fails CI. Remove resolved entries from
+[`differential-gaps.txt`](differential-gaps.txt) in the fixing PR.
+
+Download the `differential-results` artifact from Actions for the summary,
+observed gaps and JSON inputs for every difference. Review a reproduction
+before running it. Only replay trusted files, since they supply commands,
+arguments, filenames and symlinks. To repeat a run with an existing binary,
+or replay a single trusted input, use the Nix shell.
+
+```sh
+nix develop --command python3 tests/sweep.py --output /tmp/sweep --known tests/differential-gaps.txt
+nix develop --command python3 tests/differential.py --no-build --replay /tmp/sweep/0016-sort.json
+```
+
+For an independent mutation run with another seed, use these commands.
 
 ```sh
 nix develop --command python3 tests/differential.py --seed 42 --iterations 100 --save-dir /tmp/lutils-repros
@@ -95,13 +122,11 @@ nix develop --command python3 tests/differential.py --replay /tmp/lutils-repros/
 ```
 
 The runner mutates bounded arguments, stdin, or file contents from safe corpus
-seeds. It compares GNU and uutils first; only cases where those references agree
-are judged against `lutils`. The report separates reference disagreements from
-`lutils` mismatches. Saved JSON contains the complete input bytes and can be
+seeds. It compares all three programs and applies the same field-by-field rule.
+Saved JSON contains the complete input bytes and can be
 replayed even if generation changes, including the locale used. `--util NAME`
 and `--locale NAME` narrow the seed selection; `--seed` makes the run
-reproducible. This is a deterministic mutation runner,
-not coverage-guided libFuzzer instrumentation.
+reproducible.
 
 Check the harness itself with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 

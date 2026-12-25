@@ -8,7 +8,7 @@ from pathlib import Path
 import random
 
 from corpus import Case, cases, permute_locales
-from differential import ROOT, SOURCES, UTILS, compare, encode_case, mutate
+from differential import ROOT, SOURCES, UTILS, compare, consensus_gaps, encode_case, mutate
 from filesystem_probes import filesystem_probes
 from reference import describe_difference
 from stream_probes import stream_probes
@@ -52,7 +52,8 @@ def sweep(binary: Path, selected: list[Case], output: Path, known: set[str]) -> 
     gaps = set()
     timeouts = 0
     for index, case in enumerate(selected):
-        key = f"{case.util}/{case.name} [{case.locale}]"
+        name = case.name.removeprefix(case.util + "-")
+        key = f"{case.util}/{name} [{case.locale}]"
         if key in seen:
             raise ValueError(f"duplicate probe {key}")
         seen.add(key)
@@ -61,12 +62,10 @@ def sweep(binary: Path, selected: list[Case], output: Path, known: set[str]) -> 
         totals[category] += 1
         if result == "pass":
             continue
-        if result == "lutils mismatch":
-            fields = ("status", "stdout", "stderr", "filesystem")
-            changed = ",".join(k for k, a, b in zip(fields, gnu, actual) if a != b)
-            gaps.add(f"{key} {changed}")
         if result.endswith("timeout"):
             timeouts += 1
+        elif changed := consensus_gaps(gnu, uutils, actual):
+            gaps.add(f"{key} {','.join(changed)}")
         print(f"{key} {case.args!r} {category} {detail}")
         record = {"case": encode_case(case), "name": case.name,
                   "result": category, "detail": detail}
@@ -79,6 +78,10 @@ def sweep(binary: Path, selected: list[Case], output: Path, known: set[str]) -> 
     summary = ["### GNU and uutils comparisons", "",
                f"{len(seen)} probes across {len({c.util for c in selected})} utilities.", ""]
     summary.extend(f"- {n} {label}" for label, n in sorted(totals.items()))
+    by_util = Counter(gap.split("/", 1)[0] for gap in sorted(gaps))
+    summary.extend(["", f"**{len(gaps)} probes with a difference on an agreed field**", "",
+                    ", ".join(f"`{u}` ({n})" for u, n in by_util.most_common())
+                    or "No differences."])
     for label, items in (("New differences", new), ("Stale expectations", stale)):
         if items:
             summary.extend(["", f"**{label}**", ""])

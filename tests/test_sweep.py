@@ -55,6 +55,10 @@ class SweepTests(unittest.TestCase):
             self.assertEqual(self.check(("reference disagreement", self.good,
                                          self.bad, value)), 0)
             self.assertIn(f"matches {label}", (self.out / "summary.md").read_text())
+        # A disagreement about stderr must not mask a common stdout expectation.
+        split = ("reference disagreement", self.good, self.bad, (0, b"oops", b"", ()))
+        self.assertEqual(self.check(split), 1)
+        self.assertEqual((self.out / "gaps.txt").read_text(), "cp/link [C.UTF-8] stdout\n")
         for result in ("reference timeout", "lutils timeout"):
             self.assertEqual(self.check((result, None, None, None)), 1)
 

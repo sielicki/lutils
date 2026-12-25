@@ -87,7 +87,9 @@ jobs:
 
       - name: Compare option matrices and mutations with GNU and uutils
         id: sweep
-        run: nix develop --command python3 tests/sweep.py --output differential-results
+        run: |
+          nix develop --command python3 tests/sweep.py --output differential-results \
+            --known tests/differential-gaps.txt
 
       - name: Summarize differential results
         if: always() && steps.sweep.outcome != 'skipped'
