@@ -82,10 +82,30 @@ private def catChunk (opts : CatOptions) (state : CatState) (input : ByteArray) 
       out := out.push byte
   return (⟨lineNo, atStart, prevBlank, pendingCR⟩, out)
 
+private def catUsageError (prog message : String) : IO UInt32 := do
+  reportError prog message
+  IO.eprintln s!"Try '{prog} --help' for more information."
+  return exitFail
+
+/-- Resolve unique prefixes in GNU diagnostic order. An exact name such as
+`--number` wins even when it also prefixes another option. -/
+private def catLongFlag (arg : String) : Except String Char := do
+  let options := [("--number-nonblank", 'b'), ("--number", 'n'), ("--squeeze-blank", 's'),
+                  ("--show-nonprinting", 'v'), ("--show-ends", 'E'), ("--show-tabs", 'T'),
+                  ("--show-all", 'A'), ("--help", 'h'), ("--version", 'V')]
+  let name := (arg.splitOn "=").headD arg
+  let choices := options.filter (fun opt => opt.1.startsWith name)
+  let (full, flag) ← match choices.find? (fun opt => opt.1 == name), choices with
+    | some opt, _ | none, [opt] => pure opt
+    | none, [] => throw s!"unrecognized option '{arg}'"
+    | none, _ => do
+        let names := " ".intercalate (choices.map fun opt => s!"'{opt.1}'")
+        throw s!"option '{arg}' is ambiguous; possibilities: {names}"
+  if name != arg then throw s!"option '{full}' doesn't allow an argument"
+  return flag
+
 /-- Concatenate byte streams with optional formatting. -/
 def runCat : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "cat [OPTION]... [FILE]..." args then
-    return code
   let (before, positional) := splitDoubleDash args
   let mut numbering := CatNumbering.none
   let mut squeeze := false
@@ -94,22 +114,17 @@ def runCat : Applet := fun prog args => do
   let mut showNonprinting := false
   let mut filesRev : List String := []
   for a in before do
-    if a == "-" then
+    if a == "-" || !a.startsWith "-" then
       filesRev := a :: filesRev
-    else if a.startsWith "--" then
-      match a with
-      | "--number" => numbering := numbering.enableAll
-      | "--number-nonblank" => numbering := .nonblank
-      | "--squeeze-blank" => squeeze := true
-      | "--show-ends" => showEnds := true
-      | "--show-tabs" => showTabs := true
-      | "--show-nonprinting" => showNonprinting := true
-      | "--show-all" => do showEnds := true; showTabs := true; showNonprinting := true
-      | _ =>
-          reportError prog s!"invalid option -- '{a}'"
-          return exitFail
-    else if a.startsWith "-" && a.length > 1 then
-      for c in a.toList.drop 1 do
+    else
+      let mut flags := a.toList.drop 1
+      if a.startsWith "--" then
+        match catLongFlag a with
+        | .error message => return ← catUsageError prog message
+        | .ok 'h' => return ← helpAndExit prog "cat [OPTION]... [FILE]..."
+        | .ok 'V' => return ← versionAndExit prog
+        | .ok flag => flags := [flag]
+      for c in flags do
         match c with
         | 'n' => numbering := numbering.enableAll
         | 'b' => numbering := .nonblank
@@ -121,11 +136,7 @@ def runCat : Applet := fun prog args => do
         | 't' => do showTabs := true; showNonprinting := true
         | 'u' => pure ()  -- accepted and ignored, as in GNU
         | 'v' => showNonprinting := true
-        | _ =>
-            reportError prog s!"invalid option -- '{c}'"
-            return exitFail
-    else
-      filesRev := a :: filesRev
+        | _ => return ← catUsageError prog s!"invalid option -- '{c}'"
   let files := filesRev.reverse ++ positional
   let plain := numbering == .none && !squeeze && !showEnds && !showTabs && !showNonprinting
   let opts : CatOptions := ⟨numbering, squeeze, showEnds, showTabs, showNonprinting⟩
