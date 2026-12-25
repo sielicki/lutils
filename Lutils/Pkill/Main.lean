@@ -12,17 +12,19 @@ open Posix
 Use `--` before an option-like name so a stray flag cannot select a process. -/
 def runPkill : Applet := command
     "pkill [-SIGNAL | --signal SIGNAL | --signal=SIGNAL] (-x | --exact) [--] NAME" fun args => do
-  let (signal, operands) ← match args with
-    | "-x" :: rest | "--exact" :: rest => pure ("TERM", rest)
-    | "--signal" :: sig :: "-x" :: rest | "--signal" :: sig :: "--exact" :: rest =>
-        pure (sig, rest)
-    | opt :: "-x" :: rest | opt :: "--exact" :: rest =>
+  let (signal, selectors) := match args with
+    | "--signal" :: sig :: rest => (sig, rest)
+    | opt :: rest =>
         if opt.startsWith "--signal=" then
-          pure ((opt.drop "--signal=".length).toString, rest)
-        else if opt.startsWith "-" then
-          pure ((opt.drop 1).toString, rest)
-        else invalid "expected -SIGNAL or --signal SIGNAL"
-    | _ => invalid "expected an optional signal followed by -x or --exact and a name"
+          ((opt.drop "--signal=".length).toString, rest)
+        else if opt.startsWith "-" && !["-x", "--exact", "--"].contains opt then
+          ((opt.drop 1).toString, rest)
+        else ("TERM", args)
+    | [] => ("TERM", [])
+  let sig ← signalNumber signal
+  let (exactName, operands) := match selectors with
+    | "-x" :: rest | "--exact" :: rest => (true, rest)
+    | _ => (false, selectors)
   let name ← match operands with
     | ["--", name] => pure name
     | [] | ["--"] => invalid "missing name"
@@ -31,7 +33,11 @@ def runPkill : Applet := command
         pure name
     | _ => invalid "expected a single name"
   if name.isEmpty then invalid "empty name"
-  let sig ← signalNumber signal
+  -- A plain literal longer than Linux's comm limit can be rejected without a lookup.
+  if name.utf8ByteSize > 15 && !name.toList.any (fun c => ".^$*+?()[]{}|\\".toList.contains c) then
+    invalid ("pattern that searches for process name longer than 15 characters " ++
+      "will result in zero matches\nTry `pkill -f' option to match against the complete command line.")
+  unless exactName do invalid "expected an optional signal followed by -x or --exact and a name"
   let self ← IO.Process.getPID
   let mut count := 0
   for entry in ← System.FilePath.readDir "/proc" do
