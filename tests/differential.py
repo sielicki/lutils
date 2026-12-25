@@ -62,14 +62,16 @@ def encode_case(case: Case) -> dict:
     return {"util": case.util, "locale": case.locale, "args": list(case.args),
             "stdin_b64": base64.b64encode(case.stdin).decode("ascii"),
             "files": [[name, base64.b64encode(data).decode("ascii")]
-                      for name, data in case.files], "dirs": list(case.dirs)}
+                      for name, data in case.files], "dirs": list(case.dirs),
+            "links": [list(link) for link in case.links]}
 
 
 def decode_case(record: dict) -> Case:
     return Case("gnu", record["util"], "replay", tuple(record["args"]),
                 base64.b64decode(record["stdin_b64"]),
                 tuple((name, base64.b64decode(data)) for name, data in record["files"]),
-                tuple(record["dirs"]), locale=record.get("locale", "C"))
+                tuple(record["dirs"]), links=tuple(map(tuple, record.get("links", ()))),
+                locale=record.get("locale", "C"))
 
 
 def compare(binary: Path, case: Case) -> tuple[str, tuple | None, tuple | None, tuple | None]:
@@ -78,12 +80,12 @@ def compare(binary: Path, case: Case) -> tuple[str, tuple | None, tuple | None, 
         uutils = execute(reference_command("uutils", case.util), case)
     except ExecutionTimeout:
         return "reference timeout", None, None, None
-    if gnu != uutils:
-        return "reference disagreement", gnu, uutils, None
     try:
         actual = execute([str(binary), case.util], case)
     except ExecutionTimeout:
         return "lutils timeout", gnu, uutils, None
+    if gnu != uutils:
+        return "reference disagreement", gnu, uutils, actual
     return ("pass" if actual == gnu else "lutils mismatch"), gnu, uutils, actual
 
 
@@ -132,7 +134,7 @@ def main() -> int:
             if result.endswith("timeout"):
                 comparison = "process exceeded the execution timeout"
             else:
-                comparison = describe_difference(gnu, uutils if actual is None else actual)
+                comparison = describe_difference(gnu, uutils if gnu != uutils else actual)
             details.append(f"{index}: {case.util} [{case.locale}] {case.args!r}: "
                            f"{result}; {comparison}")
             if args.save_dir and result == "lutils mismatch":
@@ -149,7 +151,8 @@ def main() -> int:
         print(detail)
     if len(details) > 20:
         print(f"... {len(details)-20} more differences omitted")
-    return 1 if totals["lutils mismatch"] or totals["lutils timeout"] else 0
+    return int(bool(totals["lutils mismatch"] or totals["lutils timeout"]
+                    or totals["reference timeout"]))
 
 
 if __name__ == "__main__":

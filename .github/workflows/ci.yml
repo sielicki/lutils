@@ -79,6 +79,22 @@ jobs:
           --source behavior --util cp
           CASES
 
+      - name: Compare option matrices and mutations with GNU and uutils
+        id: sweep
+        run: nix develop --command python3 tests/sweep.py --output differential-results
+
+      - name: Summarize differential results
+        if: always() && steps.sweep.outcome != 'skipped'
+        run: cat differential-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload differential reproductions
+        if: always() && steps.sweep.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: differential-results
+          path: differential-results
+          if-no-files-found: error
+
       - name: Generate the full status report on request or when coverage changes
         id: report
         if: github.event_name != 'push'
