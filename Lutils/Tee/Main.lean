@@ -23,34 +23,34 @@ def runTee : Applet := fun prog args => do
   let files := filesRev.reverse ++ positional
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
-  let mut handlesRev : List (String × IO.FS.Handle) := []
+  let mut outputs := #[("'standard output'", stdout)]
   let mut status := exitOk
   for file in files do
     try
       let h ← IO.FS.Handle.mk file (if append then .append else .write)
-      handlesRev := (file, h) :: handlesRev
+      outputs := outputs.push (file, IO.FS.Stream.ofHandle h)
     catch e =>
       reportFileError prog file e
       status := exitFail
-  let handles := handlesRev.reverse
-  let mut looping := true
-  while looping do
-    try
-      let chunk ← stdin.read 8192
-      if chunk.isEmpty then
-        looping := false
-      else
-        stdout.write chunk
-        stdout.flush
-        for (_, h) in handles do
-          h.write chunk
-    catch e =>
-      if isBrokenPipe e then
-        looping := false
-      else
-        throw e
-  for (_, h) in handles do
-    try h.flush catch _ => pure ()
+  while !outputs.isEmpty do
+    let chunk ← stdin.read 8192
+    if chunk.isEmpty then break
+    let mut i := 0
+    while h : i < outputs.size do
+      let (name, stream) := outputs[i]
+      try
+        stream.write chunk
+        -- A buffered write may only fail when the stream is flushed.
+        stream.flush
+        i := i + 1
+      catch e =>
+        if isBrokenPipe e then return status
+        match e with
+        | .resourceExhausted _ _ details => reportError prog s!"{name}: {details.capitalize}"
+        | _ => reportFileError prog name e
+        status := exitFail
+        -- The next output moves into this slot and still needs this chunk.
+        outputs := outputs.eraseIdx i h
   return status
 
 /-- Multicall registration for `tee`. -/
