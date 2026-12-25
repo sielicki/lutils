@@ -41,6 +41,18 @@ jobs:
 
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
+      # A temporary failure fetching one pinned fixture should not require
+      # another Lean build. Retry setup only, before any reference checks.
+      - name: Fetch pinned upstream test files
+        run: |
+          for delay in 0 5 15; do
+            sleep "$delay"
+            if nix build --no-link .#test-sources; then
+              exit 0
+            fi
+          done
+          exit 1
+
       - name: Summarize reference corpus depth
         shell: bash
         run: nix develop --command python3 tests/coverage_depth.py | tee -a "$GITHUB_STEP_SUMMARY"
