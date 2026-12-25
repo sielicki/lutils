@@ -8,14 +8,14 @@ inductive HeadTailKind where
   | tail
   deriving BEq
 
-/-- Multiply-by-suffix used by `head`/`tail` counts.
-GNU suffixes: `b` = 512, `K`/`KiB` = 1024, `KB` = 1000, and so on. -/
+/-- Size suffixes for `head`, `tail`, and `cmp`. Both `k` and `K` use the
+decimal multiplier with `B` and the binary multiplier alone or with `iB`. -/
 def sizeSuffixMultiplier (suffix : String) : Option Nat :=
   match suffix with
   | "" => some 1
   | "b" => some 512
-  | "K" | "KiB" | "k" | "kB" => some 1024
-  | "KB" => some 1000
+  | "k" | "K" | "kiB" | "KiB" => some 1024
+  | "kB" | "KB" => some 1000
   | "M" | "MiB" | "m" => some (1024 * 1024)
   | "MB" => some (1000 * 1000)
   | "G" | "GiB" | "g" => some (1024 * 1024 * 1024)
