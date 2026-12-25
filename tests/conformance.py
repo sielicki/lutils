@@ -92,7 +92,14 @@ def main() -> int:
     parser.add_argument("--locale", action="append", help="locale for reference-backed cases; repeat to permute (default: C and C.UTF-8)")
     parser.add_argument("--bin", type=Path, default=ROOT / ".lake/build/bin/lutils")
     parser.add_argument("--no-build", action="store_true", help="use an existing binary")
+    parser.add_argument("--jobs", type=int, default=1, help="parallel corpus workers")
+    parser.add_argument("--known-failures", type=Path,
+                        help="require this exact set of corpus mismatch signatures")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if args.known_failures and (args.util or args.locale or args.source != "all"):
+        parser.error("--known-failures requires the unfiltered corpus")
     if not SOURCES.is_dir():
         parser.error("run inside `nix develop` so LUTILS_TEST_SOURCES is available")
     if not args.no_build and args.bin == ROOT / ".lake/build/bin/lutils":
@@ -123,7 +130,9 @@ def main() -> int:
         from corpus import run_cases
         chosen = [c for c in corpus if (selected is None or c.util in selected)
                   and (args.source == "all" or c.family == args.source)]
-        f, n = run_cases(binary, chosen, SOURCES)
+        known_failures = (frozenset(args.known_failures.read_text().splitlines())
+                          if args.known_failures else frozenset())
+        f, n = run_cases(binary, chosen, SOURCES, known=known_failures, jobs=args.jobs)
         failures += f
         total += n
     if total == 0:

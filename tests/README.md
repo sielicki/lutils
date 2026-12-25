@@ -4,12 +4,18 @@
 
 [GitHub Actions](../.github/workflows/ci.yml) runs the Python harness tests
 and builds the multicall binary on Linux with the release Lean toolchain's
-C backend. It runs all four GNU suites, the imported uutils cases, and the
-full corpus for applets listed without a source filter. Source filters
-select GNU cases for `cat`, `find`, `mkdir`, `sed`, `seq`, and `wc`, plus uutils
-cases for `cat`, `seq`, and `wc` (only `C.UTF-8` for `wc`). Add an applet
-when its reference cases pass in both locales. The explicit list keeps a
-regression visible even if the status report is regenerated.
+C backend. It runs all four GNU suites, the imported uutils cases and every
+corpus case, including those for partly implemented commands. The Actions
+summary counts distinct reference inputs per utility across providers and
+locales. The table excludes standalone checks, GNU Perl suites and imported
+uutils tests.
+
+[Known differences](known-failures.txt) record the source, utility, case,
+locale and differing fields. CI executes these cases and logs the differences.
+A new mismatch, a change in the affected fields or a stale entry fails CI.
+Remove the entry when fixing a case. Timeouts, signals and broken references
+always fail. The unfiltered CLI run is strict unless passed
+`--known-failures tests/known-failures.txt`.
 
 For commands with partial coverage, add a standalone Python script named
 `tests/applets/check_*.py`. CI discovers these after building, passes each
@@ -19,14 +25,14 @@ Keep the shared workflow unchanged when adding a smoke script.
 
 The Lean action restores `.lake` from a previous build with the same platform,
 toolchain and manifest. Lake then checks which targets need rebuilding.
-The reference tests run on every PR update, with up to four groups at once.
-Each line in the workflow’s applet list is one group.
+The reference tests run on every PR update with up to four parallel workers.
+Each case gets its own temporary directory.
 
 The optimized LLVM build is separate. To refresh the full reference report
 without building locally, run the CI workflow manually on GitHub and download
 the `utility-status` artifact. CI also generates it for PRs changing the README
 or the report generator unless the PR already updates `tests/STATUS.md`.
-The report records conformance gaps without making them required checks.
+The report includes known differences in its failing counts.
 
 ## Full conformance run
 
