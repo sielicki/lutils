@@ -1,5 +1,5 @@
 /- Sort utility implementation (subset: whole-line keys only. Field keys via
-`-k`/`--key`, `-g`/`-h`/`-M`/`-V`/`-R` orderings, and locale collation are
+`-k`/`--key`, `-g`/`-h`/`-V`/`-R` orderings, and locale collation are
 deferred; comparisons are bytewise as in the C locale). -/
 import Lutils.Shared.Common
 
@@ -13,6 +13,7 @@ private structure SortOptions where
   ignoreNonprinting : Bool := false
   dictionaryOrder : Bool := false
   numeric : Bool := false
+  month : Bool := false
   stable : Bool := false
   check : Bool := false
   checkQuiet : Bool := false
@@ -97,8 +98,22 @@ def compareNumeric (a b : ByteArray) : Ordering :=
     let mag := compareMagnitude na nb
     if sa < 0 then mag.swap else mag
 
+private def monthNames : List String :=
+  ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+
+/-- In the C locale, an unknown abbreviation sorts before January. -/
+private def monthRank (line : ByteArray) : Nat := Id.run do
+  let mut name := ""
+  for byte in line do
+    if name.isEmpty && isBlankByte byte then continue
+    name := name.push (Char.ofNat (toUpperByte byte).toNat)
+    if name.length == 3 then break
+  let index := monthNames.idxOf name
+  return if index == monthNames.length then 0 else index + 1
+
 private def keyCompare (opts : SortOptions) (a b : ByteArray) : Ordering :=
   if opts.numeric then compareNumeric a b
+  else if opts.month then compare (monthRank a) (monthRank b)
   else compare (sortKey opts a) (sortKey opts b)
 
 /-- Key comparison with the last-resort whole-line comparison. The
@@ -172,6 +187,10 @@ def runSort : Applet := fun prog args => do
       | "--ignore-nonprinting" => opts := { opts with ignoreNonprinting := true }
       | "--dictionary-order" => opts := { opts with dictionaryOrder := true }
       | "--numeric-sort" => opts := { opts with numeric := true }
+      | "--month-sort" =>
+          if value.isSome then
+            return ← failWith "option '--month-sort' doesn't allow an argument"
+          opts := { opts with month := true }
       | "--stable" => opts := { opts with stable := true }
       | "--zero-terminated" => opts := { opts with zero := true }
       | "--merge" => pure ()
@@ -204,7 +223,7 @@ def runSort : Applet := fun prog args => do
             opts := { opts with separator := value.toList.head? }
           else
             return ← failWith "option '--key' is not yet implemented in lutils"
-      | "--general-numeric-sort" | "--human-numeric-sort" | "--month-sort"
+      | "--general-numeric-sort" | "--human-numeric-sort"
       | "--version-sort" | "--random-sort" =>
           return ← failWith s!"option '{name}' is not yet implemented in lutils"
       | _ =>
@@ -226,6 +245,7 @@ def runSort : Applet := fun prog args => do
         | 'i' => opts := { opts with ignoreNonprinting := true }
         | 'd' => opts := { opts with dictionaryOrder := true }
         | 'n' => opts := { opts with numeric := true }
+        | 'M' => opts := { opts with month := true }
         | 's' => opts := { opts with stable := true }
         | 'z' => opts := { opts with zero := true }
         | 'm' => pure ()
@@ -248,13 +268,20 @@ def runSort : Applet := fun prog args => do
             else
               return ← failWith "option '-k' is not yet implemented in lutils"
             j := chars.length
-        | 'g' | 'h' | 'M' | 'V' | 'R' =>
+        | 'g' | 'h' | 'V' | 'R' =>
             return ← failWith s!"option '-{c}' is not yet implemented in lutils"
         | _ =>
             reportError prog s!"invalid option -- '{c}'"
             IO.eprintln tryMsg
             return exitUsage
       if consumedNext then i := i + 1
+  if opts.month && (opts.numeric || opts.dictionaryOrder || opts.ignoreNonprinting) then
+    let flags := (if opts.dictionaryOrder then "d" else "") ++
+      (if opts.ignoreCase then "f" else "") ++
+      (if opts.ignoreNonprinting && !opts.dictionaryOrder then "i" else "") ++
+      "M" ++ (if opts.numeric then "n" else "")
+    reportError prog s!"options '-{flags}' are incompatible"
+    return exitUsage
   -- Read every input first, so `-o` may name an input file.
   let mut inputs : List (String × List ByteArray) := []
   for file in operandsOrStdin opts.files do
