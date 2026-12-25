@@ -450,17 +450,63 @@ private def wcTextFile (locale : WcLocale) (file : String) (gnuSpaces : Bool) : 
             if locale == .utf8 && state.decoder.remaining > 0 && !state.inWord then 1 else 0 }) }
   runByteStream file ByteChunkSize.fourMiB transducer
 
-/-- `wc [-clmwL] [FILE]...` -/
+private inductive WcTotalMode where
+  | automatic | always | onlyTotal | never
+  deriving BEq
+
+private def wcTotalModes : List (String × WcTotalMode) :=
+  [("auto", .automatic), ("always", .always), ("only", .onlyTotal), ("never", .never)]
+
+/-- GNU aligns rows using the combined size of regular inputs, even when
+the byte count or the total row is hidden. Pipes need at least seven places. -/
+private def wcNumberWidth (files : List String) (columns : List WcColumn)
+    (mode : WcTotalMode) : IO Nat := do
+  if mode == .onlyTotal || (files.length == 1 && columns.length == 1) then return 1
+  let mut minimum := 1
+  let mut bytes := 0
+  for file in files do
+    let path : System.FilePath := if file == "-" then "/dev/stdin" else file
+    -- Report missing operands once, when reading them.
+    let .ok md ← path.metadata.toBaseIO | continue
+    if md.type == .file then bytes := bytes + md.byteSize.toNat
+    else minimum := 7
+  return max minimum (toString bytes).length
+
+/-- `wc [-clmwL] [--total=WHEN] [FILE]...` -/
 def runWc : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "wc [OPTION]... [FILE]..." args then
-    return code
-  let (before, positional) := splitDoubleDash args
+  let mut rest := args
   let mut selected : List WcColumn := []
   let mut filesRev : List String := []
-  for a in before do
+  let mut mode := WcTotalMode.automatic
+  while !rest.isEmpty do
+    let a :: more := rest | break
+    rest := more
+    if a == "--" then break
     if a == "-" then
       filesRev := a :: filesRev
     else if a.startsWith "--" then
+      if let some code ← handleMetaFlags prog "wc [OPTION]... [FILE]..." [a] then
+        return code
+      let name := (a.splitOn "=").headD a
+      if name.startsWith "--t" && "--total".startsWith name then
+        let mut value := (a.drop (name.length + 1)).copy
+        if name == a then
+          let arg :: tail := rest | do
+            reportError prog "option '--total' requires an argument"
+            IO.eprintln s!"Try '{prog} --help' for more information."
+            return exitFail
+          value := arg
+          rest := tail
+        let choices := wcTotalModes.filter (fun (key, _) => key.startsWith value)
+        let [(_, chosen)] := choices | do
+          let reason := if choices.isEmpty then "invalid" else "ambiguous"
+          reportError prog s!"{reason} argument '{value}' for '--total'"
+          IO.eprintln "Valid arguments are:"
+          for (key, _) in wcTotalModes do IO.eprintln s!"  - '{key}'"
+          IO.eprintln s!"Try '{prog} --help' for more information."
+          return exitFail
+        mode := chosen
+        continue
       match wcLongColumn? a with
       | some column => selected := column :: selected
       | none =>
@@ -475,7 +521,7 @@ def runWc : Applet := fun prog args => do
             return exitFail
     else
       filesRev := a :: filesRev
-  let files := filesRev.reverse ++ positional
+  let files := filesRev.reverse ++ rest
   let columns :=
     if selected.isEmpty then [.lines, .words, .bytes]
     else ([.lines, .words, .chars, .bytes, .maxLine] : List WcColumn).filter selected.contains
@@ -491,9 +537,13 @@ def runWc : Applet := fun prog args => do
     | false, true => .words
     | false, false => .bytes
   let allFiles := operandsOrStdin files
-  let pick (c : WcCounts) : List Nat :=
-    columns.map (·.value c)
-  let mut rows : List (List Nat × String) := []
+  let width ← wcNumberWidth allFiles columns mode
+  let printCounts (counts : WcCounts) (name : Option String) : IO Unit := do
+    let cells := columns.map fun column => padLeft width ' ' (toString (column.value counts))
+    let suffix := match name with
+      | some label => " " ++ label
+      | none => ""
+    IO.println (" ".intercalate cells ++ suffix)
   let mut total : WcCounts := {}
   let mut status := exitOk
   for file in allFiles do
@@ -513,26 +563,15 @@ def runWc : Applet := fun prog args => do
                  chars := total.chars + counts.chars
                  bytes := total.bytes + counts.bytes
                  maxLine := max total.maxLine counts.maxLine }
-      rows := (pick counts, file) :: rows
+      if mode != .onlyTotal then
+        printCounts counts (if files.isEmpty then none else some file)
     catch e =>
       reportFileError prog file e
       status := exitFail
-  rows := rows.reverse
-  if allFiles.length > 1 && !rows.isEmpty then
-    rows := rows ++ [(pick total, "total")]
-  -- Column width from the largest printed value (GNU does likewise).
-  let largest := rows.foldl (fun m (nums, _) => nums.foldl max m) 0
-  let width :=
-    if columns.length > 1 && allFiles.contains "-" then
-      max 7 (toString largest).length
-    else
-      (toString largest).length
-  for (nums, name) in rows do
-    let cells := " ".intercalate (nums.map (padLeft width ' ' ∘ toString))
-    if name == "-" && files.isEmpty then
-      IO.println cells
-    else
-      IO.println s!"{cells} {name}"
+  if mode == .onlyTotal then
+    printCounts total none
+  else if mode == .always || (mode == .automatic && allFiles.length > 1) then
+    printCounts total (some "total")
   return status
 
 /-- Multicall registration for `wc`. -/
