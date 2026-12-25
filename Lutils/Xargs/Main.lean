@@ -127,9 +127,9 @@ def runXargs : Applet := fun prog args => do
   let fixed := rest.drop 1
   try
     let some s := String.fromUTF8? (← readStdinBytes) | throw (IO.userError "expected UTF-8 input")
+    if delimiter != some "\x00" && s.contains '\x00' then
+      throw (IO.userError "NUL in input argument; use -0 for NUL-separated input")
     let mut items ← if let some sep := delimiter then
-        if sep != "\x00" && s.contains '\x00' then
-          throw (IO.userError "NUL in input argument; use -0 for NUL-separated input")
         let parts := s.splitOn sep
         pure (if s.isEmpty || s.endsWith sep then parts.dropLast else parts)
       else if replace.isSome then pure ((s.splitOn "\n").filter (!·.isEmpty))
