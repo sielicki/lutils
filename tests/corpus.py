@@ -237,12 +237,14 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
         add("freebsd", "tail", f"no-lf-{i}", args, files=[("input", b"a\nb\nc")],
             expected=result, source=ft, marker="no_lf_at_eof_body()")
     from basic_cases import basic_cases
+    from command_cases import extend_corpus
     from family_cases import family_cases
     from implemented_cases import implemented_cases
     out.extend(family_cases())
     out.extend(implemented_cases())
     tracked = tracked_utilities()
-    return permute_locales(out + basic_cases(tracked - {case.util for case in out}), locales)
+    out.extend(basic_cases(tracked - {case.util for case in out}))
+    return permute_locales(extend_corpus(out), locales)
 
 
 def compare_case(binary: Path, case: Case, sources: Path) -> tuple[str, str]:
