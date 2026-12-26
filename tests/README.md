@@ -17,7 +17,22 @@ Remove the entry when fixing a case. Timeouts, signals and broken references
 always fail. The unfiltered CLI run is strict unless passed
 `--known-failures tests/known-failures.txt`.
 
-For commands with partial coverage, add a standalone Python script named
+To expand a command's reference coverage, add `tests/command_cases/NAME.py`
+(use `bracket.py` for `[`). Define a nonempty `CASES` list of `corpus.Case`
+objects. The loader adds these after baseline selection, so a new test
+preserves the command's original input. For example, the following runs one
+input against both GNU and uutils before the locale expansion.
+
+```python
+from command_cases import coreutils
+
+CASES = coreutils("split", "partial", ("-b", "2"), stdin=b"a\x00b")
+```
+
+Use `Case("behavior", ..., reference="util-linux")` for a util-linux reference.
+Check the workflow summary for distinct inputs and the full report for results.
+
+For behavior outside the reference corpus, add a standalone Python script named
 `tests/applets/check_*.py`. CI discovers these after building, passes each
 script the absolute binary path as its first argument, and runs up to four
 scripts concurrently. Use fresh temporary directories for filesystem tests.
