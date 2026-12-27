@@ -19,7 +19,7 @@ as UTF-8 using the repository's fallback for malformed data.
 - `pr` provides single-column pages with simple titles and numbering, `-t`, `-d`, `-f` and page length.
 - `more` streams redirected input before named files, with file headers for multiple inputs. Terminal paging is pending.
 
-- `od` displays byte or little-endian word dumps with `-t x1|x2|o1|o2`, `-A` and `-v`. `hexdump` shares that engine and supports `-C` with ASCII alongside the byte values.
+- `od` streams character and unsigned integer dumps across files. It supports `-t c`, octal, decimal and hex units of 1, 2, 4 or 8 bytes, `--endian`, `-w`, `-A`, `-j`, `-N` and `-v`. `hexdump` supports `-C` with ASCII alongside the byte values.
 
 - `printf` repeats formats containing `%s`, `%c`, `%b`, `%d`, `%i`, `%%` and text escapes.
 - `ptx` builds a keyword-in-context index per line, with `-w` width and `-f` case folding.
