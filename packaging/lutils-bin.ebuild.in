@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+EAPI=8
+
+DESCRIPTION="Standalone Unix utilities written in Lean"
+HOMEPAGE="https://github.com/sielicki/lutils"
+BASE="${HOMEPAGE}/releases/download/v${PV}/lutils-${PV}-linux"
+SRC_URI="
+    amd64? ( ${BASE}-x86_64.tar.zst )
+    arm64? ( ${BASE}-aarch64.tar.zst )
+"
+S="${WORKDIR}"
+
+LICENSE="Apache-2.0 Unicode-3.0"
+SLOT="0"
+KEYWORDS="~amd64 ~arm64"
+BDEPEND="app-arch/zstd"
+RESTRICT="strip"
+QA_PREBUILT="usr/libexec/lutils/*"
+
+src_unpack() {
+    tar --zstd -xf "${DISTDIR}/${A}" || die
+}
+
+src_install() {
+    insinto /usr/share/licenses/lutils
+    doins usr/share/licenses/lutils/*
+    dodir /usr/libexec
+    cp -a usr/libexec/lutils "${ED}/usr/libexec/" || die
+}
