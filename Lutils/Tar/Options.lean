@@ -1,10 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Shared.Common
+import Lutils.Shared.UnixTime
 import Lutils.Shared.Substitution
 
 namespace Lutils.Tar
-
-@[extern "lu_date_parts"] private opaque dateParts (value : @& String) : IO String
 
 structure Transform where
   regex : SedRegex
@@ -118,10 +116,9 @@ def parse (args : List String) : IO Options := do
       continue
     if option.startsWith "--mtime=" then
       let raw := (option.drop "--mtime=".length).copy
-      let value := if raw.endsWith " UTC" then (raw.dropEnd 4).copy ++ "Z" else raw
-      let some seconds := ((← dateParts value).splitOn " ").head?.bind String.toNat?
-        | throw (IO.userError "expected a nonnegative modification time")
-      opts := {opts with mtime := some seconds}
+      let stamp ← UnixTime.parse raw
+      if stamp.seconds < 0 then throw (IO.userError "expected a nonnegative modification time")
+      opts := {opts with mtime := some stamp.seconds.toNat}
       continue
     let arg := if arg.startsWith "--file=" then "-f" ++ (arg.drop "--file=".length).copy
       else if arg.startsWith "--directory=" then "-C" ++ (arg.drop "--directory=".length).copy

@@ -1,12 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- date utility implementation. -/
-import Lutils.Shared.Calendar
+import Lutils.Shared.UnixTime
 
 namespace Lutils
 
 open Std.Time
-
-@[extern "lu_date_parts"] private opaque dateParts (value : @& String) : IO String
 
 private def formatDate (seconds : Int) (nanos format : String) : IO String := do
   let day := seconds / 86400
@@ -59,8 +57,9 @@ private def formatDate (seconds : Int) (nanos format : String) : IO String := do
 def runDate : Applet := TextApplet.run "date [-u] [-Iseconds] [-d DATE] [+FORMAT]" fun args => do
   let opts ← TextApplet.parse args ["-u", "--utc", "-Iseconds", "--iso-8601=seconds"] ["-d", "--date"]
   let value := opts.get "-d" (opts.get "--date" "now")
-  let [raw, nanos] := (← dateParts value).splitOn " " | throw (IO.userError "invalid timestamp")
-  let some seconds := raw.toInt? | throw (IO.userError "invalid timestamp")
+  let stamp ← UnixTime.parse value
+  let seconds := stamp.seconds
+  let nanos := padLeft 9 '0' (toString stamp.nanos.val)
   let iso := opts.has "-Iseconds" || opts.has "--iso-8601=seconds"
   if iso && !opts.operands.isEmpty then throw (IO.userError "multiple output formats")
   let format ← match opts.operands with
