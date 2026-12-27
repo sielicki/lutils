@@ -24,11 +24,11 @@ struct Components {
 extern "C" lean_obj_res lu_tar_member(b_lean_obj_arg name, b_lean_obj_arg source,
                                       b_lean_obj_arg target, b_lean_obj_arg contents,
                                       std::uint32_t mode, std::uint64_t stamp,
-                                      std::uint8_t kind) noexcept {
+                                      std::uint8_t restore, std::uint8_t kind) noexcept {
     using namespace lutils::tar;
     auto result = extract(static_cast<Operation>(kind), Components{name}, Components{source},
                           text(target), {lean_sarray_cptr(contents), lean_sarray_size(contents)},
-                          FileMode{mode}, Modified{stamp});
+                          FileMode{mode}, Modified{stamp, restore != 0});
     if (!result) {
         auto message = lean_mk_string(std::strerror(result.error().code));
         return lean_io_result_mk_error(lean_mk_io_user_error(message));

@@ -207,6 +207,11 @@ with tempfile.TemporaryDirectory() as temporary:
     assert (out / "fresh").stat().st_mode & 0o777 == 0o750
     assert (out / "fresh/tool").stat().st_mode & 0o7777 == 0o755
     assert (out / "fresh/tool").read_bytes() == binary
+    # ZIP still honors the caller's umask and strips all special bits.
+    extract(zip_members((unix_member("masked/", 0o047777), b""),
+                        (unix_member("masked/file", 0o106666), b"data")))
+    assert (out / "masked").stat().st_mode & 0o7777 == 0o755
+    assert (out / "masked/file").stat().st_mode & 0o7777 == 0o644
     extract(zip_members(("private/sub/file", b"data"),
                         (unix_member("private/sub/", 0o040750), b""),
                         (unix_member("private/", 0o040700), b"")))

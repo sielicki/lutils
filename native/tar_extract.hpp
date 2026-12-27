@@ -11,7 +11,7 @@ namespace lutils::tar {
 
 enum class Operation : std::uint8_t { file, hard_link, symlink, directory, finish_directory };
 struct FileMode { std::uint32_t bits; };
-struct Modified { std::uint64_t seconds; };
+struct Modified { std::uint64_t seconds; bool restore = true; };
 
 struct Parent {
     OwnedFd directory;
@@ -50,17 +50,15 @@ struct Parent {
     return false;
 }
 
-constexpr mode_t permissions(FileMode mode, mode_t mask) noexcept {
-    return mode.bits & 0777 & ~mask;
-}
-
 // Only a newly created directory must be finalized after its children.
 // Lean validates link targets against the set of extracted archive members.
 [[nodiscard]] inline Result<bool> extract(Operation op, const auto &name, const auto &source,
                                           std::string_view target,
                                           std::span<const std::uint8_t> data,
                                           FileMode mode, Modified stamp) noexcept {
-    if (op > Operation::finish_directory) return failure(EINVAL);
+    // Lean supplies the final permissions. Reject malformed native calls
+    // before creating any parent directory or file.
+    if (op > Operation::finish_directory || mode.bits > 0777) return failure(EINVAL);
     if (stamp.seconds > static_cast<std::uint64_t>(std::numeric_limits<time_t>::max()))
         return failure(EOVERFLOW);
     auto parent = parent_of(name, op != Operation::finish_directory);
@@ -94,11 +92,11 @@ constexpr mode_t permissions(FileMode mode, mode_t mask) noexcept {
         if (!written) return failure(written.error().code);
     }
     if (op != Operation::directory) {
-        mode_t mask = ::umask(0777);
-        ::umask(mask);
-        timespec times[2] = {{0, UTIME_OMIT}, {static_cast<time_t>(stamp.seconds), 0}};
-        if (::futimens(fd.value, times) || ::fchmod(fd.value, permissions(mode, mask)))
-            return failure();
+        if (stamp.restore) {
+            timespec times[2] = {{0, UTIME_OMIT}, {static_cast<time_t>(stamp.seconds), 0}};
+            if (::futimens(fd.value, times)) return failure();
+        }
+        if (::fchmod(fd.value, static_cast<mode_t>(mode.bits))) return failure();
     }
     auto closed = member->close();
     if (!closed) return failure(closed.error().code);
