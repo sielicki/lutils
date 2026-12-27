@@ -86,8 +86,15 @@ extern "C" Result lu_chmod(Arg path, uint32_t mode) {
     return chmod(lean_string_cstr(path), mode) ? sys_error() : done();
 }
 
-extern "C" Result lu_fifo(Arg path) {
-    return mkfifo(lean_string_cstr(path), 0666) ? sys_error() : done();
+extern "C" Result lu_fifo(Arg path, uint32_t mode, uint8_t exact) {
+    const char *name = lean_string_cstr(path);
+    if (!exact) return mkfifo(name, mode) ? sys_error() : done();
+    // The explicit mode already accounts for the mask. Never chmod a reopened path.
+    mode_t saved = umask(0);
+    int rc = mkfifo(name, mode);
+    int err = errno;
+    umask(saved);
+    return rc ? io_error(err) : done();
 }
 
 // Apply the exact mode at creation. Never chmod through a path that could
