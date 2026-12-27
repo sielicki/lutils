@@ -35,7 +35,9 @@ private def touchArgs (args : List String) : Except String TextApplet.Args := do
       needValue := arg == "--date" || arg == "--reference" || arg == "--time"
     else
       let (flags, rest) := arg.toList.tail.span (fun c => !"drt".toList.contains c)
-      for c in flags do words := words.push ("-" ++ String.singleton c)
+      for c in flags do
+        if c == '-' then throw "invalid option -- '-'"
+        words := words.push ("-" ++ String.singleton c)
       if !rest.isEmpty then
         words := words.push ("-" ++ String.ofList rest)
         needValue := rest.length == 1
@@ -93,6 +95,7 @@ def options (args : List String) : Except String Options := do
 #guard ((options ["--time", "use", "--no-dereference", "--", "-m"]).toOption.map
   (fun o => (o.noFollow, o.access, o.modify, o.files))) == some (true, true, false, ["-m"])
 #guard (options ["--time=ctime", "out"]).toOption.isNone
+#guard (options ["-h-", "-m", "out"]).toOption.isNone
 
 /-- The syscall's nanosecond field receives the full normalized fraction. -/
 theorem nanos_exact (stamp : UnixTime) : stamp.nanos.val.toUInt32.toNat = stamp.nanos.val :=
@@ -108,7 +111,10 @@ private def touchTimes (reference date : String) (noFollow : Bool) : IO (UnixTim
       pure (now, now)
     else do
       let path := System.FilePath.mk reference
-      let metaData ← if noFollow then path.symlinkMetadata else path.metadata
+      let metaData ← try
+        if noFollow then path.symlinkMetadata else path.metadata
+      catch e =>
+        throw (IO.userError s!"failed to get attributes of '{reference}': {describeError e}")
       IO.ofExcept do
         return (← fromFileTime metaData.accessed, ← fromFileTime metaData.modified)
   if date.isEmpty then return times
@@ -127,13 +133,15 @@ def runTouch : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog usage args then return code
   try
     let ⟨files, reference, date, skip, access, modify, noFollow⟩ ← IO.ofExcept (Touch.options args)
+    -- The reference can itself be an output. Resolve it before the first write.
+    let times ← if date.isEmpty && reference.isEmpty then pure none
+      else some <$> Touch.touchTimes reference date noFollow
     let mut code := exitOk
     for file in files do
       try
-        if date.isEmpty && reference.isEmpty then
-          touchPath file 0 0 0 0 true skip access modify noFollow
-        else
-          let (a, m) ← Touch.touchTimes reference date noFollow
+        match times with
+        | none => touchPath file 0 0 0 0 true skip access modify noFollow
+        | some (a, m) =>
           touchPath file a.seconds.toInt64 a.nanos.val.toUInt32 m.seconds.toInt64
             m.nanos.val.toUInt32 false skip access modify noFollow
       catch e =>
