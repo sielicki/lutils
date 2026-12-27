@@ -218,6 +218,15 @@ private def TarEntry.contents (entry : TarEntry) (data : ByteArray) : ByteArray 
       entry.extraction.toOption.isNone
   | _, _ => false
 
+private def tarRegularFile (tag : UInt8) : Bool := tag == 0 || tag == 48
+
+private def tarExactFile (tag : UInt8) (name operand : String) : Bool :=
+  tarRegularFile tag && (name == operand || name == "./" ++ operand)
+
+#guard tarExactFile 0 "control" "control" && tarExactFile 48 "./control" "control"
+#guard !tarExactFile 48 "control/child" "control"
+#guard ([49, 50, 53] : List UInt8).all fun tag => !tarExactFile tag "control" "control"
+
 private def readTar (opts : Tar.Options) (data : ByteArray)
     (select : TarEntry → String → Bool := fun entry => tarMemberMatches entry.name) : IO Unit := do
   let listing := opts.action == 't'
@@ -237,7 +246,7 @@ private def readTar (opts : Tar.Options) (data : ByteArray)
       IO.println (tarDisplayName name)
       continue
     if !extract then
-      if entry.tag == 0 || entry.tag == 48 then writeStdout (entry.contents data)
+      if tarRegularFile entry.tag then writeStdout (entry.contents data)
       continue
     if opts.verbose then IO.println (tarDisplayName name)
     match ← IO.ofExcept entry.extraction with
@@ -265,8 +274,7 @@ private def readTar (opts : Tar.Options) (data : ByteArray)
 /-- Package metadata must be a regular file, never a link or a directory's children. -/
 def Tar.printFile (data : ByteArray) (name : String) : IO Unit :=
   readTar { action := 'x', stdout := true, names := [name] } data fun entry operand =>
-    (entry.tag == 0 || entry.tag == 48) &&
-      (entry.name == operand || entry.name == "./" ++ operand)
+    tarExactFile entry.tag entry.name operand
 
 def runTar : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "tar -c|-x|-t [-f ARCHIVE] [MEMBER]..." args then return code
