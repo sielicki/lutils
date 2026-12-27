@@ -30,6 +30,8 @@ private def edit (format : Format) (path : System.FilePath) : IO Unit := do
 def command (defaultFormat : Format) : Applet := fun prog args =>
   TextApplet.run (prog ++ " [-u|-d] [FILE]...") (fun args => do
     let opts ← TextApplet.parse args ["-u", "-d"] []
+    if opts.has "-u" && opts.has "-d" then
+      throw (IO.userError "conflicting conversion directions")
     let format := match opts.flags.head? with
       | some "-d" => Format.dos
       | some "-u" => Format.unix
