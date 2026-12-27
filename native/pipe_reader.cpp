@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "../ffi.hpp"
+#include "ffi.hpp"
 #include <unistd.h>
 
 // A single read can return a short block while a writer keeps the pipe

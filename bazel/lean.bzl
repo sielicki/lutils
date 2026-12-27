@@ -187,6 +187,12 @@ def lutils_binaries(modules, libraries, applets):
         bindings[module] = ":" + target
 
     _native_objects(
+        name = "pipe_objects",
+        srcs = ["native/pipe_reader.cpp"],
+        headers = ["native/fd.hpp", "native/ffi.hpp"],
+        system = True,
+    )
+    _native_objects(
         name = "tar_objects",
         srcs = ["native/tar_attributes.cpp", "native/tar_extract.cpp"],
         headers = ["native/fd.hpp", "native/tar_extract.hpp"],
@@ -219,6 +225,8 @@ def lutils_binaries(modules, libraries, applets):
         objects = [":posix_objects"] if posix else []
         if name in bindings:
             objects.append(bindings[name])
+        if name == "Lutils.Shared.PipeReader":
+            objects.append(":pipe_objects")
         if name == "Lutils.Tar.Main":
             objects.append(":tar_objects")
         if name == "UnicodeBasic":
