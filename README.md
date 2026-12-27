@@ -479,7 +479,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `killall5` | No | — |
 | BusyBox | `klogd` | No | — |
 | BusyBox | `last` | Yes | Basic case |
-| BusyBox | `less` | No | — |
+| BusyBox | `less` | Yes | Behavior cases |
 | BusyBox | `link` | Yes | GNU/uutils corpus |
 | BusyBox | `linux32` | No | — |
 | BusyBox | `linux64` | No | — |
