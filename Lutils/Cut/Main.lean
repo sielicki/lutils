@@ -236,8 +236,10 @@ private def cutStream (opts : CutOptions) : ByteStreamTransducer ByteArray Unit 
 #guard (parseCutList false "2-3,3-4,6").toOption.bind (fun ranges =>
   processRecord { mode := some .chars, ranges, complement := true, outputDelimiter := some "|".toUTF8 }
     "éabc中de".toUTF8) == some "é|中|e".toUTF8
-#guard (let stream := cutStream { mode := some .chars, ranges := [(1, some 1), (2, none)],
-                                outputDelimiter := some "|".toUTF8 }
+#guard (let stream := cutStream
+          { mode := some .chars
+            ranges := [(1, some 1), (2, none)]
+            outputDelimiter := some "|".toUTF8 }
         let (pending, first) := stream.step stream.initial (ByteArray.mk #[0xc3])
         let (last, second) := stream.step pending (ByteArray.mk #[0xa9, 97, 10, 255, 98])
         first.isEmpty && second == "é|a\n".toUTF8 &&
