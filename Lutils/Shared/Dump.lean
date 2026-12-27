@@ -32,9 +32,9 @@ private def digit (d : Nat) : Char :=
 
 private def digitChars (r : Radix) (n : Nat) (suffix : List Char) : List Char :=
   let chars := digit (n % r.base) :: suffix
-  if h : n < r.base then chars else digitChars r (n / r.base) chars
+  if _small : n < r.base then chars else digitChars r (n / r.base) chars
 termination_by n
-decreasing_by exact r.div_lt n h
+decreasing_by exact r.div_lt n _small
 
 private def digits (r : Radix) (width n : Nat) : String :=
   padLeft width '0' (String.ofList (digitChars r n []))
