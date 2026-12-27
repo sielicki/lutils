@@ -30,7 +30,8 @@ as UTF-8 using the repository's fallback for malformed data.
 - `join` performs an inner join on whitespace fields or a `-t` delimiter, with `-1`, `-2` or `-j` field selection.
 
 - `date` displays UTC now or parses fixed epoch and ISO dates with `-d`. Use `-Iseconds` for an ISO timestamp and `%N` or `%3N` for nanosecond or millisecond fields.
-- `cal` displays a Gregorian month, the current UTC month or a year as stacked months.
+- `cal` displays Gregorian months with optional day-of-year and week numbers.
+  A bare year stacks months, `-y` groups them in quarters, and `-3` includes adjacent months.
 
 - `pathchk` checks static length limits plus `-p` and `-P` portability rules. It does not probe each filesystem.
 - `dircolors` emits sh or csh assignments from a small built-in table or simple keyword and extension rules.
