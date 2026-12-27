@@ -60,7 +60,8 @@ def runCp : Applet := fun prog args => do
     | "-i" | "--interactive" => policy := .interactive
     | "-n" | "--no-clobber" => policy := .noClobber
     | "-u" | "--update" => update := true
-    | "-f" | "--force" | "-v" | "--verbose" => pure ()
+    | "-f" | "--force" => pure ()
+    | "-v" | "--verbose" => attrs := { attrs with verbose := true }
     | _ =>
         reportError prog s!"invalid option -- '{flag}'"
         return exitFail

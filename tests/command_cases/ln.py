@@ -20,4 +20,5 @@ CASES = [
                dirs=("out",), files=(("a", b"one"), ("b", b"two"))),
     Case("gnu", "ln", "replace-hard-link", ("--force", "new", "old"),
          files=(("new", b"a"), ("old", b"b")), hardlinks=(("keep", "old"),)),
+    Case("gnu", "ln", "verbose-quotes", ("-sv", "don't", "with\ttab")),
 ]
