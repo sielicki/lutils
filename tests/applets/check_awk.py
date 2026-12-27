@@ -12,7 +12,10 @@ for args in (["{printNR}"], ["{print $-1}"], ["{print $1,}"], ["{print $2"], ["{
              ["-F", "::", "{print}"], ["{print $0 > file}"], ["{system(\"date\")}"],
              ["-v", "9x=value", "BEGIN {print 1}"], ["-v", "x", "BEGIN {print 1}"],
              ["BEGIN {print 1} END {s +=}"], ['BEGIN {print "unterminated}'],
-             ["NR > {print}"], ["{print 1+}"], ["{print $1} trailing"]):
+             ["NR > {print}"], ["{print 1+}"], ["{print $1} trailing"],
+             ["/abc {print}"], ['BEGIN {print "bad"} /[/ {print}'],
+             ['{gsub(/a/, "b", $2)}'], ['{gsub(/(/, "x")}'], ['{printf "%s %d", $1}'],
+             ['{printf "%n", NR}'], ['{printf "%999999999d", NR}'], ['{printf "%"}']):
     with tempfile.TemporaryFile() as records:
         records.write(b"one two\n")
         records.seek(0)

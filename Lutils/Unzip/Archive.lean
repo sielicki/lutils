@@ -92,6 +92,8 @@ structure Member where
   crc : UInt32
   compressed : Nat
   size : Nat
+  modified : Nat
+  unixMode : Option Nat
 
 private structure Header extends Member where
   offset : Nat
@@ -105,6 +107,10 @@ private def header (data : ByteArray) (pos : Nat) (central : Bool) : Except Stri
   let fields := pos + (if central then 8 else 6)
   let flags ← little data fields 2
   let method ← little data (fields + 2) 2
+  let modified ← little data (fields + 4) 4
+  let unixMode ← if central && data[pos + 5]? == some 3 then
+      some <$> little data (pos + 40) 2
+    else pure none
   let crc := (← little data (fields + 8) 4).toUInt32
   let mut compressed ← little data (fields + 12) 4
   let mut size ← little data (fields + 16) 4
@@ -132,7 +138,8 @@ private def header (data : ByteArray) (pos : Nat) (central : Bool) : Except Stri
       i := i + 8
     if disk == 0xffff then disk ← little values i 4
   if disk != 0 then throw badHeader
-  return { name, flags, method, crc, compressed, size, offset, next := stop + comment, wide }
+  return { name, flags, method, crc, compressed, size, modified, unixMode, offset,
+           next := stop + comment, wide }
 
 -- Streaming writers can omit the signature, even if the CRC equals it.
 private def descriptorEnd (data : ByteArray) (pos : Nat) (entry : Member) (wide : Bool) :

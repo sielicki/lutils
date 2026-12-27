@@ -4,7 +4,7 @@
 // Lean passes Int64 values as their uint64_t bit patterns.
 extern "C" Result lu_touch(Arg path, uint64_t atime, uint32_t ansec, uint64_t mtime,
                            uint32_t mnsec, uint8_t use_now, uint8_t no_create,
-                           uint8_t access, uint8_t modify) noexcept {
+                           uint8_t access, uint8_t modify, uint8_t no_follow) noexcept {
     const char *name = lean_string_cstr(path);
     timespec selected[2] = {{0, UTIME_NOW}, {0, UTIME_NOW}};
     if (!use_now) {
@@ -18,9 +18,11 @@ extern "C" Result lu_touch(Arg path, uint64_t atime, uint32_t ansec, uint64_t mt
     if (!access) selected[0].tv_nsec = UTIME_OMIT;
     if (!modify) selected[1].tv_nsec = UTIME_OMIT;
     const timespec *times = access && modify && use_now ? nullptr : selected;
-    if (utimensat(AT_FDCWD, name, times, 0) == 0) return done();
+    const int flags = no_follow ? AT_SYMLINK_NOFOLLOW : 0;
+    if (utimensat(AT_FDCWD, name, times, flags) == 0) return done();
     if (errno != ENOENT) return sys_error();
     if (no_create) return done();
+    if (no_follow) return sys_error();  // Never open a missing path under -h.
 
     // Follow dangling symlinks without truncating a file created concurrently.
     int fd = open(name, O_WRONLY | O_CREAT | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, 0666);

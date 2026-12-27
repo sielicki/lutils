@@ -25,8 +25,25 @@ private def directive (e : Entry) (c : Char) : IO String := do
     return toString e.md.modified.sec ++ "." ++ String.ofList (List.replicate (9 - ns.length) '0') ++ ns ++ "0"
   | _ => return statDirective (← e.stat) c
 
-/-- Validate the format before visiting any paths or starting a child. -/
-def formatTest (fmt : String) : IO Test := do
+/-- Register the destination for opening after the expression validates.
+Even an unused branch creates its output file before traversal starts. -/
+def fileWriter (path : String) (prepare : IO.Ref (List (IO Unit))) : IO (String → IO Unit) := do
+  let opened ← IO.mkRef (none : Option IO.FS.Stream)
+  let getStream : IO IO.FS.Stream := do
+    if let some stream ← opened.get then return stream
+    let stream ← match path with
+      | "/dev/stdout" => IO.getStdout
+      | "/dev/stderr" => IO.getStderr
+      | _ => IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .write
+    opened.set (some stream)
+    return stream
+  prepare.modify ((getStream *> pure ()) :: ·)
+  return fun text => do
+    let stream ← getStream
+    stream.write text.toUTF8
+    stream.flush
+
+private def parseFormat (fmt : String) : Except String (Array (String × Char) × String) := do
   let mut parts : Array (String × Char) := #[]
   let mut literal := ""
   let mut rest := fmt.toList
@@ -38,7 +55,7 @@ def formatTest (fmt : String) : IO Test := do
       rest := more
     | '%' :: c :: more =>
       unless "%pPHfhsndiDm".toList.contains c do
-        throw (IO.userError s!"unsupported find format %{c}")
+        throw s!"unsupported find format %{c}"
       parts := parts.push (literal, c)
       literal := ""
       rest := more
@@ -49,23 +66,31 @@ def formatTest (fmt : String) : IO Test := do
         | 'r' => pure '\r'
         | 't' => pure '\t'
         | '\\' => pure '\\'
-        | _ => throw (IO.userError "unsupported escape in find format")
+        | _ => throw "unsupported escape in find format"
       literal := literal.push value
       rest := more
-    | ['%'] | ['\\'] => throw (IO.userError "incomplete find format")
+    | ['%'] | ['\\'] => throw "incomplete find format"
     | c :: more =>
       literal := literal.push c
       rest := more
     | [] => break
+  return (parts, literal)
+
+#guard (parseFormat "%P\\0%T@\\n").toOption == some (#[("", 'P'), ("\x00", 'T')], "\n")
+#guard (parseFormat "trailing%").toOption.isNone
+
+/-- Compile the format once, independently of the output destination. -/
+def formatTest (fmt : String) (write : String → IO Unit := putStr) : IO Test := do
+  let (parts, literal) ← IO.ofExcept (parseFormat fmt)
   return fun e => do
     let mut output := ""
     for (s, c) in parts do
       output := output ++ s ++ (← directive e c)
-    putStr (output ++ literal)
+    write (output ++ literal)
     return true
 
-def printTest (term : String) : Test := fun e => do
-  putStr (e.path.toString ++ term)
+def printTest (term : String) (write : String → IO Unit := putStr) : Test := fun e => do
+  write (e.path.toString ++ term)
   return true
 
 

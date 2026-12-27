@@ -17,7 +17,7 @@ as UTF-8 using the repository's fallback for malformed data.
   `-s` or `--spaces` breaks after the last blank that fits and keeps the blank.
 
 - `nl` numbers all lines, nonblank lines, no lines or lines matching a basic regular expression (`-b pBRE`). It supports left alignment (`-n ln`), right alignment (`-n rn`), zero padding (`-n rz`) and custom width, separator, start and increment.
-- `pr` provides single-column pages with simple titles and numbering, `-t`, `-d`, `-f` and page length.
+- `pr` preserves input bytes and balances columns per page. It supports `-COLUMNS`, `-a`, `-w`, `-s`, `-o`, `-T`, `-t`, `-d`, `-n`, `-f`, `-h` and `-l`.
 - `more` streams redirected input before named files, with file headers for multiple inputs. Terminal paging is pending.
 
 - `od` streams character and unsigned integer dumps across files. It supports `-t c`, octal, decimal and hex units of 1, 2, 4 or 8 bytes, `--endian`, `-w`, `-A`, `-j`, `-N` and `-v`. `hexdump` supports `-C` with ASCII alongside the byte values.
@@ -38,5 +38,5 @@ as UTF-8 using the repository's fallback for malformed data.
 
 - `sed` accepts `-n`, repeated `-e`, numeric, regex and `$` addresses, ranges including `/pattern/,+N`, nested command groups, `p`, `d`, `q`, `a`, `i`, `c` and substitutions. Patterns use POSIX basic regular expressions by default, extended with `-E` or `-r`. An empty substitution pattern reuses the last evaluated regex for replacements without capture references. Use `&` for the whole match or `\1` through `\9` for captures. The `g` and `p` flags can be combined. `-i[SUFFIX]` and `--in-place[=SUFFIX]` edit regular UTF-8 files in memory, replacing each path by rename. An optional suffix saves the original. Edits preserve ordinary permission bits and clear set-ID bits.
 
-- `diff` supports recursive directory comparisons (`-r`), brief mode, and a single changed region per text file in normal or unified format. `-ur` emits a patch with timestamps and up to three surrounding lines of context. `-b` checks whitespace-normalized equality.
+- `diff` reports a single changed region per text file in normal, unified (`-u`, `-U N`) or context (`-c`, `-C N`) format. The latter two default to three surrounding lines and accept header labels with `-L`. Use `-i` for case, `-b` for whitespace runs, `-w` for all spacing and `-Z` for trailing space. A region is skipped when all changes are blank (`-B`) or match a supplied basic regular expression (`-I`). Recursive comparisons (`-r`) support basename exclusions (`-x`), and `-q` reports only which files differ.
 - `sdiff` compares corresponding line numbers with a configurable display width and optional common-line suppression. These tools do not compute a minimal edit script.

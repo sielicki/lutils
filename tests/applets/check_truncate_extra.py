@@ -28,9 +28,20 @@ with tempfile.TemporaryDirectory() as work:
     assert existing.read_bytes() == b"ab\0\0"
     assert not (root / "absent").exists()
 
+    for options in [
+        ("--size=%0",), ("-s/0",), ("-s", "8EiB"), ("-s+1bad",),
+        ("-r", "missing"), ("-r", "existing", "-s", "1"),
+        ("-o", "--reference=existing"), ("-s+1", "--size=bad"),
+    ]:
+        run(*options, "absent", "existing", status=1)
+        assert not (root / "absent").exists()
+        assert existing.read_bytes() == b"ab\0\0"
+
     (root / "alias").symlink_to("existing")
     run("-c", "-s", "0", "alias", status=1)
+    run("-os+1", "alias", status=1)
     assert existing.read_bytes() == b"ab\0\0"
     (root / "second").hardlink_to(existing)
     run("--no-create", "-s", "0", "second", status=1)
+    run("--size=-1", "second", status=1)
     assert existing.read_bytes() == b"ab\0\0"

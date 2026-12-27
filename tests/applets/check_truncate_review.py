@@ -46,4 +46,8 @@ with tempfile.TemporaryDirectory() as work:
     run(candidate, "-s", "2", "dangling", "actual", status=1)
     assert not (root / "missing").exists()
     assert (root / "actual").read_bytes() == b"pr"
+    # A FIFO's size field does not describe its contents. Reject it before opening outputs.
+    run(candidate, "-r", "pipe", "actual", "missing", status=1)
+    assert (root / "actual").read_bytes() == b"pr"
+    assert not (root / "missing").exists()
     run(candidate, "-c", "-s", str(2**64 + 1), "missing", status=1)

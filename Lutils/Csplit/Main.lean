@@ -1,14 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Csplit.Options
 import Lutils.Grep.Regex
 
 namespace Lutils
 
 namespace Csplit
-
-def operands (args : List String) : Except String (String × String) := do
-  let [file, pattern] := args | throw "expected FILE PATTERN"
-  if file.startsWith "-" && file != "-" then throw "unsupported option"
-  return (file, pattern)
 
 /-- Only a regex needs to copy the line bytes. -/
 private def selector (data : ByteArray) (pattern : String) :
@@ -20,35 +16,56 @@ private def selector (data : ByteArray) (pattern : String) :
   return fun _ start stop => regex.matches (data.extract start stop)
 
 /-- A cut points to an existing line, even when the last line has no newline. -/
-structure Cut (data : ByteArray) where
+structure LineStart (data : ByteArray) where
   pos : Nat
   valid : pos < data.size
   lineStart : pos = 0 ∨ data[pos - 1]'(by omega) = 10
 
+structure Cut (data : ByteArray) extends LineStart data where
+  after : Nat
+  bounds : pos < after ∧ after ≤ data.size
+
+/-- Record the end of the selected line while scanning, including its LF if present. -/
+private def scan (data : ByteArray) (test : Nat → Nat → Nat → Bool)
+    (line : Nat) (start : LineStart data) (i : Nat) (lo : start.pos ≤ i) : Except String (Cut data) :=
+  if h : i < data.size then
+    if lf : data[i] = 10 then
+      if test line start.pos i then .ok ⟨start, i + 1, by omega⟩
+      else if next : i + 1 < data.size then
+        scan data test (line + 1) ⟨i + 1, next, Or.inr lf⟩ (i + 1) (Nat.le_refl _)
+      else .error "split point not found"
+    else scan data test line start (i + 1) (by omega)
+  else if test line start.pos data.size then
+    .ok ⟨start, data.size, start.valid, Nat.le_refl _⟩
+  else .error "split point not found"
+termination_by data.size - i
+decreasing_by all_goals omega
+
 def findCut (data : ByteArray) (pattern : String) : Except String (Cut data) := do
   let test ← selector data pattern
   if nonempty : 0 < data.size then
-    let mut cut : Cut data := ⟨0, nonempty, Or.inl rfl⟩
-    let mut line := 1
-    for h : i in [:data.size] do
-      if lf : data[i]'h.2.1 = 10 then
-        if test line cut.pos i then return cut
-        if next : i + 1 < data.size then
-          cut := ⟨i + 1, next, Or.inr lf⟩
-          line := line + 1
-        else throw "split point not found"
-    if test line cut.pos data.size then return cut
-  throw "split point not found"
+    scan data test 1 ⟨0, nonempty, Or.inl rfl⟩ 0 (Nat.le_refl _)
+  else throw "split point not found"
 
 def Cut.first {data : ByteArray} (cut : Cut data) : ByteArray := data.extract 0 cut.pos
 
 def Cut.second {data : ByteArray} (cut : Cut data) : ByteArray := data.extract cut.pos data.size
+
+def Cut.remainder {data : ByteArray} (cut : Cut data) : ByteArray := data.extract cut.after data.size
 
 theorem Cut.partition {data : ByteArray} (cut : Cut data) :
     cut.first ++ cut.second = data := by
   unfold Cut.first Cut.second
   rw [← ByteArray.extract_eq_extract_append_extract _ (Nat.zero_le cut.pos) (Nat.le_of_lt cut.valid)]
   simp
+
+/-- Reinserting just the suppressed record between the two pieces restores the input. -/
+theorem Cut.suppressed_partition {data : ByteArray} (cut : Cut data) :
+    cut.first ++ data.extract cut.pos cut.after ++ cut.remainder = data := by
+  unfold Cut.remainder
+  rw [ByteArray.append_assoc,
+    ← ByteArray.extract_eq_extract_append_extract _ (Nat.le_of_lt cut.bounds.1) cut.bounds.2]
+  exact cut.partition
 
 /-- Both reported counts are exact and the selected line makes the second file nonempty. -/
 theorem Cut.sizes {data : ByteArray} (cut : Cut data) :
@@ -58,11 +75,20 @@ theorem Cut.sizes {data : ByteArray} (cut : Cut data) :
   simp only [Cut.first, Cut.second, ByteArray.size_extract]
   omega
 
-#guard (operands ["-", "2"]).toOption == some ("-", "2")
-#guard (operands ["--", "2"]).toOption.isNone
-#guard ((findCut (ByteArray.mk #[255, 0, 10, 10, 97]) "3").toOption.map Cut.pos) == some 4
-#guard ((findCut "é\n\ntail".toUTF8 "/^$/").toOption.map Cut.pos) == some 3
-#guard ((findCut "one\ntwo".toUTF8 "/two$/").toOption.map Cut.pos) == some 4
+/-- Elide empty pieces before assigning consecutive output numbers. -/
+def Cut.pieces {data : ByteArray} (cut : Cut data) (suppress elide : Bool) : List ByteArray :=
+  let chunks := [cut.first, if suppress then cut.remainder else cut.second]
+  if elide then chunks.filter (fun b => !b.isEmpty) else chunks
+
+#guard (options ["-", "2"]).toOption.any fun cfg => cfg.file == "-" && cfg.pattern == "2"
+#guard ((findCut (ByteArray.mk #[255, 0, 10, 10, 97]) "3").toOption.map (·.pos)) == some 4
+#guard ((findCut "é\n\ntail".toUTF8 "/^$/").toOption.map (·.pos)) == some 3
+#guard ((findCut "one\ntwo".toUTF8 "/two$/").toOption.map (·.pos)) == some 4
+#guard (findCut "one\ntwo".toUTF8 "2").toOption.any fun cut =>
+  cut.pieces true false == ["one\n".toUTF8, ByteArray.empty]
+#guard (findCut "\nrest".toUTF8 "/^$/").toOption.any fun cut =>
+  cut.pieces true true == ["rest".toUTF8]
+#guard (findCut "only".toUTF8 "1").toOption.any fun cut => (cut.pieces true true).isEmpty
 #guard (findCut "one\n".toUTF8 "2").toOption.isNone
 #guard (findCut ByteArray.empty "1").toOption.isNone
 #guard match findCut ByteArray.empty "/[/" with
@@ -73,19 +99,19 @@ end Csplit
 
 /-- Split before the first selected line, preserving the original bytes. -/
 def runCsplit : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "csplit FILE LINE|/PATTERN/" args then return code
+  let usage := "csplit [-sqz] [-f PREFIX] [-n DIGITS] [-b FORMAT] [--suppress-matched] FILE LINE|/PATTERN/"
+  if let some code ← handleMetaFlags prog usage args then return code
   try
-    let (file, pattern) ← IO.ofExcept (Csplit.operands args)
-    let data ← readOperandBytes file
-    let cut ← IO.ofExcept (Csplit.findCut data pattern)
-    let first ← IO.FS.Handle.mk "xx00" .writeNew
-    let second ← IO.FS.Handle.mk "xx01" .writeNew
-    first.write cut.first
-    first.flush
-    second.write cut.second
-    second.flush
-    IO.println cut.pos
-    IO.println (data.size - cut.pos)
+    let opts ← IO.ofExcept (Csplit.options args)
+    let data ← readOperandBytes opts.file
+    let cut ← IO.ofExcept (Csplit.findCut data opts.pattern)
+    let pieces := cut.pieces opts.suppress opts.elide
+    let outputs ← pieces.zipIdx.mapM fun (_, index) =>
+      IO.FS.Handle.mk (opts.stem ++ opts.suffix.render index) .writeNew
+    for handle in outputs, bytes in pieces do
+      handle.write bytes
+      handle.flush
+      unless opts.quiet do IO.println bytes.size
     return exitOk
   catch e =>
     reportError prog (describeError e)
