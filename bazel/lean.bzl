@@ -170,6 +170,7 @@ def lutils_binaries(modules, libraries, applets):
         headers = ["native/fd.hpp", "native/tar_extract.hpp"],
         system = True,
     )
+    _native_objects(name = "time_objects", srcs = ["native/time.cpp"], system = True)
     _native_objects(
         name = "posix_objects",
         srcs = [
@@ -197,6 +198,8 @@ def lutils_binaries(modules, libraries, applets):
         objects = [":posix_objects"] if posix else []
         if name == "Lutils.Shared.Compression":
             objects.append(":filter_objects")
+        if name == "Lutils.Time.Main":
+            objects.append(":time_objects")
         if name == "Lutils.Tar.Main":
             objects.append(":tar_objects")
         if name == "UnicodeBasic":
