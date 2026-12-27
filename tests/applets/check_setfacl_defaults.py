@@ -13,10 +13,10 @@ def raw(*entries):
     return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *entry) for entry in entries)
 
 
-def run(*args):
+def run(*args, status=0):
     result = subprocess.run([sys.argv[1], "setfacl", *args],
                             capture_output=True, timeout=5)
-    assert result.returncode == 0 and not result.stderr, result
+    assert result.returncode == status and bool(result.stderr) == bool(status), result
     return result.stdout
 
 
@@ -32,6 +32,17 @@ with tempfile.TemporaryDirectory() as tmp:
     link.symlink_to(folder)
     os.setxattr(folder, access, masked)
     os.setxattr(folder, default, masked)
+
+    assert not run("-d", "-b", link, status=1)
+    assert os.getxattr(folder, access) == os.getxattr(folder, default) == masked
+
+    file = Path(tmp, "file")
+    file.touch()
+    os.setxattr(file, access, masked)
+    for flags in ([], ["--test"]):
+        assert not run(*flags, "-m", "u::rw-,d:g::rwx", file, status=1)
+        assert os.getxattr(file, access) == masked
+        assert file.stat().st_mode & 0o777 == 0o740
 
     assert run("--test", "-m", "u::rw-,d:g::rwx", link)
     assert os.getxattr(folder, access) == os.getxattr(folder, default) == masked

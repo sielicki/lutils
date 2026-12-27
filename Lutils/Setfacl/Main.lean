@@ -33,6 +33,8 @@ private def parseArgs (args : List String) : Except String Request := do
   let clear := opts.has "-k" || opts.has "--remove-default"
   let defaults := opts.has "-d" || opts.has "--default" || opts.options.any (·.1 == "-dm")
   let noMask := opts.has "-n" || opts.has "--no-mask" || opts.options.any (·.1 == "-nm")
+  -- -b clears both lists. Do not silently broaden a default-only request.
+  if all && defaults then throw "cannot combine --default and --remove-all"
   let action ← match opts.options with
     | [] =>
       if all then pure Action.removeAll
@@ -56,6 +58,7 @@ private def parseArgs (args : List String) : Except String Request := do
 #guard parseArgs ["-dm", "u::rwx", "dir"] =
   .ok {action := .modify "u::rwx", paths := ["dir"], defaults := true}
 #guard (parseArgs ["-k"]).toOption.isNone
+#guard (parseArgs ["-d", "-b", "dir"]).toOption.isNone
 
 private structure Changes (α : Type) where
   access : List (Entry α) := []
@@ -186,7 +189,7 @@ def run (args : List String) : IO Unit := do
 end Setfacl
 
 def runSetfacl : Applet :=
-  Posix.command "setfacl [-nd] [--test] (-b | -k | -m ACL | --set=ACL | --set-file=SOURCE) FILE..."
+  Posix.command "setfacl [--test] (-b | -k | [-n] [-d] (-m ACL | --set=ACL | --set-file=SOURCE)) FILE..."
     Setfacl.run
 
 /-- Standalone entry point for `setfacl`. -/

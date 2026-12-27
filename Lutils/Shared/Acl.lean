@@ -63,6 +63,11 @@ def updateAcls (path : String) (includeDefaults testOnly : Bool)
     let (access, defaults) ← IO.ofExcept (edit oldAccess oldDefault)
     let accessChange := if access == oldAccess then none else some access
     let defaultChange := if defaults == oldDefault then none else some defaults
+    -- Reject a default on a regular file before a mixed edit can change
+    -- the access ACL. Previews and writes check the same target.
+    if defaultChange.isSome && !defaults.isEmpty then
+      if FileStat.kind (← FileStat.read pinned true).mode != 'd' then
+        Posix.invalid "Only directories can have default ACLs"
     unless testOnly do
       if let some entries := accessChange then write pinned entries
       if let some entries := defaultChange then
@@ -70,8 +75,6 @@ def updateAcls (path : String) (includeDefaults testOnly : Bool)
         if entries.isEmpty then
           Xattr.write pinned key none false
         else
-          if FileStat.kind (← FileStat.read pinned true).mode != 'd' then
-            Posix.invalid "Only directories can have default ACLs"
           let some data := encode entries | Posix.invalid "Invalid argument"
           Xattr.write pinned key (some data) false
     return (accessChange, defaultChange)
