@@ -124,7 +124,8 @@ private theorem optionValue_accepted (spec : List Char) (key : Char) :
   | .ok (.scan spec args _) => spec == "b:" && args == ["-b", "--"]
   | _ => false
 
-private def checkScan (spec : String) (args : List String) (flags : List String := []) :=
+private def checkScan (spec : String) (args : List String) (flags : List String := []) :
+    (UInt32 × Option (List String)) × Array String :=
   let collect (msg : String) : StateM (Array String) Unit := modify (·.push msg)
   (scan collect spec args { flags }).run #[]
 
