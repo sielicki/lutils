@@ -208,11 +208,6 @@ def launch (request : Launch) (args : List String) : IO Unit := do
   | .nohup => execNohup cmd
   | .chroot dir => execChroot dir cmd
 
-@[extern "lu_blockdev"] opaque deviceQuery (query dev : @& String) : IO String
-@[extern "lu_mount_op"] opaque mountOp (op path : @& String) : IO Unit
-
-@[extern "lu_terminal"] opaque terminal (op : @& String) : IO String
-
 @[extern "lu_access_acl"] opaque accessAcl (path spec : @& String) : IO String
 
 def replaceAcl (spec : String) (paths : List String) : IO Unit := do
