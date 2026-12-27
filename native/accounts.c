@@ -78,6 +78,26 @@ Result lu_account_info(Arg name) {
     return r;
 }
 
+// Keep the host-specific record layout here. Only RUN_LVL encodes levels
+// in the PID field. A missing or incomplete record means unknown.
+Result lu_runlevel(Arg path) {
+#ifdef __linux__
+    FILE *file = fopen(lean_string_cstr(path), "rb");
+    if (file) {
+        struct utmpx entry;
+        while (fread(&entry, sizeof entry, 1, file) == 1) {
+            if (entry.ut_type != RUN_LVL) continue;
+            fclose(file);
+            lean_object *some = lean_alloc_ctor(1, 1, 0);
+            lean_ctor_set(some, 0, lean_box_uint32((uint32_t)entry.ut_pid));
+            return lean_io_result_mk_ok(some);
+        }
+        fclose(file);
+    }
+#endif
+    return lean_io_result_mk_ok(lean_box(0));
+}
+
 Result lu_sessions(Arg path) {
 #ifdef __linux__
     FILE *f = fopen(lean_string_cstr(path), "rb");
