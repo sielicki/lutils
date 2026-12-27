@@ -6,6 +6,8 @@ from corpus import Case
 CASES = [
     Case("behavior", "hexdump", "empty-input", args=("-C",),
          reference="util-linux"),
+    Case("behavior", "hexdump", "empty-octal", args=("-b",),
+         reference="util-linux"),
     Case("behavior", "hexdump", "canonical-all-bytes", args=("--canonical",),
          stdin=bytes(range(256)), reference="util-linux"),
     Case("behavior", "hexdump", "canonical-nine-byte-tail", args=("-C",),
@@ -21,6 +23,8 @@ CASES = [
          reference="util-linux"),
     Case("behavior", "hexdump", "hex-odd-byte", args=("--two-bytes-hex",),
          stdin=b"\x00\x80\xff\x7f\x34\x12\xff", reference="util-linux"),
+    Case("behavior", "hexdump", "hex-full-row", args=("-x",),
+         stdin=bytes(range(16)), reference="util-linux"),
     Case("behavior", "hexdump", "octal-no-squeezing", args=("-b", "-v"),
          stdin=b"\x00\x07\x08\x3f\x40\x7f\x80\xff" * 6, reference="util-linux"),
     Case("behavior", "hexdump", "octal-partial-repeat", args=("--one-byte-octal",),
