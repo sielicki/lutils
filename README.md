@@ -270,9 +270,10 @@ A basic case may exercise only argument validation. The
 
 `grep` currently supports streaming fixed-string search and a byte-oriented
 BRE/ERE subset (anchors, dot, brackets, repetition, and top-level alternation),
-plus common selection and output flags. Grouping, back-references, interval
-repetition, PCRE, recursive traversal, binary-file policy, and locale-aware
-case folding remain outside the implemented subset.
+plus recursive traversal (`-r`, `-R`), filename globs (`--include`, `--exclude`,
+`--exclude-dir`) and NUL-delimited filenames (`-Z`). Grouping, back-references,
+interval repetition, PCRE, binary-file policy, and locale-aware case folding
+remain outside the implemented subset.
 
 Run `nix develop --command python3 tests/conformance.py` for the expanded
 corpus, or `nix develop --command uv run tests/performance.py` for benchmarks. See
