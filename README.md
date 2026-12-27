@@ -502,7 +502,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `lsmod` | No | — |
 | BusyBox | `lsof` | No | — |
 | BusyBox | `lspci` | No | — |
-| BusyBox | `lsscsi` | No | — |
+| BusyBox | `lsscsi` | Yes | Behavior cases |
 | BusyBox | `lsusb` | No | — |
 | BusyBox | `lzcat` | No | — |
 | BusyBox | `lzma` | No | — |
