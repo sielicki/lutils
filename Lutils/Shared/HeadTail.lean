@@ -91,7 +91,7 @@ theorem countMode_error (flag : Char) (s : String) (err : HeadTailError) :
     countMode flag s = .error err ↔
       parseCount (if flag == 'n' then "lines" else "bytes") s = .error err := by
   unfold countMode
-  by_cases h : flag == 'n' <;> simp only [h, if_true, if_false, Except.map_eq_error]
+  cases (flag == 'n') <;> simp
 
 /-- Accumulate files in reverse until the first option terminator. -/
 def parseHeadTail (kind : HeadTailKind) (args : List String) : Except HeadTailError HeadTailOpts :=
