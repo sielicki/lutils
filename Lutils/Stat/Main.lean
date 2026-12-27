@@ -3,15 +3,6 @@ import Lutils.Shared.Calendar
 namespace Lutils
 
 
-private def statTime (time : IO.FS.SystemTime) : String :=
-  let day := Std.Time.PlainDate.ofEpochDay (.ofInt (time.sec / 86400))
-  let two := fun n : Nat => padLeft 2 '0' (toString n)
-  let date := padLeft 4 '0' (toString day.year.toInt) ++ "-" ++
-    padLeft 2 '0' (toString day.month.val) ++ "-" ++ padLeft 2 '0' (toString day.day.val)
-  let sec := (time.sec % 86400).toNat
-  let clock := two (sec / 3600) ++ ":" ++ two (sec / 60 % 60) ++ ":" ++ two (sec % 60)
-  date ++ " " ++ clock ++ "." ++ padLeft 9 '0' (toString time.nsec) ++ " +0000"
-
 private def statEscapes (fmt : String) : String := Id.run do
   let mut out := ""
   let mut escape := false
@@ -37,8 +28,8 @@ private def formatStat (fmt name : String) (md : IO.FS.Metadata) : Except String
         | 's' => pure (toString md.byteSize)
         | 'n' => pure name
         | 'h' => pure (toString md.numLinks)
-        | 'y' => pure (statTime md.modified)
-        | 'x' => pure (statTime md.accessed)
+        | 'y' => pure (Calendar.fileTime md.modified)
+        | 'x' => pure (Calendar.fileTime md.accessed)
         | 'Y' => pure (toString md.modified.sec)
         | 'X' => pure (toString md.accessed.sec)
         | 'F' =>

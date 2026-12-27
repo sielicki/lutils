@@ -1,5 +1,6 @@
 """Positive smoke checks for the initial text applets, run after the CI build."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,8 @@ def check(*args, data=b"", out=b"", code=0, files=None):
     with tempfile.TemporaryDirectory() as work:
         for name, content in (files or {}).items():
             Path(work, name).write_bytes(content)
+            if args[0] == "diff":
+                os.utime(Path(work, name), ns=(0, 0))
         proc = subprocess.run([BINARY, *args], input=data, capture_output=True,
                               cwd=work, timeout=10)
         if (proc.returncode, proc.stdout, proc.stderr) != (code, out, b""):
@@ -66,5 +69,7 @@ check("sed", "-e", "1d", "-e", "s/a/A/g", data=b"a\naba\na", out=b"AbA\nA")
 files = {"a": b"same\none\n", "b": b"same\ntwo\n"}
 check("diff", "a", "b", files=files, code=1, out=b"2c2\n< one\n---\n> two\n")
 check("diff", "-u", "a", "b", files=files, code=1,
-      out=b"--- a\n+++ b\n@@ -1,2 +1,2 @@\n same\n-one\n+two\n")
+      out=b"--- a\t1970-01-01 00:00:00.000000000 +0000\n"
+          b"+++ b\t1970-01-01 00:00:00.000000000 +0000\n"
+          b"@@ -1,2 +1,2 @@\n same\n-one\n+two\n")
 check("sdiff", "-s", "-w", "15", "a", "b", files=files, code=1, out=b"one    | two\n")

@@ -1,5 +1,5 @@
-/- Usage: diff [-i|--ignore-case] [-b] [-q|--brief] [-u] [--label NAME]... FILE1 FILE2 -/
-import Lutils.Shared.TextApplet
+/- Usage: diff [-i|--ignore-case] [-b] [-q|--brief] [-ur] [--label NAME]... FILE1 FILE2 -/
+import Lutils.Shared.Calendar
 
 namespace Lutils
 
@@ -8,8 +8,8 @@ private def diffRange (base n : Nat) : String :=
   else if n == 1 then toString (base + 1)
   else s!"{base + 1},{base + n}"
 
-private def unifiedRange (n : Nat) : String :=
-  if n == 0 then "0,0" else if n == 1 then "1" else s!"1,{n}"
+private def unifiedRange (start n : Nat) : String :=
+  if n == 0 then s!"{start},0" else if n == 1 then toString (start + 1) else s!"{start + 1},{n}"
 
 /-- Compare normalized lines while keeping their original spelling for output. -/
 private def diffKeys (lines : Array String) (ignoreCase ignoreSpace : Bool) : Array String :=
@@ -32,8 +32,10 @@ private def diffText (left right : Array String) (beginAt shared : Nat) (unified
   let removed := left.size - beginAt - shared
   let added := right.size - beginAt - shared
   if unified then
-    putStr s!"@@ -{unifiedRange left.size} +{unifiedRange right.size} @@\n"
-    for line in left.extract 0 beginAt do putStr (" " ++ line)
+    let start := beginAt - 3
+    let context := min 3 beginAt + min 3 shared
+    putStr s!"@@ -{unifiedRange start (context + removed)} +{unifiedRange start (context + added)} @@\n"
+    for line in left.extract start beginAt do putStr (" " ++ line)
   else
     let kind := if removed == 0 then "a" else if added == 0 then "d" else "c"
     putStr (diffRange beginAt removed ++ kind ++ diffRange beginAt added ++ "\n")
@@ -43,7 +45,7 @@ private def diffText (left right : Array String) (beginAt shared : Nat) (unified
   for line in right.extract beginAt (beginAt + added) do
     putStr ((if unified then "+" else "> ") ++ line)
   if unified then
-    for line in left.extract (left.size - shared) left.size do putStr (" " ++ line)
+    for line in left.extract (left.size - shared) (left.size - shared + min 3 shared) do putStr (" " ++ line)
 
 private def diffLines (text : String) : Array String := Id.run do
   let (lines, terminated) := linesOf text
@@ -54,27 +56,99 @@ private def diffLines (text : String) : Array String := Id.run do
     result := result.push (line ++ ending)
   return result
 
+open System (FilePath)
+
+private def diffFile (a b : String) (opts : TextApplet.Args) (heading : String) : IO UInt32 := do
+  let x ← readOperandBytes a
+  let y ← readOperandBytes b
+  if x == y then return exitOk
+  let brief := opts.has "-q" || opts.has "--brief"
+  if x.data.contains 0 || y.data.contains 0 then
+    if brief then IO.println s!"Files {a} and {b} differ"
+    else IO.println s!"Binary files {a} and {b} differ"
+    return exitFail
+  let left := diffLines (decodeLossy x)
+  let right := diffLines (decodeLossy y)
+  let ignoreCase := opts.has "-i" || opts.has "--ignore-case"
+  let leftKeys := diffKeys left ignoreCase (opts.has "-b")
+  let rightKeys := diffKeys right ignoreCase (opts.has "-b")
+  if leftKeys == rightKeys then return exitOk
+  if brief then
+    putStr s!"Files {a} and {b} differ\n"
+  else
+    if !heading.isEmpty then IO.println s!"diff {heading} {a} {b}"
+    if opts.has "-u" then
+      let labels := opts.options.reverse.map Prod.snd
+      let label := fun (name : String) (i : Nat) => do
+        if let some s := labels[i]? then return s
+        if name == "-" then return name
+        let timestamp := (← (FilePath.mk name).metadata).modified
+        return name ++ "\t" ++ Calendar.fileTime timestamp
+      let original ← label a 0
+      let revised ← label b 1
+      putStr s!"--- {original}\n+++ {revised}\n"
+    let (beginAt, shared) := diffBounds leftKeys rightKeys
+    diffText left right beginAt shared (opts.has "-u")
+  return exitFail
+
+private def children (dir : FilePath) : IO (List String) := do
+  return ((← dir.readDir).toList.map (·.fileName)).mergeSort
+
+/-- Merge two sorted directory listings. Report missing entries only at the
+first unmatched level and stop cycles through links to ancestor directories. -/
+private partial def diffTree (a b : FilePath) (opts : TextApplet.Args)
+    (flags : String) (parents : List (FilePath × FilePath)) : IO UInt32 := do
+  let here := (← IO.FS.realPath a, ← IO.FS.realPath b)
+  if parents.contains here then throw (IO.userError "recursive directory loop")
+  let mut left ← children a
+  let mut right ← children b
+  let mut result := exitOk
+  while !left.isEmpty || !right.isEmpty do
+    let x := left.headD ""
+    let y := right.headD ""
+    if right.isEmpty || (!left.isEmpty && x < y) then
+      IO.println s!"Only in {a}: {x}"
+      left := left.tail
+      result := exitFail
+    else if left.isEmpty || y < x then
+      IO.println s!"Only in {b}: {y}"
+      right := right.tail
+      result := exitFail
+    else
+      left := left.tail
+      right := right.tail
+      let p := a / x
+      let q := b / y
+      let pType := (← p.metadata).type
+      let qType := (← q.metadata).type
+      if pType == .dir && qType == .dir then
+        if (← diffTree p q opts flags (here :: parents)) != exitOk then result := exitFail
+      else if pType == .file && qType == .file then
+        if (← diffFile p.toString q.toString opts flags) != exitOk then result := exitFail
+      else if pType == .dir || qType == .dir then
+        let kind := fun (ty : IO.FS.FileType) => if ty == .dir then "directory" else "regular file"
+        IO.println s!"File {p} is a {kind pType} while file {q} is a {kind qType}"
+        result := exitFail
+      else throw (IO.userError "cannot compare special files")
+  return result
+
+private def expandDiffFlags (arg : String) : List String :=
+  if arg.startsWith "-" && arg.length > 2 &&
+      arg.toList.tail.all (fun c => "rubiq".toList.contains c) then
+    arg.toList.tail.map (fun c => "-" ++ String.singleton c)
+  else [arg]
+
 def runDiff : Applet := fun prog args => do
   try
-    let opts ← TextApplet.parse args ["-u", "-q", "-b", "--brief", "-i", "--ignore-case"] ["--label"]
+    let (before, rest) := args.span (· != "--")
+    let opts ← TextApplet.parse (before.flatMap expandDiffFlags ++ rest)
+      ["-u", "-q", "-b", "--brief", "-i", "--ignore-case", "-r", "--recursive"] ["--label"]
     let [a, b] := opts.operands | throw (IO.userError "expected two files")
-    let left := diffLines (← readOperandText a)
-    let right := diffLines (← readOperandText b)
-    let ignoreCase := opts.has "-i" || opts.has "--ignore-case"
-    let leftKeys := diffKeys left ignoreCase (opts.has "-b")
-    let rightKeys := diffKeys right ignoreCase (opts.has "-b")
-    if leftKeys == rightKeys then return exitOk
-    if opts.has "-q" || opts.has "--brief" then
-      putStr s!"Files {a} and {b} differ\n"
-    else
-      if opts.has "-u" then
-        let labels := opts.options.reverse.map Prod.snd
-        let original := (labels[0]?).getD a
-        let revised := (labels[1]?).getD b
-        putStr s!"--- {original}\n+++ {revised}\n"
-      let (beginAt, shared) := diffBounds leftKeys rightKeys
-      diffText left right beginAt shared (opts.has "-u")
-    return exitFail
+    if (opts.has "-r" || opts.has "--recursive") && (← (FilePath.mk a).isDir) &&
+        (← (FilePath.mk b).isDir) then
+      let flags := " ".intercalate (before.takeWhile (·.startsWith "-"))
+      return ← diffTree a b opts flags []
+    diffFile a b opts ""
   catch e =>
     reportError prog (describeError e)
     return exitUsage
