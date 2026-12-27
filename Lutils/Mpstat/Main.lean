@@ -15,17 +15,70 @@ private def mpstatTime : IO (String × String) := do
   let clock := (seconds % 86400).toNat
   return (day, s!"{two (clock / 3600)}:{two (clock / 60 % 60)}:{two (clock % 60)}")
 
-private def mpstatPercent (total ticks : Nat) : String :=
-  let p := (ticks * 10000 + total / 2) / max total 1
+namespace Mpstat
+
+structure Ticks where
+  user : Nat
+  nice : Nat
+  system : Nat
+  idle : Nat
+  wait : Nat
+  irq : Nat
+  soft : Nat
+  steal : Nat
+  guest : Nat
+
+def parseTicks (fields : List String) : Except String Ticks := do
+  let [user, nice, system, idle, wait, irq, soft, steal, guest] ← (fields.take 9).mapM parseNumber
+    | throw "incomplete CPU statistics"
+  return { user, nice, system, idle, wait, irq, soft, steal, guest }
+
+def Ticks.columns (t : Ticks) : List Nat :=
+  [t.user - t.guest, t.nice, t.system, t.wait, t.irq, t.soft, t.steal, t.guest, t.idle]
+
+/-- Guest time already belongs to the kernel's user count. Splitting it out
+for display must preserve the total of the first eight counters. -/
+theorem columns_sum (t : Ticks) (h : t.guest ≤ t.user) :
+    t.columns.sum = t.user + t.nice + t.system + t.idle + t.wait + t.irq + t.soft + t.steal := by
+  simp only [Ticks.columns, List.sum_cons, List.sum_nil]
+  omega
+
+def hundredths (total ticks : Nat) : Nat :=
+  (ticks * 10000 + total / 2) / max total 1
+
+/-- Each rounded percentage is at most 100.00, including on a zero-tick CPU. -/
+theorem column_bound (values : List Nat) (ticks : Nat) (h : ticks ∈ values) :
+    hundredths values.sum ticks ≤ 10000 := by
+  have le : ticks ≤ values.sum := by
+    obtain ⟨before, after, eq⟩ := List.append_of_mem h
+    rw [eq, List.sum_append_nat, List.sum_cons]
+    omega
+  have pos : 0 < max values.sum 1 := by omega
+  have bound : ticks * 10000 + values.sum / 2 < 10001 * max values.sum 1 := by omega
+  exact Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul pos).mpr bound)
+
+private def percent (total ticks : Nat) : String :=
+  let p := hundredths total ticks
   padLeft 7 ' ' (toString (p / 100) ++ "." ++ padLeft 2 '0' (toString (p % 100)))
 
-private def mpstatRow (clock label : String) (fields : List String) : IO Unit := do
-  let [user, nice, system, idle, wait, irq, soft, steal, guest] ← (fields.take 9).mapM number
-    | throw (IO.userError "incomplete CPU statistics")
-  -- The kernel already includes guest ticks in the user counter.
-  let values := [user - guest, nice, system, wait, irq, soft, steal, guest, idle]
-  let percentages := values.map (mpstatPercent values.sum)
-  IO.println (clock ++ "    " ++ padLeft 4 ' ' label ++ " " ++ " ".intercalate percentages)
+def row (clock label : String) (fields : List String) : Except String String := do
+  let values := (← parseTicks fields).columns
+  let percentages := values.map (percent values.sum)
+  return clock ++ "    " ++ padLeft 4 ' ' label ++ " " ++ " ".intercalate percentages
+
+#guard ((parseTicks (wordsOf "12 1 2 30 3 4 5 6 7 1")).toOption.map (·.columns)) ==
+  some [5, 1, 2, 3, 4, 5, 6, 7, 30]
+#guard match parseTicks ["1", "bad"] with
+  | .error msg => msg == "invalid number: bad"
+  | _ => false
+#guard match parseTicks ["1", "2"] with
+  | .error msg => msg == "incomplete CPU statistics"
+  | _ => false
+#guard percent 0 0 == "   0.00"
+#guard percent 32 1 == "   3.13"
+#guard percent 1 1 == " 100.00"
+
+end Mpstat
 
 def runMpstat : Applet := TextApplet.run "mpstat [-u] [-P CPU[,CPU]...|ALL] [0]" fun args => do
   let opts ← TextApplet.parse args ["-u"] ["-P"]
@@ -54,7 +107,7 @@ def runMpstat : Applet := TextApplet.run "mpstat [-u] [-P CPU[,CPU]...|ALL] [0]"
   IO.println (clock ++ "     CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest   %idle")
   for (label, fields) in cpus do
     if all || selected.contains label then
-      mpstatRow clock (if label.isEmpty then "all" else label) fields
+      IO.println (← IO.ofExcept (Mpstat.row clock (if label.isEmpty then "all" else label) fields))
   return exitOk
 
 abbrev MpstatApplet := AppletTag "mpstat" runMpstat
