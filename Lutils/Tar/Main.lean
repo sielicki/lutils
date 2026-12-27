@@ -259,7 +259,12 @@ def Tar.printFile (data : ByteArray) (name : String) : IO Unit :=
 def runTar : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "tar -c|-x|-t [-f ARCHIVE] [MEMBER]..." args then return code
   try
-    let opts ← Tar.parse args
+    let mut parsed ← IO.ofExcept (Tar.parse args)
+    repeat
+      let some rest := parsed.afterNow | break
+      let stamp ← UnixTime.Source.now.resolve
+      parsed ← IO.ofExcept (Tar.parse rest (some (parsed.options, stamp)))
+    let opts := parsed.options
     let cwd ← IO.Process.getCurrentDir
     let archive : System.FilePath := opts.archive
     let file := if archive.isAbsolute then archive else cwd / archive

@@ -1,33 +1,26 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Shared.Common
 import Lutils.Shared.Regex
 
 namespace Lutils
 
 abbrev SedRegex := PosixRegex.Program
 
-private def compileSedPattern (pattern : String) (lastGroup : UInt8) (extended : Bool) :
+def sedCompile (pattern : String) (lastGroup : Nat) (extended : Bool) :
     Except String SedRegex := do
   let regex ← PosixRegex.compile pattern extended false
-  if lastGroup.toNat > regex.captures then throw "invalid back-reference in substitution"
+  if lastGroup > regex.captures then throw "invalid back-reference in substitution"
   return regex
 
-def sedCompile (pattern : String) (lastGroup : UInt8) (extended : Bool) : IO SedRegex :=
-  IO.ofExcept (compileSedPattern pattern lastGroup extended)
-
-private def sedFindBytes (regex : SedRegex) (input : ByteArray) (start : Nat) :
+def sedFind (regex : SedRegex) (input : ByteArray) (start : Nat) :
     Except String (Array Nat) :=
   if input.size > 2147483647 || start > input.size then .error "invalid regex search range"
   else .ok (regex.find input start)
-
-def sedFind (regex : SedRegex) (line : String) (start : USize) : IO (Array Nat) :=
-  IO.ofExcept (sedFindBytes regex line.toUTF8 start.toNat)
 
 inductive SedPart where
   | literal (bytes : ByteArray)
   | group (index : Nat)
 
-private def parseSedParts (replacement : String) : Except String (Array SedPart × UInt8) := do
+def sedParts (replacement : String) : Except String (Array SedPart × Nat) := do
   let mut parts : Array SedPart := #[]
   let mut literal := ""
   let mut escaped := false
@@ -53,27 +46,22 @@ private def parseSedParts (replacement : String) : Except String (Array SedPart 
     escaped := false
   if escaped then throw "trailing backslash in replacement"
   if !literal.isEmpty then parts := parts.push (.literal literal.toUTF8)
-  return (parts, lastGroup.toUInt8)
-
-def sedParts (replacement : String) : IO (Array SedPart × UInt8) :=
-  IO.ofExcept (parseSedParts replacement)
+  return (parts, lastGroup)
 
 /-- Consume one delimited field. Command separators inside a field are data. -/
-def sedField (delim : Char) (chars : List Char) : IO (String × List Char) := do
-  let mut field := ""
-  let mut rest := chars
-  repeat
-    match rest with
-    | [] => throw (IO.userError "unterminated expression")
-    | '\\' :: c :: tail =>
-        if c != delim then field := field.push '\\'
-        field := field.push c
-        rest := tail
-    | c :: tail =>
-        if c == delim then return (field, tail)
-        field := field.push c
-        rest := tail
-  throw (IO.userError "unterminated expression")
+def sedField (delim : Char) (chars : List Char) : Except String (String × List Char) :=
+  go "" chars
+where
+  go (field : String) : List Char → Except String (String × List Char)
+    | [] => .error "unterminated expression"
+    | '\\' :: c :: rest =>
+      let field := if c == delim then field else field.push '\\'
+      go (field.push c) rest
+    | c :: rest => if c == delim then .ok (field, rest) else go (field.push c) rest
+
+#guard (sedField '/' "a\\/b;\\1/g".toList).toOption == some ("a/b;\\1", ['g'])
+#guard (sedField '/' "a\\/".toList).toOption.isNone
+#guard (sedField '!' ['!', 'g']).toOption == some ("", ['g'])
 
 /-- Group zero is the whole match. Each group occupies a pair of byte offsets. -/
 def SedPart.expand (input : ByteArray) (bounds : Array Nat) : SedPart → ByteArray
@@ -123,51 +111,65 @@ theorem sedExpand_whole (input out : ByteArray) (bounds : Array Nat) (copied : N
   rw [ByteArray.append_empty, ByteArray.append_assoc,
     ← ByteArray.extract_eq_extract_append_extract _ h₁ h₂]
 
-#guard match parseSedParts "\\2\\1=\\&\\t&\\3" with
+#guard match sedParts "\\2\\1=\\&\\t&\\3" with
   | .ok (parts, lastGroup) =>
     lastGroup == 3 && sedExpand "xéaz".toUTF8 #[1, 4, 1, 3, 3, 4, 0, 0] parts "x".toUTF8 ==
       "xaé=&\téa".toUTF8
   | .error _ => false
-#guard (parseSedParts "unfinished\\").toOption.isNone
+#guard (sedParts "unfinished\\").toOption.isNone
 #guard sedExpand "abc".toUTF8 #[1, 2] #[] "a".toUTF8 == "a".toUTF8
 
-private def replaceMatches (line : String) (regex : SedRegex) (parts : Array SedPart)
-    (all : Bool) : Except String (Option String) := do
-  let input := line.toUTF8
-  let mut out := ByteArray.empty
-  let mut search := 0
-  let mut copied := 0
-  let mut matched := false
-  while search ≤ input.size do
-    let bounds ← sedFindBytes regex input search
-    if bounds.isEmpty then break
-    let first := bounds[0]!
-    let stop := bounds[1]!
-    -- Skip an empty match immediately after a substitution, and always advance.
-    if !matched || stop > copied then
-      out := sedExpand input bounds parts (appendSlice input out copied first)
-      copied := stop
-      matched := true
-      if !all then break
-    search := if first == stop then stop + 1 else stop
-  if !matched then return none
-  out := appendSlice input out copied input.size
-  let some result := String.fromUTF8? out | throw "invalid UTF-8 after substitution"
-  return some result
+private def nextSearch (first stop : Nat) : Nat :=
+  if first = stop then stop + 1 else stop
+
+/-- Even an empty match at the end of the input advances past the current search. -/
+private theorem nextSearch_decreases (cursor first stop size : Nat)
+    (start : cursor ≤ first) (ordered : first ≤ stop) (fits : stop ≤ size) :
+    size + 1 - nextSearch first stop < size + 1 - cursor := by
+  unfold nextSearch
+  split <;> omega
 
 def sedReplace (line : String) (regex : SedRegex) (parts : Array SedPart)
-    (all : Bool) : IO (Option String) :=
-  IO.ofExcept (replaceMatches line regex parts all)
+    (all : Bool) : Except String (Option String) :=
+  go line.toUTF8 0 none .empty
+where
+  finish (input : ByteArray) (copied : Option Nat) (out : ByteArray) :
+      Except String (Option String) := do
+    let some fromPos := copied | return none
+    let some result := String.fromUTF8? (appendSlice input out fromPos input.size)
+      | throw "invalid UTF-8 after substitution"
+    return some result
+  go (input : ByteArray) (search : Nat) (copied : Option Nat) (out : ByteArray) :
+      Except String (Option String) :=
+    if _inRange : search ≤ input.size then do
+      let bounds ← sedFind regex input search
+      if h : 1 < bounds.size then
+        let first := bounds[0]'(by omega)
+        let stop := bounds[1]
+        if _valid : search ≤ first ∧ first ≤ stop ∧ stop ≤ input.size then
+          -- Suppress the empty match immediately following a substitution.
+          let emit := copied.isNone || stop > copied.getD 0
+          let out := if emit then sedExpand input bounds parts
+            (appendSlice input out (copied.getD 0) first) else out
+          let copied := if emit then some stop else copied
+          if all then go input (nextSearch first stop) copied out
+          else finish input copied out
+        else throw "invalid regex search range"
+      else finish input copied out
+    else finish input copied out
+  termination_by input.size + 1 - search
+  decreasing_by
+    exact nextSearch_decreases search first stop input.size _valid.1 _valid.2.1 _valid.2.2
 
-#guard match compileSedPattern "(x|xx)([0-9]+)?" 2 true, parseSedParts "[\\2:\\1:&]" with
+#guard match sedCompile "(x|xx)([0-9]+)?" 2 true, sedParts "[\\2:\\1:&]" with
   | .ok regex, .ok (parts, _) =>
-    (replaceMatches "xx7 x" regex parts true).toOption == some (some "[7:xx:xx7] [:x:x]")
+    (sedReplace "xx7 x" regex parts true).toOption == some (some "[7:xx:xx7] [:x:x]")
   | _, _ => false
-#guard match compileSedPattern "\\(a*\\)" 1 false, parseSedParts "<\\1>" with
+#guard match sedCompile "\\(a*\\)" 1 false, sedParts "<\\1>" with
   | .ok regex, .ok (parts, _) =>
-    (replaceMatches "aab" regex parts true).toOption == some (some "<aa>b<>")
+    (sedReplace "aab" regex parts true).toOption == some (some "<aa>b<>")
   | _, _ => false
-#guard match compileSedPattern "(a)" 2 true with
+#guard match sedCompile "(a)" 2 true with
   | .error msg => msg == "invalid back-reference in substitution"
   | .ok _ => false
 

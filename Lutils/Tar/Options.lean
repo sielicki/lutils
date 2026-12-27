@@ -10,11 +10,11 @@ structure Transform where
   replacement : Array SedPart
   replaceAll : Bool
 
-private def parseTransform (script : String) : IO Transform := do
-  let 's' :: delim :: body := script.toList | throw (IO.userError "expected a substitution")
+private def parseTransform (script : String) : Except String Transform := do
+  let 's' :: delim :: body := script.toList | throw "expected a substitution"
   let (pattern, rest) ← sedField delim body
   let (replacement, flags) ← sedField delim rest
-  unless flags.isEmpty || flags == ['g'] do throw (IO.userError "unsupported transform flags")
+  unless flags.isEmpty || flags == ['g'] do throw "unsupported transform flags"
   let (parts, group) ← sedParts replacement
   return ⟨(← sedCompile pattern group false), parts, !flags.isEmpty⟩
 
@@ -29,16 +29,22 @@ structure Options where
   writable : Bool := false
   mtime : Option Nat := none
   names : List String := []
-  transforms : Array Transform := #[]
+  transforms : List Transform := []
   owner : Option Nat := none
   group : Option Nat := none
   wildcards : Bool := false
 
-def Options.transform (opts : Options) (original : String) : IO String := do
-  let mut name := original
-  for t in opts.transforms do
-    if let some result ← sedReplace name t.regex t.replacement t.replaceAll then name := result
-  return name
+def Options.transform (opts : Options) (original : String) : Except String String :=
+  opts.transforms.foldlM (fun name t => do
+    return (← sedReplace name t.regex t.replacement t.replaceAll).getD name) original
+
+/-- Later transformations see the name produced by every earlier one. -/
+theorem Options.transform_append (opts : Options) (more : List Transform) (original : String) :
+    ({ opts with transforms := opts.transforms ++ more }).transform original =
+      (do
+        let name ← opts.transform original
+        ({ opts with transforms := more }).transform name) := by
+  simp only [Options.transform, List.foldlM_append]
 
 private def archiveSuffix (name : String) : Compression :=
   if name.endsWith ".gz" || name.endsWith ".tgz" then .gzip
@@ -146,10 +152,23 @@ private def parseShort (arg : String) (traditional : Bool) (opts : Options)
 #guard (parseShort "-C" false {} []).toOption.isNone
 #guard (parseShort "-Csrc" false {directory := some "old"} []).toOption.isNone
 
-def parse (args : List String) : IO Options := do
-  let mut opts : Options := {}
+private def setMtime (opts : Options) (stamp : UnixTime) : Except String Options :=
+  if stamp.seconds < 0 then .error "expected a nonnegative modification time"
+  else .ok {opts with mtime := some stamp.seconds.toNat}
+
+structure ParseResult where
+  options : Options
+  afterNow : Option (List String) := none
+
+/-- Only an explicit "now" requires a clock read. Pause at that argument so
+repeated timestamps and errors are handled in command-line order. -/
+def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
+    Except String ParseResult := do
+  let mut opts ← match resume with
+    | none => pure ({} : Options)
+    | some (prior, stamp) => setMtime prior stamp
   let mut rest := args
-  let mut first := true
+  let mut first := resume.isNone
   while !rest.isEmpty do
     let arg := shortOption (rest.headD "")
     rest := rest.tail
@@ -175,32 +194,50 @@ def parse (args : List String) : IO Options := do
       continue
     let mut option := arg
     if ["--mtime", "--transform", "--owner", "--group"].contains arg then
-      let value :: more := rest | throw (IO.userError s!"missing argument for {arg}")
+      let value :: more := rest | throw s!"missing argument for {arg}"
       rest := more
       option := arg ++ "=" ++ value
     if option.startsWith "--transform=" then
       let rule ← parseTransform (option.drop "--transform=".length).copy
-      opts := {opts with transforms := opts.transforms.push rule}
+      opts := {opts with transforms := rule :: opts.transforms}
       continue
     if option.startsWith "--owner=" || option.startsWith "--group=" then
-      let some n := (option.drop 8).copy.toNat? | throw (IO.userError "expected a numeric owner")
+      let some n := (option.drop 8).copy.toNat? | throw "expected a numeric owner"
       opts := if option.startsWith "--owner=" then {opts with owner := some n}
         else {opts with group := some n}
       continue
     if option.startsWith "--mtime=" then
       let raw := (option.drop "--mtime=".length).copy
-      let stamp ← UnixTime.resolve raw
-      if stamp.seconds < 0 then throw (IO.userError "expected a nonnegative modification time")
-      opts := {opts with mtime := some stamp.seconds.toNat}
+      match ← UnixTime.parse raw with
+      | .now => return ⟨opts, some rest⟩
+      | .fixed stamp => opts ← setMtime opts stamp
       continue
-    let (next, remaining) ← IO.ofExcept (parseShort arg traditional opts rest)
+    let (next, remaining) ← parseShort arg traditional opts rest
     opts := next
     rest := remaining
-  if opts.action == ' ' then throw (IO.userError "expected -c, -x or -t")
+  if opts.action == ' ' then throw "expected -c, -x or -t"
   if opts.action != 'c' && (opts.wildcards || !opts.transforms.isEmpty || opts.owner.isSome ||
       opts.group.isSome || opts.mtime.isSome) then
-    throw (IO.userError "unsupported options outside creation mode")
+    throw "unsupported options outside creation mode"
   if opts.auto && opts.action == 'c' then opts := {opts with codec := archiveSuffix opts.archive}
-  return {opts with names := opts.names.reverse}
+  return ⟨{opts with names := opts.names.reverse, transforms := opts.transforms.reverse}, none⟩
+
+#guard match parse ["cf", "out", "--transform=s,a,b,g", "a", "--mtime=now",
+    "b", "--transform", "s,b,c,", "--", "-t"] with
+  | .ok ⟨prior, some rest⟩ =>
+    match parse rest (some (prior, ⟨42, ⟨0, by decide⟩, by decide⟩)) with
+    | .ok ⟨opts, none⟩ => opts.mtime == some 42 && opts.names == ["a", "b", "-t"] &&
+        (opts.transform "aa").toOption == some "cb"
+    | _ => false
+  | _ => false
+#guard match parse ["-c", "--mtime=@12.5", "--mtime", "@7", "item"] with
+  | .ok ⟨opts, none⟩ => opts.mtime == some 7 && opts.names == ["item"]
+  | _ => false
+#guard match parse ["-t", "--mtime=@-1", "--transform=bad"] with
+  | .error msg => msg == "expected a nonnegative modification time"
+  | _ => false
+#guard (parse ["-t", "--transform=s,a,b,"]).toOption.isNone
+#guard (parse ["-c", "--transform=s,a,\\1,"]).toOption.isNone
+#guard (parse ["-c", "--transform=s,a,b,p"]).toOption.isNone
 
 end Lutils.Tar
