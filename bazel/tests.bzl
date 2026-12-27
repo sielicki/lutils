@@ -72,7 +72,7 @@ def applet_tests(applets):
         applet = ":cp",
         script = "tests/nixpkgs_hooks.py",
         inputs = ["tests/reference.py"] + [":" + tool for tool in [
-            "chmod", "cut", "find", "install", "ln", "mktemp", "printf",
+            "chmod", "cut", "dirname", "find", "grep", "install", "ln", "mktemp", "printf",
             "sed", "sort", "stat", "tar", "touch", "xargs",
         ]],
         size = "small",
