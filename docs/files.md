@@ -16,7 +16,7 @@ See [the file checks](../tests/applets/check_files.py) and the dedicated
 - `timeout [-k GRACE] DURATION COMMAND ...` sends TERM at the deadline. Use `-k` or `--kill-after` with a positive grace interval to send KILL if the child is still running. A zero duration disables the timeout.
 - `xargs` buffers UTF-8 input and supports quoting, `-0`, `-n N`, `-r` and simple line replacement with `-I`. Default output joins arguments with spaces.
 - `touch` updates access and modification times to now and creates missing files unless `-c` or `--no-create` is given.
-- `install` copies one regular file to a new executable file with mode 0755. `-d` creates directories using the process umask.
+- `install` creates new files with mode 0755 by default. Use `-m` for octal or symbolic modes, `-D` for parents, `-d` for directories, `-p` for timestamps and `-t` or `-T` to control the destination. Existing files are protected from overwrites.
 - `truncate -s SIZE` checks and resizes a single-link regular file through the same open descriptor. Extensions can be sparse. `-c` skips missing files.
 - `shred [-n N] [-z] [-x] FILE` overwrites a single-link regular file and normally rounds its length up to a filesystem block. Use `-x` or `--exact` to preserve the length and `-z` to finish with zeros. Use only in trusted directories. Old copies can remain on storage.
 - `find` walks one path. `-P` (the default) visits symlinks themselves and `-L` follows them. Place these flags before the path. Filters include `-mindepth`, `-maxdepth`, `-type f|d|l`, `-empty` and `-name` with at most one `*`. Use `-print0` for NUL-delimited paths.
