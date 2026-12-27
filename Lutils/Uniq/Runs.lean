@@ -25,8 +25,7 @@ private theorem collect_flatten [BEq β] (key : α → β) (previous : β)
   induction xs generalizing previous current done with
   | nil => simp [collect]
   | cons x xs ih =>
-    rw [collect]
-    split <;> simp [ih]
+    cases h : (previous == key x) <;> simp [collect, h, ih]
 
 /-- Grouping preserves each record, including records equal only under the selected key. -/
 theorem runs_flatten [BEq β] (key : α → β) (xs : List α) :
@@ -52,7 +51,7 @@ private theorem collect_valid [BEq β] [LawfulBEq β] (key : α → β) (previou
   | nil =>
     simpa only [collect, List.mem_reverse] using close_run key previous current done hne same valid
   | cons x xs ih =>
-    rw [collect]
+    simp only [collect]
     split
     next equal =>
       apply ih
@@ -84,7 +83,7 @@ private theorem collect_length [BEq β] (key : α → β) (prev : α)
   | nil => simp [collect]
   | cons x xs ih =>
     cases eq : (key prev == key x) <;>
-      simp [collect, ih, eq, List.countP_cons] <;> omega
+      simp [collect, ih, eq] <;> omega
 
 /-- Exactly one group for the first record and one for each subsequent change of key. -/
 theorem runs_length [BEq β] (key : α → β) (x : α) (xs : List α) :
