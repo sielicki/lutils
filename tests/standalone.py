@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert subprocess.run([directory / "true", "false"], timeout=10).returncode == 0
     assert subprocess.run([directory / "[", "foo", "]"], timeout=10).returncode == 0
 
-# Trace both linked libraries and dlopen on -P. In the C locale a
+# Check the loader trace for grep -P. In the C locale a
 # non-UTF-8 prefix must still count towards the byte offset.
 darwin = sys.platform == "darwin"
 trace = {"DYLD_PRINT_LIBRARIES": "1"} if darwin else {"LD_DEBUG": "libs"}

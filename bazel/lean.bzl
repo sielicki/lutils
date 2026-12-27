@@ -26,7 +26,7 @@ def _run(ctx, tool, mnemonic, args, inputs, outputs, env = {}):
         execution_requirements = {"no-remote-exec": "1"},
     )
 
-def _object(ctx, src, stem, headers = [], system = False):
+def _object(ctx, src, stem, headers = []):
     obj = ctx.actions.declare_file("obj/" + stem + ".o")
     args = ["-c", src.path, "-o", obj.path, "-O2", "-DNDEBUG", "-fPIC",
             "-ffunction-sections", "-fdata-sections"]
@@ -34,14 +34,11 @@ def _object(ctx, src, stem, headers = [], system = False):
     if src.extension == "cpp":
         args.extend([CXX_STANDARD or "-std=c++23", "-fno-exceptions", "-fno-rtti"])
         env = {"LEAN_CC": "/usr/bin/c++", "PATH": "/usr/bin:/bin"}
-    elif system:
-        # These sources need the host's system headers.
-        env = {"LEAN_CC": "/usr/bin/cc", "PATH": "/usr/bin:/bin"}
     _run(ctx, ctx.file._leanc, "LeanObject", args, depset([src] + headers), [obj], env)
     return obj
 
 def _native(ctx):
-    objects = [_object(ctx, src, "native/" + src.basename, ctx.files.headers, ctx.attr.system)
+    objects = [_object(ctx, src, "native/" + src.basename, ctx.files.headers)
                for src in ctx.files.srcs]
     return [
         DefaultInfo(files = depset(objects)),
@@ -51,9 +48,8 @@ def _native(ctx):
 _native_objects = rule(
     implementation = _native,
     attrs = dict(_TOOLS, **{
-        "srcs": attr.label_list(allow_files = [".c", ".cpp"]),
-        "headers": attr.label_list(allow_files = [".h", ".hpp"]),
-        "system": attr.bool(),
+        "srcs": attr.label_list(allow_files = [".cpp"]),
+        "headers": attr.label_list(allow_files = [".hpp"]),
     }),
 )
 
@@ -179,7 +175,6 @@ def lutils_binaries(modules, libraries, applets):
             name = target,
             srcs = [src],
             headers = ["native/fd.hpp", "native/ffi.hpp"],
-            system = True,
         )
         bindings[module] = ":" + target
 
@@ -187,13 +182,11 @@ def lutils_binaries(modules, libraries, applets):
         name = "pipe_objects",
         srcs = ["native/pipe_reader.cpp"],
         headers = ["native/fd.hpp", "native/ffi.hpp"],
-        system = True,
     )
     _native_objects(
         name = "tar_objects",
         srcs = ["native/tar_attributes.cpp", "native/tar_extract.cpp"],
         headers = ["native/fd.hpp", "native/tar_extract.hpp"],
-        system = True,
     )
     _native_objects(
         name = "posix_objects",
@@ -208,8 +201,7 @@ def lutils_binaries(modules, libraries, applets):
             "native/timestamps.cpp",
             "native/xattr.cpp",
         ],
-        headers = ["native/posix.h", "native/fd.hpp", "native/ffi.hpp"],
-        system = True,
+        headers = ["native/posix.hpp", "native/fd.hpp", "native/ffi.hpp"],
     )
     for name, (imports, split, posix) in (modules | libraries).items():
         prefix = "" if name in modules else "@lean_packages//:" + name.split(".")[0] + "/"
