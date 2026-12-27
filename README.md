@@ -271,9 +271,15 @@ A basic case may exercise only argument validation. The
 `grep` currently supports streaming fixed-string search and a byte-oriented
 BRE/ERE subset (anchors, dot, brackets, repetition, and top-level alternation),
 plus recursive traversal (`-r`, `-R`), filename globs (`--include`, `--exclude`,
-`--exclude-dir`) and NUL-delimited filenames (`-Z`). Grouping, back-references,
-interval repetition, PCRE, binary-file policy, and locale-aware case folding
-remain outside the implemented subset.
+`--exclude-dir`) and NUL-delimited filenames (`-Z`).
+
+`grep -P` uses a separate byte-oriented matcher written in Lean. Its single
+pattern supports ordered alternatives, capturing and noncapturing groups,
+one-digit backreferences, literal lookaround, ASCII classes and greedy
+`?`, `*` and `+`. Counted and lazy repetition, inline modes and Unicode
+properties are unsupported. The matcher rejects patterns over 4096 bytes
+or 32 nested groups and reports an error if it exhausts its backtracking
+budget. The BRE/ERE engine still omits grouping and backreferences.
 
 Run `nix develop --command python3 tests/conformance.py` for the expanded
 corpus, or `nix develop --command uv run tests/performance.py` for benchmarks. See
