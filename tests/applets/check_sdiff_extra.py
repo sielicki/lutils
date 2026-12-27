@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check sdiff left-column rendering and common-line suppression."""
 
 from pathlib import Path

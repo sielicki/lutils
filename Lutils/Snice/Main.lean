@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: snice [+PRIORITY] [-n|--no-action] -p PID | snice -l | snice --list -/
 import Lutils.Shared.Posix
 import Lutils.Skill.Main

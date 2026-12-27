@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise du size accounting and operand handling on small fixtures."""
 
 from command_cases import coreutils

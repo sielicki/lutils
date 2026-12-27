@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Linux applets
 
 These initial implementations read Linux kernel data. They require the relevant

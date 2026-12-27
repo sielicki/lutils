@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The final bracket is syntax. Earlier brackets can be expression data."""
 
 from corpus import Case

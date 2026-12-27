@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check mcookie option validation and keep size limits off the random bytes."""
 
 import re

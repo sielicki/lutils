@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare portable path limits and diagnostic priority with GNU pathchk."""
 
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare cat option prefixes and diagnostics with GNU cat."""
 
 from pathlib import Path

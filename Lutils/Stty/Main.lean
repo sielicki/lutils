@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: stty [-a|--all|size|echo|-echo|icanon|-icanon] on standard input. -/
 import Lutils.Shared.Posix
 

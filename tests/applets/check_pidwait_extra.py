@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check pidwait's explicit exact-name selectors against a private child."""
 import os
 from pathlib import Path

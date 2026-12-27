@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check operating-system selection and field order on Linux."""
 import os
 import subprocess

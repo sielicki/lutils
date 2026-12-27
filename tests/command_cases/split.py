@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare split output names and byte contents against both providers."""
 
 from command_cases import coreutils

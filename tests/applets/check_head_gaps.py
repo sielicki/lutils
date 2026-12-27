@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare decimal and binary kilo suffixes with GNU tools."""
 
 from pathlib import Path

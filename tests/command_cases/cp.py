@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Copy contracts from package installation hooks."""
 
 from command_cases import coreutils

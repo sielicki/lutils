@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise GNU find hook arguments on the same files for stable inode and time fields."""
 
 import os

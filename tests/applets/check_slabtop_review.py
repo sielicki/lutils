@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise numeric slabtop sort keys without reading the host's slabinfo."""
 
 from pathlib import Path

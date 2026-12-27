@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check lslocks heading suppression with and without a PID filter."""
 import fcntl
 import os

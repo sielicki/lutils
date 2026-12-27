@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare side-by-side column positions and whitespace with GNU sdiff."""
 
 from pathlib import Path

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare find depth limits with GNU find in a private directory tree."""
 
 from pathlib import Path

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare mkdir failures and subsequent directory creation with GNU mkdir."""
 
 import os

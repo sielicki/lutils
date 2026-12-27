@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise GNU template errors and private creation in a disposable directory."""
 
 import os

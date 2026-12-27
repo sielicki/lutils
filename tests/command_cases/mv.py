@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Directory merges used by the nixpkgs multiple-outputs hook."""
 
 from command_cases import coreutils

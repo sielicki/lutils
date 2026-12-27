@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare stty diagnostics on a pipe with GNU stty."""
 import subprocess
 import sys

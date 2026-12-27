@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare both pretty uptime options with procps across minute boundaries."""
 import subprocess
 import sys

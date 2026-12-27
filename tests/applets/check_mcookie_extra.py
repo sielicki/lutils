@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check that mcookie keeps its randomness diagnostic separate from the cookie."""
 
 import re

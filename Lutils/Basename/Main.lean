@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Basename utility implementation. -/
 import Lutils.Shared.Common
 import Lutils.Shared.Path

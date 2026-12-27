@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """All paths are private fixtures. No invocation requests system-wide sync."""
 
 from command_cases import coreutils

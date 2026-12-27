@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check locate output delimiters for paths containing newlines."""
 
 from pathlib import Path

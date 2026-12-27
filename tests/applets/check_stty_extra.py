@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check canonical input mode on a private pseudoterminal."""
 import os
 import pty

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Cross a four MiB chunk during encoding and decoding."""
 
 import base64

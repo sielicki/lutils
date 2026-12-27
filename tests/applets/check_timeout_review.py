@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare kill-after with GNU timeout using only short-lived children."""
 
 import signal

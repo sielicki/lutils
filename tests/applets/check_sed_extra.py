@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check sed's q command, including early exit on an open pipe."""
 
 import subprocess

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Bounded reading of newline- or NUL-terminated byte records. -/
 import Lutils.Shared.Common
 

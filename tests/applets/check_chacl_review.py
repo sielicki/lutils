@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check short ACL listings and per-file failures against Linux chacl."""
 
 import os

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Shared UTF-8 display-column tracking for tab-aware applets. -/
 import Lutils.Shared.UnicodeWidth
 

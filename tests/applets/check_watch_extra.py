@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check noninteractive watch error handling and repetition."""
 import subprocess
 import sys

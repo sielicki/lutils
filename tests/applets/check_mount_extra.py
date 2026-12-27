@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check read-only mount listings with comma-separated filesystem types."""
 from pathlib import Path
 import subprocess

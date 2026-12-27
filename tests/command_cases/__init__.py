@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Additional reference inputs, kept in one module per utility."""
 
 from importlib import import_module

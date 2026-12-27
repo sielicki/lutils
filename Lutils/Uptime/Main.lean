@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 Usage: uptime [-p|--pretty|-s|--since|--raw]
 Show the uptime and load averages, elapsed time, UTC boot time, or raw seconds.

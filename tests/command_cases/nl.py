@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference cases for nl numbering, padding and input boundaries."""
 
 from command_cases import coreutils

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- expr utility implementation. -/
 import Lutils.Shared.TextApplet
 

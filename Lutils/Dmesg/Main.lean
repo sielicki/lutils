@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: dmesg [-r|--raw | -t|--notime | --time-format=notime] (-F|--file) FILE -/
 import Lutils.Shared.Linux
 

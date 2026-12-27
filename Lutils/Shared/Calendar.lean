@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.TextApplet
 import Std.Time.DateTime.Timestamp
 import Std.Time.Date.PlainDate

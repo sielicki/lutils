@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare whoami option termination and operand errors with GNU whoami."""
 
 import subprocess

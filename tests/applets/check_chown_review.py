@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare chown failure handling on private, disposable operands."""
 import os
 from pathlib import Path

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise complete ACL replacement from files and stdin on private fixtures."""
 
 from pathlib import Path

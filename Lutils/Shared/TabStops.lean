@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Shared tab-stop types and parsing for expand and unexpand. -/
 namespace Lutils
 

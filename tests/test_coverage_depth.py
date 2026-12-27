@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Regression checks for the reference corpus inventory."""
 
 from dataclasses import replace

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check verbose mesg output and permissions on a private terminal."""
 import os
 import pty

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Smoke checks for Linux applets. Run on a Linux CI host."""
 import fcntl
 import os

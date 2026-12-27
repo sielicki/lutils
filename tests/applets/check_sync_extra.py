@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise data-only sync on files in a private directory."""
 from pathlib import Path
 import subprocess

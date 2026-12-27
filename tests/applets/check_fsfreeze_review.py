@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare fsfreeze errors with util-linux using only nonexistent operands."""
 import subprocess
 import sys

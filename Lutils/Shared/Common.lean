@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 Shared plumbing for lutils applets: exit codes, error reporting in the
 `prog: path: reason` style, stdin/file reading, and small parsing helpers.

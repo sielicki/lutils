@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference cases for expr values, arithmetic, and comparison rules."""
 
 from command_cases import coreutils

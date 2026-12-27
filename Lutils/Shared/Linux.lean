@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Common input and diagnostics for read-only Linux applets. -/
 import Lutils.Shared.Common
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare process-name warnings and empty results with Linux procps."""
 import os
 import subprocess

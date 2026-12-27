@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare the Lean grep -P matcher with GNU on all short records over a small alphabet."""
 
 from itertools import product, zip_longest

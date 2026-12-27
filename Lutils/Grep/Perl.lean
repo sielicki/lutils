@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- A byte-oriented Perl-style pattern subset. Alternation and repetition
 compile to relative branches. The interpreter uses an explicit stack so
 record length never determines the call-stack depth. -/

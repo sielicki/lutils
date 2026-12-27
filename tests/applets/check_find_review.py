@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare implicit conjunction of repeated predicates with GNU find."""
 
 from pathlib import Path

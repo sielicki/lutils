@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- setfacl (-m ACL | --modify=ACL | --set=ACL | --set-file=SOURCE) FILE...
    Modify or replace access ACLs. Use SOURCE "-" to read from standard input. -/
 import Lutils.Shared.Posix

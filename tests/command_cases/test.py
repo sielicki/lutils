@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare exit status for true and false expressions on private files."""
 
 from command_cases import coreutils

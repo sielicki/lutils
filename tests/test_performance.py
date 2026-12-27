@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Regression checks for semantic validation in the performance harness."""
 
 import os

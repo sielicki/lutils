@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Select only the live test harness and impossible PIDs."""
 
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """One isolated behavioral or validation case for every otherwise untested utility.
 
 Privileged and interactive commands use

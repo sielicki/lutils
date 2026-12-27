@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # File and process applets
 
 These applets implement a subset of their usual Unix interfaces.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare delay errors to procps and bound a two-snapshot run."""
 import os
 import select

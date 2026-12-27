@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Link operations used in install and fixup phases."""
 
 from command_cases import coreutils

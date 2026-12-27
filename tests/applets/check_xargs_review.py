@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check explicit xargs delimiters against GNU findutils on Linux."""
 
 import subprocess

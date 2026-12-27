@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compile deliberately wrong implementations separately from the release graph."""
 
 load(":lean.bzl", "lean_mutant")

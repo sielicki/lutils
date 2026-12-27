@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Query existing mounts and private paths without modifying mount state."""
 
 from corpus import Case

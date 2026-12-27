@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- RFC 7693 BLAKE2b, with pure incremental state and fixed-width rounds. -/
 import Lutils.Shared.Common
 

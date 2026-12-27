@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare seq's significant digits and halfway rounding with GNU seq."""
 
 import subprocess

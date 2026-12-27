@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare file-specific sync failures with GNU sync on private fixtures."""
 import os
 from pathlib import Path

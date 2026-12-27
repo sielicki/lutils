@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise umount argument handling without targeting a mounted filesystem."""
 
 import subprocess

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: blockdev --getsize64|--getsz|--getss|--getro DEVICE...
    --getsz reports the size in 512-byte sectors regardless of the logical sector size. -/
 import Lutils.Shared.Posix

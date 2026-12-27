@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Exercise the real build graph in the disposable Actions checkout.
 set -euo pipefail
 

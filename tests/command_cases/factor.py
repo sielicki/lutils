@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference inputs for factor's decimal operands and standard input."""
 
 from command_cases import coreutils

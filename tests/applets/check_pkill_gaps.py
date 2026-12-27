@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare procps warnings with signal-zero probes of this test's own comm."""
 import ctypes
 import os

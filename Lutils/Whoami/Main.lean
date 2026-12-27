@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- whoami utility. -/
 import Lutils.Shared.Link
 import Lutils.Shared.Posix

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- setsid [-f|--fork] [--] COMMAND [ARG]... -/
 import Lutils.Shared.Posix
 

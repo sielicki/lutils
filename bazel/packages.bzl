@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Package the native standalone commands without replacing system utilities."""
 
 load("@rules_pkg//pkg:deb.bzl", "pkg_deb")

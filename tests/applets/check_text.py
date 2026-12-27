@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Positive smoke checks for the initial text applets, run after the CI build."""
 
 import os

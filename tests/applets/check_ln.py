@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check ln target spelling and exclusive creation in an isolated directory."""
 
 import os

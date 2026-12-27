@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: cal [-m | --monday] [[MONTH] YEAR]
    Display the current UTC month, a given month, or a year of stacked months.
    Weeks begin on Sunday by default and on Monday with -m or --monday. -/

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """GNU grep streaming, recursive traversal and NUL-delimited names."""
 
 from corpus import Case

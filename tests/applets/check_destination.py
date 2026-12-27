@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Invalid directory options must never change files or create a destination."""
 
 from pathlib import Path

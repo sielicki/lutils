@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 { pkgs }:
 let
   lib = pkgs.lib;

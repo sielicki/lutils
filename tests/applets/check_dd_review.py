@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare dd input record skipping on pipes and disposable files."""
 
 from pathlib import Path

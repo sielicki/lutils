@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Avoid printing the inherited runner environment."""
 
 from command_cases import coreutils

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The Perl-style subset rejects unsupported patterns and bounds backtracking."""
 
 import subprocess

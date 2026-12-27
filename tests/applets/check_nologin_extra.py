@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check that nologin refuses access even when printing help or version."""
 
 import subprocess

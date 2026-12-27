@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare line and operand boundaries with util-linux rev."""
 
 from corpus import Case

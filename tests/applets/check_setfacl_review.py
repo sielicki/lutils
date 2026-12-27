@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check partial access ACL edits, including entries hidden by the mask."""
 
 import os

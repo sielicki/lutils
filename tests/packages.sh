@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Inspect and unpack the two outputs without installing either on the host.
 set -euo pipefail
 export LC_ALL=C

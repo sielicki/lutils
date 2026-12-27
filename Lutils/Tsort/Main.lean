@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: tsort [FILE] reads whitespace-separated pairs from FILE or standard input (-). -/
 import Lutils.Shared.TextApplet
 import Std.Data.HashMap

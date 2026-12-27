@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- [ utility implementation. -/
 import Lutils.Test.Main
 import Lutils.Shared.Link
