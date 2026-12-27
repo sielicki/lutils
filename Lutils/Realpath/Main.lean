@@ -10,9 +10,15 @@ private def lexicalStep (stack : List String) (part : String) : List String :=
   else if part = "." ∨ part = "" ∨ part = "/" then stack
   else part :: stack
 
-private def lexicalPath (cwd : System.FilePath) (path : String) : String :=
+private def absoluteParts (cwd : System.FilePath) (path : String) : List String :=
   let abs : System.FilePath := if path.startsWith "/" then path else cwd / path
-  "/" ++ "/".intercalate (abs.components.foldl lexicalStep []).reverse
+  abs.components
+
+private def stackPath (parts : List String) : String :=
+  "/" ++ "/".intercalate parts.reverse
+
+private def lexicalPath (cwd : System.FilePath) (path : String) : String :=
+  stackPath ((absoluteParts cwd path).foldl lexicalStep [])
 
 /-- Resolve `realpath -s` against the working directory without following links. -/
 def absolutiseLexical (path : String) : IO String := do
@@ -25,6 +31,39 @@ private inductive RealpathMode where
   | existing
   | missingLeaf
   | missing
+
+private inductive RealpathLinks where
+  | physical
+  | logical
+  | lexical
+
+/-- Keep the prefixes removed by `..` so logical resolution can check them in
+order. The saved stacks share their tails until a check needs the path. -/
+private def logicalPlan (parts : List String) (stack : List String := [])
+    (checks : List (List String) := []) : String × List (List String) :=
+  match parts with
+  | [] => (stackPath stack, checks.reverse)
+  | part :: rest =>
+    logicalPlan rest (lexicalStep stack part) (if part == ".." then stack :: checks else checks)
+
+private theorem logicalPlan_path (parts stack : List String) (checks : List (List String)) :
+    (logicalPlan parts stack checks).1 = stackPath (parts.foldl lexicalStep stack) := by
+  induction parts generalizing stack checks with
+  | nil => rfl
+  | cons part rest ih => rw [logicalPlan, List.foldl_cons, ih]
+
+#guard logicalPlan ["tree", "link", "..", "other", "..", "file"] ==
+  ("/tree/file", [["link", "tree"], ["other", "tree"]])
+
+private def logicalPath (path : String) (mode : RealpathMode) : IO String := do
+  if let .missing := mode then return ← absolutiseLexical path
+  let (normalized, checks) := logicalPlan (absoluteParts (← IO.Process.getCurrentDir) path)
+  for parts in checks do
+    let dir : System.FilePath := stackPath parts
+    discard (dir / ".").metadata
+  -- A final dot still requires a directory, even when a missing leaf is allowed.
+  if (stripTrailingSlashes path).endsWith "/." then return normalized ++ "/."
+  return if path.endsWith "/" then normalized ++ "/" else normalized
 
 /-- By default only the final component may be missing. Resolve its parent
 physically, preserving the normal checks for inaccessible paths and non-directories. -/
@@ -39,9 +78,9 @@ private def resolveMissingLeaf (path : System.FilePath) : IO System.FilePath := 
       unless ← dir.isDir do throw err
       return dir / leaf
 
-private def resolvePath (path : String) (mode : RealpathMode) (lexical : Bool) : IO String := do
+private def resolvePath (path : String) (mode : RealpathMode) (links : RealpathLinks) : IO String := do
   if path.isEmpty then throw (IO.userError "No such file or directory")
-  if lexical then
+  if let .lexical := links then
     let normalized ← absolutiseLexical path
     let file : System.FilePath := normalized
     match mode with
@@ -51,6 +90,7 @@ private def resolvePath (path : String) (mode : RealpathMode) (lexical : Bool) :
         if parent.type != .dir then throw (IO.userError "Not a directory")
     | .missing => pure ()
     return normalized
+  let path ← if let .logical := links then logicalPath path mode else pure path
   match mode with
   | .existing => toString <$> IO.FS.realPath path
   | .missingLeaf => toString <$> resolveMissingLeaf (stripTrailingSlashes path)
@@ -129,7 +169,7 @@ def runRealpath : Applet := fun prog args => do
     return code
   let (before, positional) := splitDoubleDash args
   let mut mode := RealpathMode.missingLeaf
-  let mut lexical := false
+  let mut links := RealpathLinks.physical
   let mut zero := false
   let mut pathsRev : List String := []
   let mut relativeTo : Option String := none
@@ -147,7 +187,9 @@ def runRealpath : Applet := fun prog args => do
         match flag with
         | 'm' => mode := .missing
         | 'e' => mode := .existing
-        | 's' => lexical := true
+        | 'L' => links := .logical
+        | 'P' => links := .physical
+        | 's' => links := .lexical
         | 'z' => zero := true
         | _ =>
             reportError prog s!"invalid option -- '{flag}'"
@@ -158,8 +200,12 @@ def runRealpath : Applet := fun prog args => do
       mode := .existing
     else if a == "--zero" then
       zero := true
+    else if a == "--logical" then
+      links := .logical
+    else if a == "--physical" then
+      links := .physical
     else if a == "--no-symlinks" then
-      lexical := true
+      links := .lexical
     else if a.startsWith "-" && a.length > 1 then
       reportError prog s!"invalid option -- '{a}'"
       return exitFail
@@ -177,9 +223,9 @@ def runRealpath : Applet := fun prog args => do
   let mut base := "/"
   let mut origin : Option String := none
   try
-    if let some raw := relativeBase then base ← resolvePath raw mode lexical
+    if let some raw := relativeBase then base ← resolvePath raw mode links
     if let some raw := relativeTo <|> relativeBase then
-      let dir ← resolvePath raw mode lexical
+      let dir ← resolvePath raw mode links
       if withinBase base dir then origin := some dir
   catch e =>
     reportError prog (describeError e)
@@ -187,7 +233,7 @@ def runRealpath : Applet := fun prog args => do
   let mut status := exitOk
   for path in paths do
     try
-      let resolved ← resolvePath path mode lexical
+      let resolved ← resolvePath path mode links
       let result := match origin with
         | some dir => if withinBase base resolved then relativePathFrom dir resolved else resolved
         | none => resolved
