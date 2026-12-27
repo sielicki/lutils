@@ -131,6 +131,7 @@ jobs:
             pkg install -y -r latest "lean4-$(cat lean-version)"
             ln -s /usr/local/include include
             export LEAN_SYSROOT=/usr/local LD_LIBRARY_PATH=/usr/local/lib/lean:/usr/local/lib
+            leanc --print-ldflags
             sh c_sources.sh compile
             sh c_sources.sh link
 
@@ -144,7 +145,8 @@ jobs:
           name: generated-c
       - uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:
-          release: '10.1'
+          release: '11.0-microvm'
+          sync: tar
           copyback: false
           run: |
             set -eu
@@ -162,14 +164,14 @@ jobs:
           name: generated-c
       - uses: cygwin/cygwin-install-action@5a1b0cd107181fa6bb6bf3f90d500f4fb3132f18 # v7
         with:
-          packages: gcc-core
+          packages: gcc-core findutils
           install-dir: 'D:\cygwin'
       - name: Compile using Cygwin GCC
         shell: pwsh
         run: >
           & D:\cygwin\bin\bash.exe --noprofile --norc -eo pipefail -c
           'export PATH=/usr/bin:/bin;
-          gcc -dumpmachine | tee /dev/stderr | grep -x x86_64-pc-cygwin;
+          gcc -dumpmachine | grep -x x86_64-pc-cygwin;
           tar xzf c_sources.tar.gz;
           tar xzf sdk_headers.tar.gz;
           CC=gcc sh c_sources.sh compile'

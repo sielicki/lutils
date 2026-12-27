@@ -19,24 +19,32 @@ case "$mode" in
         xargs -P 3 -n 8 sh -ec '
             for obj do
                 "${CC:-cc}" -Iinclude -std=gnu11 -DNDEBUG -Werror=implicit-function-declaration \
+                    -ffunction-sections -fdata-sections \
                     -c "${obj%.o}.c" -o "$obj" || exit 255
             done
         ' compile < objects.list
         echo "Compiled $(wc -l < objects.list) C files for $(uname -s) with ${CC:-cc}"
         ;;
     link)
-        # These two ELF targets use the shared libraries in the target SDK.
-        # Link directly so the target never needs to run a Lean executable.
         mkdir -p bin
+        target=$(uname -s)
         for manifest in commands/*.rsp; do
             name=${manifest##*/}
-            "${CC:-cc}" "@$manifest" -o "bin/${name%.rsp}" -L"$LEAN_SYSROOT/lib/lean" \
-                -lInit_shared -lleanshared_3 -lleanshared_2 -lleanshared_1 -lleanshared -lm -pthread
+            if [ "$target" = FreeBSD ]; then
+                # Match the port's static runtime and library configuration.
+                # LEAN_SYSROOT avoids looking up leanc through /proc/self/exe.
+                LEAN_CC=/usr/bin/cc leanc "@$manifest" -o "bin/${name%.rsp}" \
+                    -L/usr/local/lib -Wl,--gc-sections
+            else
+                "${CC:-cc}" "@$manifest" -o "bin/${name%.rsp}" -L"$LEAN_SYSROOT/lib/lean" \
+                    -lInit_shared -lleanshared_3 -lleanshared_2 -lleanshared_1 -lleanshared -lm -pthread
+            fi
         done
         echo "Linked $(ls bin | wc -l) commands on $(uname -sm)"
 
         # Cover each kind of dependency in the exported graph. Include the
         # special '[' entry point and a command with no native bindings.
+        set -x
         bin/true
         bin/\[ -f lean-version ']'
         bin/sleep 0
