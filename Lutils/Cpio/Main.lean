@@ -3,8 +3,8 @@ import Lutils.Shared.TextApplet
 
 namespace Lutils
 
-@[extern "lu_find_glob"] private opaque cpioMatch (pattern name : @& String)
-    (ignoreCase : Bool) : IO Bool
+@[extern "lu_cpio_glob"] private opaque cpioMatch (pattern : @& String)
+    (nulName : @& ByteArray) : IO Bool
 
 private def cpioRead (input : IO.FS.Stream) (count : Nat) : IO ByteArray := do
   let mut bytes := ByteArray.empty
@@ -17,7 +17,7 @@ private def cpioRead (input : IO.FS.Stream) (count : Nat) : IO ByteArray := do
 private def cpioPad (count : Nat) : Nat := (4 - count % 4) % 4
 
 private structure CpioEntry where
-  name : String
+  name : ByteArray
   mode : Nat
   size : Nat
   headerSize : Nat
@@ -39,12 +39,14 @@ private def cpioHeader (input : IO.FS.Stream) : IO CpioEntry := do
   let length := fields[11]!
   if length < 2 || length >= 8192 then throw (IO.userError "invalid member name length")
   let raw ← cpioRead input length
-  let bytes := raw.extract 0 (length - 1)
-  if raw[length-1]! != 0 || bytes.toList.contains 0 then throw (IO.userError "invalid member name")
-  let some name := String.fromUTF8? bytes | throw (IO.userError "invalid UTF-8 member name")
+  -- Archive member names are byte sequences, not necessarily UTF-8.
+  let mut start := 0
+  while start < length - 1 && raw[start]! == 47 do start := start + 1
+  let name := raw.extract start (length - 1)
+  if raw[length-1]! != 0 || name.toList.contains 0 then throw (IO.userError "invalid member name")
   let pad := cpioPad (110 + length)
   discard <| cpioRead input pad
-  return ⟨String.ofList (name.toList.dropWhile (· == '/')), fields[1]!, fields[6]!, 110 + length + pad⟩
+  return ⟨name, fields[1]!, fields[6]!, 110 + length + pad⟩
 
 def runCpio : Applet := TextApplet.run "cpio (-t | -i --to-stdout) [--quiet] [-F FILE] [PATTERN]..." fun args => do
   let opts ← TextApplet.parse args
@@ -60,12 +62,14 @@ def runCpio : Applet := TextApplet.run "cpio (-t | -i --to-stdout) [--quiet] [-F
   repeat
     let entry ← cpioHeader input
     offset := offset + entry.headerSize
-    if entry.name == "TRAILER!!!" then
+    if entry.name == "TRAILER!!!".toUTF8 then
       if entry.size != 0 then throw (IO.userError "invalid trailer")
       break
     let selected ← if opts.operands.isEmpty then pure true
-      else opts.operands.anyM (fun pat => cpioMatch pat entry.name false)
-    if selected && listing then stdout.putStr (entry.name ++ "\n")
+      else
+        let nulName := entry.name.push 0
+        opts.operands.anyM (fun pat => cpioMatch pat nulName)
+    if selected && listing then stdout.write (entry.name.push 10)
     let emit := selected && !listing && (entry.mode &&& 0o170000) == 0o100000
     let mut left := entry.size
     while left > 0 do

@@ -11,8 +11,13 @@ def entry(name, data=b"", mode=0o100644):
 ARCHIVE = (entry(b"dir", mode=0o40755) + entry(b"dir/data", b"\x00\xffA") +
            entry(b"empty") + entry(b"TRAILER!!!", mode=0))
 
+RAW_NAMES = entry(b"raw-\xff", b"\x00\xff") + entry(b"plain", b"text") + entry(b"TRAILER!!!", mode=0)
 
 CASES = [
+    busybox("cpio", "raw-listing", ("-t",), stdin=RAW_NAMES),
+    busybox("cpio", "raw-stdout", ("-i", "--to-stdout"), stdin=RAW_NAMES),
+    busybox("cpio", "raw-glob", ("-i", "--to-stdout", "raw-*"), stdin=RAW_NAMES),
+    busybox("cpio", "skip-raw", ("-i", "--to-stdout", "plain"), stdin=RAW_NAMES),
     busybox("cpio", "listing", ("-t",), stdin=ARCHIVE),
     busybox("cpio", "filtered", ("--list", "--quiet", "-F", "archive", "dir/*"),
             files=(("archive", ARCHIVE),)),
