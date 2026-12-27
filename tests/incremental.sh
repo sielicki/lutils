@@ -3,9 +3,11 @@
 set -euo pipefail
 
 source_file=Lutils/True/Main.lean
+helper=Lutils/True/BuildProbe.lean
+test ! -e "$helper" && test ! -L "$helper" || exit 1
 scratch="$(mktemp -d)"
 cp "$source_file" "$scratch/original"
-trap 'cp "$scratch/original" "$source_file"; rm -rf "$scratch"' EXIT
+trap 'cp "$scratch/original" "$source_file"; rm -f "$helper"; rm -rf "$scratch"' EXIT
 
 bazel build //:applets --execution_log_json_file="$scratch/noop.json"
 jq -es 'all(.[]; (.mnemonic | startswith("Lean") | not))' "$scratch/noop.json"
@@ -25,6 +27,37 @@ jq -es '
   all(.[]; .targetLabel | endswith("//:true") or endswith("//:Lutils.True.Main"))
 ' "$scratch/edit.json"
 
+# Change the dependency graph without restarting the Bazel server. Comments
+# may contain nested comments and imports that must not become dependencies.
+{
+  cat <<'EOF'
+/- ignored /- nested -/
+import Lutils.DoesNotExist
+-/
+import /- helper -/ Lutils.True.BuildProbe /- trailing -/ -- /-
+EOF
+  sed 's/return exitOk/return buildProbe/' "$scratch/original"
+} > "$source_file"
+for expected in 7 8; do
+  printf 'def buildProbe : UInt32 := %s\n' "$expected" > "$helper"
+  bazel build //:applets --execution_log_json_file="$scratch/import.json"
+  status=0
+  bazel-bin/bin/true || status=$?
+  test "$status" -eq "$expected"
+  jq -es '
+    map(select(.mnemonic | startswith("Lean"))) |
+    all(.[]; .targetLabel | endswith("//:true") or endswith("//:Lutils.True.Main")
+             or endswith("//:Lutils.True.BuildProbe"))
+  ' "$scratch/import.json"
+  echo "true followed imported BuildProbe value $status"
+done
+
 cp "$scratch/original" "$source_file"
+rm "$helper"
 bazel build //:true
 bazel-bin/bin/true
+bazel query '//:*' > "$scratch/targets"
+if grep -Fx '//:Lutils.True.BuildProbe' "$scratch/targets"; then
+  echo 'Deleted module still in the index' >&2
+  exit 1
+fi

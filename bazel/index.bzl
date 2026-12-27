@@ -20,19 +20,35 @@ def _sources(root, local):
         dirs = children
     fail("Unexpected directory depth under " + str(root))
 
+def _header_line(line, depth):
+    """Replace nested block comments with whitespace while reading Lean imports."""
+    if not depth and "/-" not in line:
+        return line.partition("--")[0].strip(), 0
+    chunks = []
+    # Every continuing iteration consumes an opening or closing marker.
+    for _ in range(1 + line.count("/-") + line.count("-/")):
+        if depth:
+            body, end, line = line.partition("-/")
+            depth += body.count("/-")
+            if not end:
+                break
+            depth -= 1
+        else:
+            before, start, line = line.partition("/-")
+            code, comment, _ = before.partition("--")
+            chunks.append(code)
+            if comment or not start:
+                break
+            depth = 1
+    return " ".join(chunks).strip(), depth
+
 def _header(text):
     # One import per line, including public/meta imports and import all.
     imports = {}
     split = False
     depth = 0
     for raw in text.split("\n"):
-        line = raw.strip()
-        if depth or line.startswith("/-"):
-            depth += line.count("/-") - line.count("-/")
-            if depth:
-                continue
-            line = line.rpartition("-/")[2].strip()
-        line = line.partition("--")[0].strip()
+        line, depth = _header_line(raw, depth)
         if not line or line == "prelude":
             continue
         if line == "module":
