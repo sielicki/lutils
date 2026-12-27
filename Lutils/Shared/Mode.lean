@@ -1,5 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Numeric and symbolic file permissions shared by chmod and install. -/
+import Lutils.Shared.ProofGuard
+
 namespace Lutils.Mode
 
 inductive Op where
@@ -72,6 +74,8 @@ theorem Action.masked_add (a : Action) (mode mask : Nat) (dir : Bool) (i : Nat)
     (valid : (0o7777 : Nat).testBit i = true) (blocked : mask.testBit i = true) :
     (a.apply mode mask dir).testBit i = mode.testBit i := by
   simp [Action.apply, add, omitted, valid, blocked]
+
+#guard_proofs Action.outside_scope, Action.masked_add
 
 private def parseClause (acc : Array Action) (clause : String) : Except String (Array Action) := do
   let (who, rest) := clause.toList.span (fun c => "ugoa".contains c)
