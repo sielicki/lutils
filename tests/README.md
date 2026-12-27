@@ -194,7 +194,11 @@ nix develop --command bazel test //:basenc_fuzz --test_arg=--seed=123 --test_arg
 
 Look in `bazel-testlogs/NAME_fuzz/test.outputs/` or the failed run's
 `bazel-reproductions` artifact for replay JSON. Unpack any output ZIP first.
-A mismatch on an agreed field triggers the same bounded reducer described below.
+Use `tests/differential.py --replay` as above. Original fuzz records require
+three successful matching results and preserve the bytes expected from a
+decode. A mismatch on an agreed field triggers the bounded reducer described
+below. Reduced inputs can be invalid encodings, so replay checks only the
+differential mismatch for those inputs.
 
 For an independent mutation run with another seed, use these commands.
 
