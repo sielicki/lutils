@@ -47,11 +47,54 @@ private inductive SedOp where
   | print
   | delete
   | quit
+  | insert (text : String)
+  | append (text : String)
+  | change (text : String)
   | substitute (regex : SedRegex) (parts : Array SedPart) (all printOnMatch : Bool)
 
-private inductive SedAddress where
-  | lines (first : Nat) (last : Option Nat)
+private inductive SedPoint where
+  | number (n : Nat)
+  | relative (n : Nat)
+  | last
   | pattern (regex : SedRegex)
+
+private inductive SedAddress where
+  | all
+  | single (point : SedPoint)
+  | range (first last : SedPoint) (opened : IO.Ref (Option Nat))
+
+private def SedPoint.test (point : SedPoint) (number first : Nat) (last : Bool)
+    (line : String) : IO Bool := do
+  match point with
+  | .number n => return if first == 0 then number == n else decide (number ≥ n)
+  | .relative n => return decide (number ≥ first + n)
+  | .last => return last
+  | .pattern regex => return !(← sedFind regex line 0).isEmpty
+
+/-- Return whether to execute the operation and whether its range continues.
+A regex end address starts matching on the record following the start. -/
+private def SedAddress.select (address : SedAddress) (number : Nat) (last : Bool)
+    (line : String) : IO (Bool × Bool) := do
+  match address with
+  | .all => return (true, false)
+  | .single point => return (← point.test number 0 last line, false)
+  | .range start stop opened =>
+      let previous ← opened.get
+      let zero := match start with
+        | .number 0 => number == 1
+        | _ => false
+      if previous.isNone && !zero then
+        unless ← start.test number 0 last line do return (false, false)
+      let first := previous.getD number
+      let ending ← match stop with
+        | .pattern _ => if previous.isNone && !zero then pure false else stop.test number first last line
+        | _ => stop.test number first last line
+      opened.set (if ending then none else some first)
+      return (true, !ending)
+
+private def SedAddress.needsLast : SedAddress → Bool
+  | .single .last | .range .last _ _ | .range _ .last _ => true
+  | _ => false
 
 private structure SedCommand where
   address : SedAddress
@@ -75,22 +118,40 @@ private def sedField (delim : Char) (chars : List Char) : IO (String × List Cha
         rest := tail
   throw (IO.userError "unterminated expression")
 
-private def sedAddress (extended : Bool) (chars : List Char) : IO (SedAddress × List Char) := do
+private def sedPoint (extended closing : Bool) (chars : List Char) : IO (SedPoint × List Char) := do
   if let '/' :: body := chars then
     let (pattern, rest) ← sedField '/' body
     if pattern.isEmpty then throw (IO.userError "empty address")
     return (.pattern (← sedCompile pattern 0 extended), rest)
-  let (address, rest) := chars.span (fun c => c.isDigit || c == ',')
-  match (String.ofList address).splitOn "," with
-  | [""] => return (.lines 1 none, rest)
-  | [n] =>
-      let i ← TextApplet.natural n
-      return (.lines i (some i), rest)
-  | [m, n] =>
-      let i ← TextApplet.natural m
-      let j ← TextApplet.natural n
-      return (.lines i (some (max i j)), rest)
-  | _ => throw (IO.userError "invalid address")
+  if let '$' :: rest := chars then return (.last, rest)
+  let relative := closing && chars.head? == some '+'
+  let (digits, rest) := (if relative then chars.tail else chars).span Char.isDigit
+  let n ← TextApplet.natural (String.ofList digits)
+  return (if relative then .relative n else .number n, rest)
+
+private def sedAddress (extended : Bool) (chars : List Char) : IO (SedAddress × List Char) := do
+  let c := chars.headD ' '
+  if c != '/' && c != '$' && !c.isDigit then return (.all, chars)
+  let (first, rest) ← sedPoint extended false chars
+  if let ',' :: tail := rest.dropWhile isAsciiSpace then
+    let (last, more) ← sedPoint extended true (tail.dropWhile isAsciiSpace)
+    return (.range first last (← IO.mkRef none), more)
+  return (.single first, rest)
+
+/-- GNU a/i/c consume the rest of their line, including literal semicolons. -/
+private def sedText (tail : List Char) : String × List Char := Id.run do
+  let mut rest := tail.dropWhile (fun c => c == ' ' || c == '\t')
+  if let '\\' :: more := rest then
+    rest := if more.head? == some '\n' then more.tail else more
+  let mut out := ""
+  while !rest.isEmpty && rest.head? != some '\n' do
+    if let '\\' :: c :: more := rest then
+      out := out.push (if c == 'n' then '\n' else if c == 't' then '\t' else c)
+      rest := more
+    else
+      out := out.push (rest.headD ' ')
+      rest := rest.tail
+  return (out, rest)
 
 private def sedSeparator (c : Char) : Bool := c == ';' || c == '\n'
 
@@ -108,9 +169,11 @@ private def parseSed (extended : Bool) (script : String) : IO (List SedCommand) 
       | 'p' :: tail => pure (SedOp.print, tail)
       | 'd' :: tail => pure (SedOp.delete, tail)
       | 'q' :: tail => do
-          if let .lines i (some j) := address then
-            if i != j then throw (IO.userError "q accepts only one address")
+          if let .range .. := address then throw (IO.userError "q accepts only one address")
           pure (SedOp.quit, tail)
+      | 'i' :: tail => pure (Prod.map SedOp.insert id (sedText tail))
+      | 'a' :: tail => pure (Prod.map SedOp.append id (sedText tail))
+      | 'c' :: tail => pure (Prod.map SedOp.change id (sedText tail))
       | 's' :: delim :: body => do
           let (needle, body) ← sedField delim body
           let (replacement, body) ← sedField delim body
@@ -160,27 +223,42 @@ private def sedReplace (line : String) (regex : SedRegex) (parts : Array SedPart
   return some result
 
 private def sedCycle (commands : List SedCommand) (silent : Bool) (number : Nat)
-    (text : String) : IO (List String × Bool) := do
+    (last : Bool) (text : String) : IO (List String × Bool × Bool) := do
   let mut line := text
   let mut output := #[]
+  let mut pending : Array String := #[]
   let mut quit := false
+  let mut forceNl := false
   for command in commands do
-    let selected : Bool ← match command.address with
-      | .lines first last => pure (number >= first && !last.any (fun n => number > n))
-      | .pattern regex => do pure (!(← sedFind regex line 0).isEmpty)
+    let (selected, active) ← command.address.select number last line
     if selected == command.negate then continue
     match command.op with
-    | .delete => return (output.toList, false)
+    | .insert value =>
+        output := output.push value
+        forceNl := true
+    | .append value => pending := pending.push value
+    | .change value =>
+        if !active then
+          output := output.push value
+          forceNl := true
+        return ((output ++ pending).toList, false, forceNl || !pending.isEmpty)
+    | .delete => return ((output ++ pending).toList, false, forceNl || !pending.isEmpty)
     | .quit =>
         quit := true
         break
-    | .print => output := output.push line
+    | .print =>
+        output := output.push line
+        forceNl := false
     | .substitute regex parts all printOnMatch =>
         if let some result ← sedReplace line regex parts all then
           line := result
-          if printOnMatch then output := output.push line
-  if !silent then output := output.push line
-  return (output.toList, quit)
+          if printOnMatch then
+            output := output.push line
+            forceNl := false
+  if !silent then
+    output := output.push line
+    forceNl := false
+  return ((output ++ pending).toList, quit, forceNl || !pending.isEmpty)
 
 @[extern "lu_sed_replace_file"] private opaque sedReplaceFile (input : @& IO.FS.Handle)
     (name backup : @& String) (contents : @& ByteArray) : IO Unit
@@ -194,13 +272,15 @@ private def sedEdit (commands : List SedCommand) (silent : Bool) (file suffix : 
   let handle ← IO.FS.Handle.mk path .read
   let some text := String.fromUTF8? (← (IO.FS.Stream.ofHandle handle).readBinToEnd)
     | throw (IO.userError s!"{file}: invalid UTF-8")
+  for command in commands do
+    if let .range _ _ opened := command.address then opened.set none
   let (lines, endsNl) := linesOf text
   let mut result := ""
   let mut quit := false
   let total := lines.length
   for line in lines, i in [:total] do
-    let (output, stop) ← sedCycle commands silent (i + 1) line
-    result := result ++ unlinesOf output (endsNl || i + 1 < total)
+    let (output, stop, forceNl) ← sedCycle commands silent (i + 1) (i + 1 == total) line
+    result := result ++ unlinesOf output (forceNl || endsNl || i + 1 < total)
     if stop then
       quit := true
       break
@@ -270,18 +350,24 @@ def runSed : Applet := TextApplet.run "sed [-En] [-i[SUFFIX]] [-e SCRIPT] [FILE]
     return exitOk
   let mut number := 0
   let mut pendingNl := false
-  for file in operandsOrStdin files do
+  let lookAhead := commands.any (fun c => c.address.needsLast)
+  let inputs := operandsOrStdin files
+  for file in inputs, i in [:inputs.length] do
     let input ← if file == "-" then IO.getStdin else do
       let path : System.FilePath := file
       if (← path.metadata).type == .dir then throw (IO.userError "Is a directory")
       IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
+    let mut buffered := ""
     repeat
-      let raw ← input.getLine
+      let raw ← if buffered.isEmpty then input.getLine else pure buffered
       if raw.isEmpty then break
+      if lookAhead then buffered ← input.getLine
       number := number + 1
       let terminated := raw.endsWith "\n"
       let line := if terminated then (raw.dropEnd 1).copy else raw
-      let (output, quit) ← sedCycle commands silent number line
+      let last := lookAhead && buffered.isEmpty && i + 1 == inputs.length
+      let (output, quit, forceNl) ← sedCycle commands silent number last line
+      let terminated := terminated || forceNl
       if !output.isEmpty then
         -- Separate output across files even when the preceding line lacked a newline.
         if pendingNl then putStr "\n"
