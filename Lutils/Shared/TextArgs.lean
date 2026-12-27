@@ -1,10 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Batteries.Data.Except
+
 namespace Lutils.TextApplet
 
 structure Args where
   flags : List String := []
   options : List (String × String) := []
   operands : List String := []
+  deriving DecidableEq
 
 def Args.has (args : Args) (flag : String) : Bool := args.flags.contains flag
 
@@ -21,9 +24,10 @@ def parseArgs (args flags values : List String) : Except String Args :=
 where
   go (acc : Args) : List String → Except String Args
     | [] => .ok { acc with operands := acc.operands.reverse }
-    | "--" :: rest => .ok { acc with operands := acc.operands.reverse ++ rest }
     | arg :: rest =>
-      if flags.contains arg then
+      if arg == "--" then
+        .ok { acc with operands := acc.operands.reverse ++ rest }
+      else if flags.contains arg then
         go { acc with flags := arg :: acc.flags } rest
       else if values.contains arg then
         match rest with
@@ -46,7 +50,26 @@ def parseWidth (args : Args) (fallback : String) : Except String Nat := do
 /-- The option terminator protects every following word, even another terminator. -/
 theorem parseArgs_after_terminator (args flags values : List String) :
     parseArgs ("--" :: args) flags values = .ok { operands := args } := by
-  simp [parseArgs, parseArgs.go]
+  rw [parseArgs, parseArgs.go.eq_def]
+  simp
+
+/-- A leading flag takes precedence even when its spelling also accepts a value.
+The rest parses unchanged, including any error. Flags are stored newest first. -/
+theorem parseArgs_cons_flag (flag : String) (args flags values : List String)
+    (hterm : flag ≠ "--") (hflag : flag ∈ flags) :
+    parseArgs (flag :: args) flags values =
+      (fun a : Args => { a with flags := a.flags ++ [flag] }) <$> parseArgs args flags values := by
+  let record := fun a : Args => { a with flags := a.flags ++ [flag] }
+  have go (acc : Args) (rest : List String) :
+      parseArgs.go flags values (record acc) rest = record <$> parseArgs.go flags values acc rest := by
+    fun_induction parseArgs.go flags values acc rest <;>
+      rw [parseArgs.go.eq_def] <;>
+      simp_all +zetaDelta only [Bool.false_eq_true, ↓reduceIte, List.cons_append,
+        Except.map_ok, Except.map_error, ← Option.eq_none_iff_forall_ne_some]
+  unfold parseArgs
+  rw [parseArgs.go.eq_def]
+  simp [hterm, hflag]
+  exact go {} args
 
 #guard ((parseArgs ["-w8", "a", "--width=4", "--", "-b"] [] ["-w", "--width"]).toOption.map
   (fun a => (a.operands, a.get "-w" "", a.get "--width" ""))) == some (["a", "-b"], "8", "4")
