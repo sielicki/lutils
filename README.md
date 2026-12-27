@@ -684,7 +684,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `tr` | Yes | GNU/uutils corpus |
 | BusyBox | `traceroute` | No | — |
 | BusyBox | `traceroute6` | No | — |
-| BusyBox | `tree` | No | — |
+| BusyBox | `tree` | Yes | Behavior cases |
 | BusyBox | `true` | Yes | GNU/uutils corpus |
 | BusyBox | `truncate` | Yes | Basic case |
 | BusyBox | `ts` | Yes | Behavior cases |
