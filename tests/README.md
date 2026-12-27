@@ -260,3 +260,21 @@ pass threshold. Use `--repeats` and `--size-mib` to change the sample count and
 stream size; `--json-output PATH` saves raw samples and validation results.
 Results include process startup and depend on the machine and Nix package
 versions.
+
+## Verification coverage
+
+After building all applets, run `python3 tests/verification.py`. CI adds
+the report to the run summary alongside conformance results. It indexes
+top-level public `theorem` and `lemma` declarations on their own lines
+under named namespaces in `Lutils/`. Private lemmas, generated declarations,
+inline proofs, and declarations outside this convention are excluded.
+The pinned Lean frontend must resolve every indexed name to a theorem
+in the built modules. It reports transitive dependencies via `collectAxioms`.
+An admission through `sorryAx` fails the check. Only `propext`,
+`Classical.choice` and `Quot.sound` are classed as standard axioms.
+
+The report lists each distinct `@[extern "lu_…"]` symbol as an assumed
+interface, including those exercised by native tests. Modules without
+indexed statements are listed for review. Compare these lists with the
+reference corpus and sanitizer results to choose where to add tests and
+proofs. One theorem may cover a single example or a general property.
