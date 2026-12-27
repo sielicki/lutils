@@ -3,9 +3,19 @@ import Lutils.Shared.TextArgs
 
 namespace Lutils.Getsebool
 
+/-- Explicit selections contain one or more single path components. -/
+def validNames (names : List String) : Bool :=
+  !names.isEmpty && names.all fun name =>
+    name != "" && name != "." && name != ".." && !name.contains '/'
+
+theorem validNames_iff (names : List String) :
+    validNames names = true ↔ names ≠ [] ∧
+      ∀ name ∈ names, name ≠ "" ∧ name ≠ "." ∧ name ≠ ".." ∧ name.contains '/' = false := by
+  simp [validNames, and_assoc]
+
 inductive Selection where
   | all
-  | named (first : String) (rest : List String)
+  | named (names : List String) (valid : validNames names)
 
 structure Query where
   root : System.FilePath
@@ -14,14 +24,19 @@ structure Query where
 def parseQuery (args : List String) : Except String Query := do
   let opts ← TextApplet.parseArgs args ["-a"] ["--sysroot"]
   let root := System.FilePath.mk (opts.get "--sysroot" "/")
-  let invalid := "invalid arguments (see --help)"
-  match opts.has "-a", opts.operands with
-  | true, [] => return ⟨root, .all⟩
-  | false, first :: rest =>
-    for name in opts.operands do
-      if name.isEmpty || name == "." || name == ".." || name.contains '/' then throw invalid
-    return ⟨root, .named first rest⟩
-  | _, _ => throw invalid
+  if opts.has "-a" then
+    if opts.operands.isEmpty then return ⟨root, .all⟩
+  else if h : validNames opts.operands then
+    return ⟨root, .named opts.operands h⟩
+  throw "invalid arguments (see --help)"
+
+#guard match parseQuery ["--", "-a", ".hidden", "-a"] with
+  | .ok { selection := .named names _, .. } => names == ["-a", ".hidden", "-a"]
+  | _ => false
+#guard !validNames []
+#guard !validNames ["first", ""]
+#guard !validNames ["."]
+#guard !validNames ["first", "..", "last"]
 
 def parseBit (s : String) : Except String Bool :=
   if s = "0" then .ok false
