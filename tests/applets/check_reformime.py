@@ -60,7 +60,15 @@ with tempfile.TemporaryDirectory() as tmp:
         message += (b'--fixture\nContent-Type: application/octet-stream\n'
                     b'Content-Disposition: inline; filename="' + name +
                     b'"\nContent-Transfer-Encoding: base64\n\n' + base64.encodebytes(content) + b"\n")
-    p = run(message + b"--fixture--\n\n", "out-")
+    message += b"--fixture--\n\n"
+    # Neither the first boundary nor a payload before a later blank line is
+    # a header. Dropping either separator must leave both files uncreated.
+    for malformed in (message.replace(b"\n\n--fixture", b"\n--fixture", 1),
+                      message.replace(b"base64\n\n", b"base64\n", 1)):
+        p = run(malformed, "invalid-")
+        assert p.returncode == 1 and p.stderr and not p.stdout, p
+        assert not list(Path(tmp).glob("invalid-*"))
+    p = run(message, "out-")
     assert (p.returncode, p.stdout, p.stderr) == (0, b"", b""), p
     files = {path.name: path.read_bytes() for path in Path(tmp).glob("out-*")}
     assert files == {"out-first": b"\x00\xff", "out-second": b"second\n"}, files

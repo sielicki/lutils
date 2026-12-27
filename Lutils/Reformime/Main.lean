@@ -84,12 +84,18 @@ private def decodeBody (encoding : String) (body : List String) (beforeBoundary 
   unless decoded.valid do throw "invalid base64"
   return decoded.bytes
 
-private def headerLine (line : String) := line != "" && line != "\r"
-
-private def parsePart (lines : List String) (beforeBoundary : Bool) : Except String Part := do
-  let (headers, rest) := lines.span headerLine
+-- This subset accepts one field per line. A missing blank line must not let
+-- a boundary or payload disappear into the header block.
+private def splitHeaders (lines : List String) : Except String (List String × List String) := do
+  let (headers, rest) := lines.span fun line => line != "" && line != "\r"
   let _ :: body := rest | throw "missing body"
-  if !beforeBoundary && body.isEmpty then throw "missing body"
+  for line in headers do
+    let name :: _ :: _ := line.splitOn ":" | throw "invalid MIME header"
+    if name.isEmpty || name.toList.any (fun c => c.toNat < 33 || c.toNat > 126) then
+      throw "invalid MIME header"
+  return (headers, body)
+
+private def parsePart (headers body : List String) (beforeBoundary : Bool) : Except String Part := do
   let ⟨name, valid⟩ ← parameter (header headers "content-disposition") "filename"
   if plain : name != "." && name != ".." && !name.contains '/' then
     let encoding := (header headers "content-transfer-encoding").toLower
@@ -97,20 +103,25 @@ private def parsePart (lines : List String) (beforeBoundary : Bool) : Except Str
   throw "expected a plain filename"
 
 def parse (text : String) : Except String (Array Part) := do
-  let lines := text.splitOn "\n"
-  let (headers, body) := lines.span headerLine
+  let (headers, body) ← splitHeaders (text.splitOn "\n")
+  if body.isEmpty then throw "missing body"
   let content := header headers "content-type"
-  if !content.toLower.startsWith "multipart/" then return #[← parsePart lines false]
+  if !content.toLower.startsWith "multipart/" then return #[← parsePart headers body false]
   unless ((content.splitOn ";").headD "").trimAscii.copy.toLower == "multipart/mixed" do
     throw "expected multipart/mixed"
   let marker := "--" ++ (← parameter content "boundary").val
+  let isBoundary := fun line => line == marker || line == marker ++ "--"
+  -- A quoted boundary may itself contain a colon and look like a field.
+  if headers.any (fun line => isBoundary (stripCR line)) then throw "missing header separator"
   let mut parts := #[]
   let mut started := false
   let mut part : List String := []
   for raw in body do
     let line := stripCR raw
-    if line == marker || line == marker ++ "--" then
-      if started then parts := parts.push (← parsePart part.reverse true)
+    if isBoundary line then
+      if started then
+        let (fields, payload) ← splitHeaders part.reverse
+        parts := parts.push (← parsePart fields payload true)
       if line != marker then
         if parts.isEmpty then throw "no attachments"
         return parts
@@ -126,8 +137,12 @@ def parse (text : String) : Except String (Array Part) := do
 #guard (parse "Content-Disposition: inline; filename=\"bad\x00name\"\n\nx").toOption.isNone
 #guard (parse "Content-Disposition: inline; filename=note\r\n\r\na\r\nb").toOption.map
   (fun parts => parts.map (·.data)) == some #["a\r\nb".toUTF8]
-#guard (parsePart ["Content-Disposition: inline; filename=note"] true).toOption.isNone
+#guard (splitHeaders ["Content-Disposition: inline; filename=note"]).toOption.isNone
 #guard (parse "Content-Disposition: inline; filename=note\n").toOption.isNone
+#guard (parse "Content-Disposition: inline; filename=note\ndropped\n\nremaining").toOption.isNone
+#guard (parse ("Content-Type: multipart/mixed; boundary=\"a:b\"\n" ++
+  "--a:b\nContent-Disposition: inline; filename=first\n\nx\n" ++
+  "--a:b\nContent-Disposition: inline; filename=second\n\ny\n--a:b--\n")).toOption.isNone
 #guard (decodeBody "base64" ["YQ==", "Yg=="] false).toOption.isNone
 
 end Reformime
