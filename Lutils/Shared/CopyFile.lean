@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Descriptor
+import Lutils.Shared.FileStat
 
 /- Descriptor operations shared by cp, install and uudecode. -/
-import Lutils.Shared.FileStat
 
 namespace Lutils.CopyFile
 
