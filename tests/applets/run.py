@@ -31,7 +31,7 @@ def check(script: Path, *, binary: Path) -> bool:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=ROOT / ".lake/build/bin/lutils")
+    parser.add_argument("--bin", type=Path, default=ROOT / "bazel-bin/bin")
     binary = parser.parse_args().bin.resolve()
     scripts = sorted(HERE.glob("check_*.py"))
     if not scripts:
