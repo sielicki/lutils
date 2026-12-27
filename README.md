@@ -590,7 +590,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `reformime` | No | — |
 | BusyBox | `remove-shell` | No | — |
 | BusyBox | `renice` | Yes | Basic case |
-| BusyBox | `reset` | No | — |
+| BusyBox | `reset` | Yes | Behavior cases |
 | BusyBox | `resize` | No | — |
 | BusyBox | `restorecon` | No | — |
 | BusyBox | `resume` | No | — |
