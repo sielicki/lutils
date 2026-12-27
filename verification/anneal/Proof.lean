@@ -13,7 +13,7 @@ theorem extraction : Spec.extracted Captured.program := by
   let entry := entryProgForBody Captured.program 0
   let query : Query := { args := [] }
   have run : execProg entry 32 query (· = Spec.permissions) := by rfl
-  obtain ⟨safe, terminates, outcome, behavior, eq⟩ :=
+  have ⟨safe, terminates, outcome, behavior, eq⟩ :=
     wellFormed_and_spec_of_wp entry query 32 (· = Spec.permissions) (wpProg_of_execProg run)
   exact ⟨safe, terminates, eq ▸ behavior⟩
 
