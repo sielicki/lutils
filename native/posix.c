@@ -426,6 +426,9 @@ static void cp_times(const struct stat *st, struct timespec times[2]) {
 #endif
 }
 
+// Match CopyMode in Lutils.Shared.Copy.
+enum cp_mode { CP_MASKED, CP_PRESERVE, CP_DEFAULTS };
+
 static Result cp_finish_fd(int fd, const struct stat *src, uint8_t created,
                            uint8_t mode, uint8_t owner, uint8_t timestamps) {
     struct stat dst;
@@ -435,9 +438,10 @@ static Result cp_finish_fd(int fd, const struct stat *src, uint8_t created,
         if (fchown(fd, src->st_uid, src->st_gid) && errno != EPERM) return sys_error();
         if (fstat(fd, &dst)) return sys_error();
     }
-    if (mode || created) {
+    if (mode == CP_PRESERVE || created) {
         mode_t permissions = src->st_mode & 07777;
-        if (!mode) {
+        if (mode == CP_DEFAULTS) permissions = S_ISDIR(dst.st_mode) ? 0777 : 0666;
+        if (mode != CP_PRESERVE) {
             mode_t mask = umask(0777);
             umask(mask);
             permissions &= 0777 & ~mask;
@@ -463,7 +467,7 @@ Result lu_cp_finish_file(Arg source, Arg output, uint8_t created,
 
 Result lu_cp_finish_dir(Arg source, Arg path, uint8_t created,
                         uint8_t mode, uint8_t owner, uint8_t timestamps) {
-    if (!created && !mode && !owner && !timestamps) return done();
+    if (!created && mode != CP_PRESERVE && !owner && !timestamps) return done();
     int fd = open(lean_string_cstr(path), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return sys_error();
     Result result = cp_finish_fd(fd, lean_get_external_data(source),

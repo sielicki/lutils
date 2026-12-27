@@ -50,3 +50,20 @@ CASES += [
          files=(("src", b"new"), ("dst", b"previous")), modes=(("src", 0o755), ("dst", 0o600)),
          mtimes_ns=(("src", STAMP),), check_mtimes=("dst",)),
 ]
+
+CASES += [
+    # PostgreSQL extensions rearrange staged files via source hard links.
+    Case("gnu", "cp", "extension-hard-links", ("-alt", "out", "stage/bin", "stage/lib"),
+         files=(("stage/bin/tool", b"tool"), ("stage/lib/module", b"module")),
+         modes=(("stage/bin/tool", 0o751),), dirs=("out",)),
+    # BEAM follows a top-level release link but keeps links inside the tree.
+    Case("gnu", "cp", "follow-operand", ("-Hrt", "out", "release"),
+         files=(("build/data", b"content"),), dirs=("out",),
+         links=(("release", "build"), ("build/alias", "data"), ("build/missing", "absent"))),
+    # New files from the Nix store should be writable and lose execute bits.
+    Case("gnu", "cp", "reset-source-mode", ("-rT", "--no-preserve=mode", "src", "out"),
+         files=(("src/bin/tool", b"tool"),), modes=(("src/bin/tool", 0o555), ("src/bin", 0o700))),
+    Case("gnu", "cp", "reset-archive", ("-a", "--no-preserve=all", "src", "out"),
+         files=(("src/file", b"contents"),), hardlinks=(("src/alias", "src/file"),),
+         modes=(("src/file", 0o444),)),
+]
