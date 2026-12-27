@@ -141,3 +141,39 @@ with tempfile.TemporaryDirectory() as tmp:
             member = created.getmember("grub.cfg")
             assert member.mode == 0o744 and member.mtime == 500
             assert created.extractfile(member).read() == binary
+
+    # Compare natively emitted archives to GNU tar by decoded names and metadata
+    # instead of comparing padding, compression timestamps or implementation IDs.
+    (incoming / "pkg").mkdir()
+    (incoming / "pkg" / "script").write_bytes(b"#!/bin/sh\n")
+    for n, args in enumerate([
+        ["cJf", "result", "--owner=0", "--group=0", "--mtime=1970-01-01 00:00:00 UTC",
+         r"--transform=s!^\.!release!", "."],
+        ["-zcf", "result", "--mtime=@1", "--sort=name", "--transform", "s/pkg/new/", "./pkg/"],
+        ["-cf", "result", "--transform", "s,^,bundle/,", "grub.cfg", "pkg"],
+        ["cf", "result", "--sort=name", "--mtime=@1", "--owner=0", "--group=0",
+         "--numeric-owner", "pkg/"],
+        ["-cf", "result", "--wildcards", "grub.cfg", "pkg/script"],
+        ["--create", "--verbose", "--file=result", "pkg"],
+    ]):
+        snapshots = []
+        for idx, command in enumerate([["tar"], applet]):
+            # Keep output outside the source tree for an archive of ".".
+            target = root / f"archive-{n}-{idx}"
+            argv = [arg.replace("result", str(target)) for arg in args]
+            proc = subprocess.run([*command, *argv], cwd=incoming, capture_output=True, timeout=10)
+            assert proc.returncode == 0, proc
+            with tarfile.open(target, "r:*") as created:
+                snapshots.append(sorted(
+                    (entry.name, entry.type, entry.mode, entry.uid, entry.gid, entry.mtime,
+                     created.extractfile(entry).read() if entry.isfile() else None)
+                    for entry in created
+                ))
+        assert snapshots[0] == snapshots[1], (args, snapshots)
+
+    for replacement in ["../", "/"]:
+        invalid = subprocess.run(
+            [*applet, "-cf", "-", "--transform", f"s!^!{replacement}!", "grub.cfg"],
+            cwd=incoming, capture_output=True, timeout=10,
+        )
+        assert invalid.returncode != 0 and invalid.stderr and not invalid.stdout, invalid

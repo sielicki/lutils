@@ -70,8 +70,16 @@ private partial def addEntry (opts : Options) (name : String) (archive : ByteArr
   | .symlink =>
       tag := 50
       link ← linkBytes path.toString
+      if !opts.transforms.isEmpty then
+        let some target := String.fromUTF8? link | throw (IO.userError "invalid UTF-8 link")
+        link := (← opts.transform target).toUTF8
   | _ => throw (IO.userError s!"unsupported file type: {name}")
-  let h ← header name tag link mode (uid.getD 0) (gid.getD 0) contents.size mtime
+  -- Lookup uses the source name. Only the stored name changes.
+  let transformed ← opts.transform name
+  if transformed.isEmpty || transformed.startsWith "/" || (transformed.splitOn "/").contains ".." then
+    throw (IO.userError s!"unsafe transformed member name: {transformed}")
+  let h ← header transformed tag link mode (opts.owner.getD (uid.getD 0))
+    (opts.group.getD (gid.getD 0)) contents.size mtime
   let mut out := archive ++ h ++ contents ++ zeroes ((512 - contents.size % 512) % 512)
   if kind == .dir then
     let children := ((← path.readDir).toList.map (·.fileName)).mergeSort
