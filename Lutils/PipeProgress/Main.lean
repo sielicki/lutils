@@ -3,15 +3,16 @@ import Lutils.Shared.Calendar
 
 namespace Lutils
 
+@[extern "lu_pipe_chunk"] private opaque pipeChunk : IO ByteArray
+
 /-- Stream binary input, reporting activity at most once per clock second. -/
 def runPipeProgress : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "pipe_progress" args then return code
   try
-    let input ← IO.getStdin
     let err ← IO.getStderr
     let mut previous ← Calendar.now
     repeat
-      let bytes ← input.read 4096
+      let bytes ← pipeChunk
       if bytes.isEmpty then break
       let now ← Calendar.now
       if now != previous then

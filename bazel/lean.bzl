@@ -181,6 +181,7 @@ def lutils_binaries(modules, libraries, applets):
         headers = ["native/posix.h"],
         system = True,
     )
+    _native_objects(name = "pipe_objects", srcs = ["native/pipe.cpp"], system = True)
     _native_objects(
         name = "unicode_objects",
         srcs = ["@lean_packages//:unicode_c"],
@@ -193,6 +194,8 @@ def lutils_binaries(modules, libraries, applets):
             objects.append(":tar_objects")
         if name == "UnicodeBasic":
             objects.append(":unicode_objects")
+        if name == "Lutils.PipeProgress.Main":
+            objects.append(":pipe_objects")
         _lean_module(
             name = name,
             src = prefix + name.replace(".", "/") + ".lean",
