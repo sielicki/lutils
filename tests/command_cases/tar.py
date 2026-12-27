@@ -54,6 +54,7 @@ CASES = [
     case("member-list-and-operand", ("-tf", "a.tar", "--files-from=members", "single"),
          files=(("members", b"pkg/item\n"),)),
     case("wildcard-list", ("-tf", "a.tar", "--wildcards", "*.log")),
+    case("wildcard-children", ("-tf", "a.tar", "--wildcards", "pkg/*")),
     case("wildcard-extract", ("-xf", "a.tar", "--wildcards", "pkg/*")),
     case("directory-only", ("-tf", "a.tar", "--no-recursion", "pkg")),
     case("owner-and-mode", ("-xf", "a.tar", "--no-same-owner", "--no-same-permissions")),

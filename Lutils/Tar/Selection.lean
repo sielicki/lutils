@@ -22,10 +22,12 @@ structure Matcher where
 end at any component, even when no directory header precedes the file. -/
 private def matchesPath (test : ByteArray → Bool) (recursive : Bool) (name : String) : Bool :=
   Id.run do
-    let bytes := name.toUTF8
+    -- The trailing slash on a directory header is not an empty child.
+    let bytes := (name.dropEndWhile '/').copy.toUTF8
     if test bytes then return true
+    if !recursive then return false
     for h : i in [:bytes.size] do
-      if bytes[i] == 47 && (recursive || i + 1 == bytes.size) && test (bytes.extract 0 i) then
+      if bytes[i] == 47 && test (bytes.extract 0 i) then
         return true
     return false
 
@@ -70,6 +72,9 @@ def Selection.addFile (s : Selection) (mode : MatchMode) (data : ByteArray) (exc
     result := result.add mode value excluded
   return result
 
+#guard
+  let rule := ({wildcards := some true} : MatchMode).compile "pkg/*" false
+  !rule.accepts "pkg/" && rule.accepts "pkg/file"
 #guard (({} : MatchMode).compile "cache" true).accepts "pkg/cache/item"
 #guard !(({} : MatchMode).compile "cache" true).accepts "pkg/cache2/item"
 #guard !(({} : MatchMode).compile "*.log" false).accepts "pkg/test.log"
