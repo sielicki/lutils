@@ -137,7 +137,10 @@ private def generalKey (key : ByteArray) : Nat × Int := Id.run do
   let point := (Int.ofNat digits.length - Int.ofNat frac.length) * (if hex then 4 else 1) + exp
   return (3, sign * Int.ofNat (magnitude hex digits point))
 
-def general (a b : ByteArray) : Ordering := compare (generalKey a) (generalKey b)
+def general (a b : ByteArray) : Ordering :=
+  let (categoryA, valueA) := generalKey a
+  let (categoryB, valueB) := generalKey b
+  if categoryA == categoryB then compare valueA valueB else compare categoryA categoryB
 
 #guard general "1.25e+2".toUTF8 "125".toUTF8 == .eq
 #guard general "0x1.8p+2".toUTF8 "+6".toUTF8 == .eq
