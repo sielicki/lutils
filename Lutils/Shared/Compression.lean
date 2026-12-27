@@ -4,7 +4,7 @@ import Lutils.Shared.Common
 namespace Lutils
 
 inductive Compression where
-  | raw | gzip | bzip2 | xz | zstd
+  | raw | gzip | bzip2 | xz | zstd | lzma
   deriving BEq, Inhabited
 
 namespace Compression
@@ -20,6 +20,7 @@ def apply (codec : Compression) (data : ByteArray) (encode : Bool) : IO ByteArra
   | .bzip2 => filterBytes data 2 encode
   | .xz => filterBytes data 3 encode
   | .zstd => filterBytes data 4 encode
+  | .lzma => filterBytes data 5 encode
 
 def detect (data : ByteArray) : Compression :=
   let magic := (data.extract 0 6).toList
