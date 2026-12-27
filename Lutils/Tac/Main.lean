@@ -62,7 +62,7 @@ private theorem reverseInto_perm (input : ByteArray) (sep : Separator) (before :
     rw [reverseInto]
     split
     · exact ih limit stop out (Nat.le_of_succ_le h)
-    next finish =>
+    next finish _ =>
       let cut := if before then i else min stop (max i finish)
       have bounds : i ≤ cut ∧ cut ≤ stop := by unfold cut; split <;> omega
       refine (ih i cut _ bounds.1).trans ?_
