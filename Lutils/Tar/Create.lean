@@ -116,10 +116,10 @@ private partial def addEntry (opts : Options) (name : String) (archive : ByteArr
       link ← linkBytes path.toString
       if !opts.transforms.isEmpty then
         let some target := String.fromUTF8? link | throw (IO.userError "invalid UTF-8 link")
-        link := (← opts.transform target).toUTF8
+        link := (← IO.ofExcept (opts.transform target)).toUTF8
   | _ => throw (IO.userError s!"unsupported file type: {name}")
   -- Lookup uses the source name. Only the stored name changes.
-  let transformed ← opts.transform name
+  let transformed ← IO.ofExcept (opts.transform name)
   if transformed.isEmpty || transformed.startsWith "/" || (transformed.splitOn "/").contains ".." then
     throw (IO.userError s!"unsafe transformed member name: {transformed}")
   let owner : UserId := ⟨opts.owner.getD uid⟩
