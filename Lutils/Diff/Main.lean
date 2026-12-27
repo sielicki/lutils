@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
-/- Usage: diff [-i|--ignore-case] [-b] [-q|--brief] [-ur] [--label NAME]... FILE1 FILE2 -/
+/- Usage: diff [-ibwBZqr] [-u|-U N|-c|-C N] [-L NAME]... [-I REGEXP]... [-x GLOB]... FILE1 FILE2 -/
+import Lutils.Diff.Options
 import Lutils.Shared.Calendar
 
 namespace Lutils
@@ -11,11 +12,6 @@ private def diffRange (base n : Nat) : String :=
 
 private def unifiedRange (start n : Nat) : String :=
   if n == 0 then s!"{start},0" else if n == 1 then toString (start + 1) else s!"{start + 1},{n}"
-
-/-- Compare normalized lines while keeping their original spelling for output. -/
-private def diffKeys (lines : Array String) (ignoreCase ignoreSpace : Bool) : Array String :=
-  let keys := if ignoreCase then lines.map String.toLower else lines
-  if ignoreSpace then keys.map (fun line => " ".intercalate (wordsOf line)) else keys
 
 namespace Diff
 
@@ -62,105 +58,131 @@ theorem bounds_spec (left right : Array String) :
   exact ⟨by omega, fun i hi => eq_of_beq (before i (Nat.zero_le i) hi),
     fun i hi => eq_of_beq (after i (Nat.zero_le i) hi)⟩
 
-end Diff
+/-- Ignore a region only if *every* deleted and inserted line qualifies.
+Keep original line numbers for any region that still needs to be printed. -/
+def region? (opts : Options) (left right : Array String) : Option (Nat × Nat) :=
+  let keys := fun (lines : Array String) =>
+    if opts.space == .keep && !opts.ignoreCase then lines else lines.map opts.key
+  let a := keys left
+  let b := keys right
+  if a == b then none else
+  let (start, shared) := bounds a b
+  let ignored := fun (lines : Array String) =>
+    (lines.extract start (lines.size - shared)).all opts.ignores
+  if (opts.blanks || !opts.ignored.isEmpty) && ignored left && ignored right then none
+  else some (start, shared)
 
-private def diffHeader (beginAt shared removed added : Nat) (unified : Bool) : String :=
-  if unified then
-    let start := beginAt - 3
-    let context := min 3 beginAt + min 3 shared
-    s!"@@ -{unifiedRange start (context + removed)} +{unifiedRange start (context + added)} @@\n"
-  else
-    let kind := if removed == 0 then "a" else if added == 0 then "d" else "c"
-    diffRange beginAt removed ++ kind ++ diffRange beginAt added ++ "\n"
+end Diff
 
 /-- Stream the hunk in order without buffering its formatted contents. -/
 @[specialize] private def diffText [Monad m] (emit : String → m Unit)
-    (left right : Array String) (beginAt shared : Nat) (unified : Bool) : m Unit := do
+    (left right : Array String) (beginAt shared : Nat) (opts : Diff.Options) : m Unit := do
   let removed := left.size - beginAt - shared
   let added := right.size - beginAt - shared
-  emit (diffHeader beginAt shared removed added unified)
-  if unified then
-    for line in left.extract (beginAt - 3) beginAt do emit (" " ++ line)
-  for line in left.extract beginAt (beginAt + removed) do
-    emit ((if unified then "-" else "< ") ++ line)
-  if !unified && removed > 0 && added > 0 then emit "---\n"
-  for line in right.extract beginAt (beginAt + added) do
-    emit ((if unified then "+" else "> ") ++ line)
-  if unified then
-    for line in left.extract (left.size - shared) (left.size - shared + min 3 shared) do
-      emit (" " ++ line)
+  let changed := removed > 0 && added > 0
+  let start := beginAt - opts.width
+  let after := min opts.width shared
+  let context := min opts.width beginAt + after
+  let block (lines : Array String) (first stop : Nat) (mark : String) : m Unit := do
+    for line in lines.extract first stop do
+      let ending := if line.endsWith "\n" then "" else "\n\\ No newline at end of file\n"
+      emit (mark ++ line ++ ending)
+  match opts.style with
+  | .normal =>
+    let kind := if removed == 0 then "a" else if added == 0 then "d" else "c"
+    emit (diffRange beginAt removed ++ kind ++ diffRange beginAt added ++ "\n")
+    block left beginAt (beginAt + removed) "< "
+    if changed then emit "---\n"
+    block right beginAt (beginAt + added) "> "
+  | .unified =>
+    emit s!"@@ -{unifiedRange start (context + removed)} +{unifiedRange start (context + added)} @@\n"
+    block left start beginAt " "
+    block left beginAt (beginAt + removed) "-"
+    block right beginAt (beginAt + added) "+"
+    block left (beginAt + removed) (beginAt + removed + after) " "
+  | .context =>
+    let side (lines : Array String) (count : Nat) (mark : String) : m Unit := do
+      if count > 0 then
+        block lines start beginAt "  "
+        block lines beginAt (beginAt + count) (if changed then "! " else mark)
+        block lines (beginAt + count) (beginAt + count + after) "  "
+    emit s!"***************\n*** {diffRange start (context + removed)} ****\n"
+    side left removed "- "
+    emit s!"--- {diffRange start (context + added)} ----\n"
+    side right added "+ "
 
 private def diffLines (text : String) : Array String := Id.run do
   let (lines, terminated) := linesOf text
   let n := lines.length
   let mut result := #[]
   for (line, i) in lines.zipIdx do
-    let ending := if terminated || i + 1 < n then "\n" else "\n\\ No newline at end of file\n"
-    result := result.push (line ++ ending)
+    result := result.push (if terminated || i + 1 < n then line ++ "\n" else line)
   return result
 
 /-- Collect a small hunk in memory for the output guards. -/
-private def renderDiff (a b : String) (unified : Bool := false) (ignoreCase : Bool := false) : String :=
+private def renderDiff (a b : String) (opts : Diff.Options := {}) : String :=
   let left := diffLines a
   let right := diffLines b
-  let (start, shared) := Diff.bounds (diffKeys left ignoreCase false) (diffKeys right ignoreCase false)
   let collect (line : String) : StateM String Unit := modify (· ++ line)
-  ((diffText collect left right start shared unified).run "").2
+  match Diff.region? opts left right with
+  | none => ""
+  | some (start, shared) => ((diffText collect left right start shared opts).run "").2
 
 #guard Diff.bounds #["a", "a"] #["a", "a", "a"] == (2, 0)
 #guard Diff.bounds #["a", "b"] #["a", "x", "b"] == (1, 1)
 #guard renderDiff "a\nb\n" "a\nx\nb\n" == "1a2\n> x\n"
 #guard renderDiff "old" "" == "1d0\n< old\n\\ No newline at end of file\n"
-#guard renderDiff "" "new\n" (unified := true) == "@@ -0,0 +1 @@\n+new\n"
+#guard renderDiff "" "new\n" { style := .unified } == "@@ -0,0 +1 @@\n+new\n"
 #guard renderDiff "0\n1\n2\nThree\na\n4\n5\n6\n7\n" "0\n1\n2\nTHREE\nb\n4\n5\n6\n7\n"
-  (unified := true) (ignoreCase := true) == "@@ -2,7 +2,7 @@\n 1\n 2\n Three\n-a\n+b\n 4\n 5\n 6\n"
+  { style := .unified, ignoreCase := true } == "@@ -2,7 +2,7 @@\n 1\n 2\n Three\n-a\n+b\n 4\n 5\n 6\n"
+#guard renderDiff "a\nb\n" "a\nx\nb\n" { style := .unified, width := 0 } == "@@ -1,0 +2 @@\n+x\n"
+#guard renderDiff "a\n\nb\n" "a\nb\n" { blanks := true } == ""
+#guard renderDiff "a\n \nb\n" "a\nb\n" { blanks := true } == "2d1\n<  \n"
+#guard renderDiff "a \tb\n" "ab\n" { space := .trailing } == "1c1\n< a \tb\n---\n> ab\n"
 
 open System (FilePath)
 
-private def diffFile (a b : String) (opts : TextApplet.Args) (heading : String) : IO UInt32 := do
+private def diffFile (a b : String) (opts : Diff.Options) (heading : String) : IO UInt32 := do
   let x ← readOperandBytes a
   let y ← readOperandBytes b
   if x == y then return exitOk
-  let brief := opts.has "-q" || opts.has "--brief"
   if x.data.contains 0 || y.data.contains 0 then
-    if brief then IO.println s!"Files {a} and {b} differ"
+    if opts.brief then IO.println s!"Files {a} and {b} differ"
     else IO.println s!"Binary files {a} and {b} differ"
     return exitFail
   let left := diffLines (decodeLossy x)
   let right := diffLines (decodeLossy y)
-  let ignoreCase := opts.has "-i" || opts.has "--ignore-case"
-  let leftKeys := diffKeys left ignoreCase (opts.has "-b")
-  let rightKeys := diffKeys right ignoreCase (opts.has "-b")
-  if leftKeys == rightKeys then return exitOk
-  if brief then
+  let some (beginAt, shared) := Diff.region? opts left right | return exitOk
+  if opts.brief then
     putStr s!"Files {a} and {b} differ\n"
   else
     if !heading.isEmpty then IO.println s!"diff {heading} {a} {b}"
-    if opts.has "-u" then
-      let labels := opts.options.reverse.map Prod.snd
+    if opts.style != .normal then
       let label := fun (name : String) (i : Nat) => do
-        if let some s := labels[i]? then return s
+        if let some s := opts.labels[i]? then return s
         if name == "-" then return name
         let timestamp := (← (FilePath.mk name).metadata).modified
         return name ++ "\t" ++ Calendar.fileTime timestamp
       let original ← label a 0
       let revised ← label b 1
-      putStr s!"--- {original}\n+++ {revised}\n"
-    let (beginAt, shared) := Diff.bounds leftKeys rightKeys
-    diffText putStr left right beginAt shared (opts.has "-u")
+      if opts.style == .context then putStr s!"*** {original}\n--- {revised}\n"
+      else putStr s!"--- {original}\n+++ {revised}\n"
+    diffText putStr left right beginAt shared opts
   return exitFail
 
-private def children (dir : FilePath) : IO (List String) := do
-  return ((← dir.readDir).toList.map (·.fileName)).mergeSort
+private def children (dir : FilePath) (opts : Diff.Options) : IO (List String) := do
+  let names := (← dir.readDir).toList.map (·.fileName)
+  let included := fun (name : String) => !opts.excluded.any (fun pattern => pattern.matches name.toUTF8)
+  return (names.filter included).mergeSort
 
 /-- Merge two sorted directory listings. Report missing entries only at the
 first unmatched level and stop cycles through links to ancestor directories. -/
-private partial def diffTree (a b : FilePath) (opts : TextApplet.Args)
+private partial def diffTree (a b : FilePath) (opts : Diff.Options)
     (flags : String) (parents : List (FilePath × FilePath)) : IO UInt32 := do
   let here := (← IO.FS.realPath a, ← IO.FS.realPath b)
   if parents.contains here then throw (IO.userError "recursive directory loop")
-  let mut left ← children a
-  let mut right ← children b
+  let mut left ← children a opts
+  let mut right ← children b opts
   let mut result := exitOk
   while !left.isEmpty || !right.isEmpty do
     let x := left.headD ""
@@ -191,21 +213,11 @@ private partial def diffTree (a b : FilePath) (opts : TextApplet.Args)
       else throw (IO.userError "cannot compare special files")
   return result
 
-private def expandDiffFlags (arg : String) : List String :=
-  if arg.startsWith "-" && arg.length > 2 &&
-      arg.toList.tail.all (fun c => "rubiq".toList.contains c) then
-    arg.toList.tail.map (fun c => "-" ++ String.singleton c)
-  else [arg]
-
 def runDiff : Applet := fun prog args => do
   try
-    let (before, rest) := args.span (· != "--")
-    let opts ← TextApplet.parse (before.flatMap expandDiffFlags ++ rest)
-      ["-u", "-q", "-b", "--brief", "-i", "--ignore-case", "-r", "--recursive"] ["--label"]
-    let [a, b] := opts.operands | throw (IO.userError "expected two files")
-    if (opts.has "-r" || opts.has "--recursive") && (← (FilePath.mk a).isDir) &&
-        (← (FilePath.mk b).isDir) then
-      let flags := " ".intercalate (before.takeWhile (·.startsWith "-"))
+    let (opts, a, b) ← IO.ofExcept (Diff.parse args)
+    if opts.recursive && (← (FilePath.mk a).isDir) && (← (FilePath.mk b).isDir) then
+      let flags := " ".intercalate ((args.take (args.length - 2)).takeWhile (· != "--"))
       return ← diffTree a b opts flags []
     diffFile a b opts ""
   catch e =>
