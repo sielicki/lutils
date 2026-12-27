@@ -445,6 +445,82 @@ Result lu_mktemp_exclusive(Arg path, uint8_t directory) {
     return errno == EEXIST ? lean_io_result_mk_ok(lean_box(0)) : sys_error();
 }
 
+#include <time.h>
+#include <ctype.h>
+
+// Parse an optional fractional part, right-padding to nanoseconds.
+static int parse_fraction(const char **tail, long *ns) {
+    *ns = 0;
+    const char *p = *tail;
+    if (*p != '.') return 1;
+    p++;
+    if (!isdigit((unsigned char)*p)) return 0;
+    for (long unit = 100000000; unit; unit /= 10) {
+        if (!isdigit((unsigned char)*p)) break;
+        *ns += (*p++ - '0') * unit;
+    }
+    *tail = p;
+    return 1;
+}
+
+// Accept Unix seconds and the ISO / stat spellings used in reproducible builds.
+static int parse_timestamp(const char *s, struct timespec *out) {
+    if (!strcmp(s, "now")) return clock_gettime(CLOCK_REALTIME, out) == 0;
+    if (s[0] == '@') {
+        char *end;
+        errno = 0;
+        long long sec = strtoll(s + 1, &end, 10);
+        if (errno || end == s + 1 || isspace((unsigned char)s[1])) return 0;
+        const char *p = end;
+        if (!parse_fraction(&p, &out->tv_nsec) || *p) return 0;
+        if (s[1] == '-' && out->tv_nsec) {
+            if (sec == LLONG_MIN) return 0;
+            sec--;
+            out->tv_nsec = 1000000000 - out->tv_nsec;
+        }
+        out->tv_sec = sec;
+        return out->tv_sec == sec;
+    }
+    struct tm tm = {0};
+    const char *p = strptime(s, "%Y-%m-%d", &tm);
+    if (!p) return 0;
+    if (*p == 'T' || *p == ' ') {
+        p = strptime(p + 1, "%H:%M:%S", &tm);
+        if (!p || tm.tm_sec > 59) return 0;
+    }
+    if (!parse_fraction(&p, &out->tv_nsec)) return 0;
+    while (*p == ' ') p++;
+    int offset = 0;
+    if (*p == 'Z') p++;
+    else if (*p == '-' || *p == '+') {
+        int sign = *p++ == '-' ? -1 : 1;
+        if (!isdigit((unsigned char)p[0]) || !isdigit((unsigned char)p[1])) return 0;
+        int hours = 10 * (p[0] - '0') + p[1] - '0';
+        p += 2;
+        if (*p == ':') p++;
+        if (!isdigit((unsigned char)p[0]) || !isdigit((unsigned char)p[1])) return 0;
+        int minutes = 10 * (p[0] - '0') + p[1] - '0';
+        if (hours > 23 || minutes > 59) return 0;
+        p += 2;
+        offset = sign * (hours * 3600 + minutes * 60);
+    }
+    if (*p) return 0;
+    int day = tm.tm_mday;
+    errno = 0;
+    time_t seconds = timegm(&tm);
+    if (errno || day != tm.tm_mday) return 0;
+    out->tv_sec = seconds - offset;
+    return 1;
+}
+
+Result lu_date_parts(Arg value) {
+    struct timespec ts;
+    if (!parse_timestamp(lean_string_cstr(value), &ts)) return failure("invalid timestamp");
+    char buf[48];
+    snprintf(buf, sizeof buf, "%lld %09ld", (long long)ts.tv_sec, ts.tv_nsec);
+    return text(buf);
+}
+
 Result lu_touch(Arg path, uint8_t no_create, uint8_t access, uint8_t modify) {
     const char *name = lean_string_cstr(path);
     const struct timespec selected[2] = {
