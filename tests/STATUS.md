@@ -1,32 +1,32 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Utility test status
 
-Generated 2026-12-27 03:35 UTC by [the full conformance report generator](report.py).
+Generated 2026-12-27 05:42 UTC by [the full conformance report generator](report.py).
 
-**4328/4367 checks pass.** 168/478 distinct utilities have tests. 168/168 implemented utilities have tests. The table includes all 612 project and utility rows tracked in the README.
+**4811/4850 checks pass.** 250/478 distinct utilities have tests. 250/250 implemented utilities have tests. The table includes all 612 project and utility rows tracked in the README.
 
-The corpus runs 4322 checks across 2698 configurations when counting each locale separately and combining duplicate inputs across providers. The eight utilities with the most passing checks account for 898/4328 passes (`b2sum` 146, `basename` 122, `sort` 116, `cp` 114, `tail` 108, `grep` 98, `dirname` 97, `wc` 97).
+The corpus runs 4805 checks across 3177 configurations when counting each locale separately and combining duplicate inputs across providers. The eight utilities with the most passing checks account for 898/4811 passes (`b2sum` 146, `basename` 122, `sort` 116, `cp` 114, `tail` 108, `grep` 98, `dirname` 97, `wc` 97).
 
 Reference cases run in `C` and `C.UTF-8` unless a case restricts its locales. Literal expectations, imported uutils cases and GNU Perl suites run in `C`.
 
-Corpus results by locale are `C` 2155/2177, `C.UTF-8` 2128/2145.
+Corpus results by locale are `C` 2412/2434, `C.UTF-8` 2354/2371.
 
-GNU and uutils agree on 1587/1604 shared corpus inputs. This comparison uses the two reference binaries directly.
+GNU and uutils agree on 1591/1608 shared corpus inputs. This comparison uses the two reference binaries directly.
 
 The references differ on `mkdir/existing-without-parents` [C], `mkdir/existing-without-parents` [C.UTF-8], `mkdir/parent-is-file` [C], `mkdir/parent-is-file` [C.UTF-8], `nl/empty-separator` [C], `nl/empty-separator` [C.UTF-8], `nl/unnumbered-padding` [C], `nl/unnumbered-padding` [C.UTF-8], `split/empty-file-ignores-stdin` [C], `split/empty-file-ignores-stdin` [C.UTF-8], `stat/multiline-format` [C], `stat/multiline-format` [C.UTF-8], `uname/duplicate-fields` [C], `uname/duplicate-fields` [C.UTF-8], `wc/unicode-character-count` [C], `wc/unicode-display-width` [C], `wc/unicode-word-separator` [C].
 
 The four GNU Perl suites executed 198 named subcases (`basename` 35, `dirname` 22, `head` 63, `seq` 78). They count as four suite checks in the headline.
 
-The curated matrices and per-command modules define 1668 cases across 98 utilities before locale expansion. 61 utilities have only a baseline case in the corpus.
+The curated matrices and per-command modules define 1925 cases across 181 utilities before locale expansion. 61 utilities have only a baseline case in the corpus.
 
 ## Reference corpus depth
 
-Across **478** tracked utilities, the corpus defines **1333** distinct reference inputs and **35** literal inputs.
+Across **478** tracked utilities, the corpus defines **1557** distinct reference inputs and **66** literal inputs.
 
-- No corpus cases **310** — `[[`, `acpid`, `add-shell`, `addgroup`, `adduser`, `adjtimex`, `ar`, `arp`, `arping`, `ascii`, `ash`, `awk`, `bash`, `bbconfig`, `bc`, `beep`, `blkdiscard`, `blkid`, `bootchartd`, `brctl`, `bunzip2`, `busybox`, `bzcat`, `bzip2`, `chat`, `chattr`, `chcon`, `chpasswd`, `chpst`, `chrt`, `chvt`, `clear`, `conspy`, `cpio`, `crc32`, `crond`, `crontab`, `cryptpw`, `cttyhack`, `dc`, `deallocvt`, `delgroup`, `deluser`, `depmod`, `devfsd`, `devmem`, `dhcprelay`, `dnsd`, `dnsdomainname`, `dos2unix`, `dpkg`, `dpkg-deb`, `dumpkmap`, `dumpleases`, `ed`, `egrep`, `eject`, `envdir`, `envuidgid`, `ether-wake`, `fakeidentd`, `fallocate`, `fatattr`, `fbset`, `fbsplash`, `fdflush`, `fdformat`, `fgconsole`, `fgrep`, `findfs`, `flash_eraseall`, `flash_lock`, `flash_unlock`, `flashcp`, `flock`, `freeramdisk`, `fsck`, `fsck.minix`, `fstrim`, `fsync`, `ftpd`, `ftpget`, `ftpput`, `fuser`, `getenforce`, `getfattr`, `getopt`, `getsebool`, `getty`, `gunzip`, `gzip`, `halt`, `hd`, `hdparm`, `hexedit`, `httpd`, `hush`, `hwclock`, `i2cdetect`, `i2cdump`, `i2cget`, `i2cset`, `i2ctransfer`, `ifconfig`, `ifdown`, `ifenslave`, `ifplugd`, `ifup`, `inetd`, `init`, `inotifyd`, `insmod`, `ionice`, `iostat`, `ip`, `ipaddr`, `ipcalc`, `ipcrm`, `ipcs`, `iplink`, `ipneigh`, `iproute`, `iprule`, `iptunnel`, `kbd_mode`, `killall`, `killall5`, `klogd`, `less`, `linux32`, `linux64`, `linuxrc`, `load_policy`, `loadfont`, `loadkmap`, `logger`, `logread`, `losetup`, `lpd`, `lpq`, `lpr`, `lsattr`, `lsmod`, `lsof`, `lspci`, `lsscsi`, `lsusb`, `lzcat`, `lzma`, `lzop`, `lzopcat`, `makedevs`, `makemime`, `man`, `matchpathcon`, `mdev`, `microcom`, `mim`, `minips`, `mkdosfs`, `mke2fs`, `mkfs.ext2`, `mkfs.minix`, `mkfs.reiser`, `mkfs.vfat`, `mkpasswd`, `mkswap`, `modinfo`, `modprobe`, `mpstat`, `mt`, `nameif`, `nanddump`, `nandwrite`, `nbd-client`, `nc`, `netcat`, `netstat`, `nmeter`, `nsenter`, `nslookup`, `ntpd`, `nuke`, `openvt`, `partprobe`, `passwd`, `patch`, `ping`, `ping6`, `pipe_progress`, `pivot_root`, `popmaildir`, `poweroff`, `powertop`, `pscan`, `pstree`, `raidautorun`, `rdate`, `rdev`, `readahead`, `readprofile`, `reboot`, `reformime`, `remove-shell`, `reset`, `resize`, `restorecon`, `resume`, `rfkill`, `rmmod`, `route`, `rpm`, `rpm2cpio`, `rtcwake`, `run-init`, `run-parts`, `runcon`, `runlevel`, `runsv`, `runsvdir`, `rx`, `script`, `scriptreplay`, `seedrng`, `selinuxenabled`, `sendmail`, `sestatus`, `setarch`, `setconsole`, `setenforce`, `setfattr`, `setfiles`, `setfont`, `setkeycodes`, `setlogcons`, `setpriv`, `setsebool`, `setserial`, `setuidgid`, `sh`, `sha3sum`, `showkey`, `slattach`, `smemcap`, `softlimit`, `ssl_client`, `ssl_server`, `start-stop-daemon`, `strings`, `sulogin`, `sv`, `svc`, `svlogd`, `svok`, `swapoff`, `swapon`, `switch_root`, `syslogd`, `taskset`, `tc`, `tcpsvd`, `telnet`, `telnetd`, `tftp`, `tftpd`, `time`, `traceroute`, `traceroute6`, `tree`, `ts`, `ttysize`, `tunctl`, `tune2fs`, `ubiattach`, `ubidetach`, `ubimkvol`, `ubirename`, `ubirmvol`, `ubirsvol`, `ubiupdatevol`, `udhcpc`, `udhcpc6`, `udhcpd`, `udpsvd`, `uevent`, `uncompress`, `unit`, `unix2dos`, `unlzma`, `unlzop`, `unshare`, `unxz`, `unzip`, `usleep`, `uudecode`, `uuencode`, `vconfig`, `vi`, `vlock`, `volname`, `wall`, `watchdog`, `wget`, `which`, `whois`, `xxd`, `xz`, `xzcat`, `zcat`, `zcip`
-- Literal expectations only **0**
-- Utilities with one reference input **67**
-- Utilities with two to four reference inputs **9**
+- No corpus cases **228** — `acpid`, `add-shell`, `addgroup`, `adduser`, `adjtimex`, `arp`, `arping`, `ash`, `awk`, `bash`, `bbconfig`, `bc`, `beep`, `blkdiscard`, `blkid`, `bootchartd`, `brctl`, `busybox`, `chat`, `chattr`, `chcon`, `chpasswd`, `chpst`, `chvt`, `conspy`, `crond`, `crontab`, `cryptpw`, `cttyhack`, `deallocvt`, `delgroup`, `deluser`, `depmod`, `devfsd`, `devmem`, `dhcprelay`, `dnsd`, `dpkg`, `dpkg-deb`, `dumpkmap`, `ed`, `eject`, `ether-wake`, `fakeidentd`, `fatattr`, `fbset`, `fbsplash`, `fdflush`, `fdformat`, `flash_eraseall`, `flash_lock`, `flash_unlock`, `flashcp`, `freeramdisk`, `fsck`, `fsck.minix`, `fstrim`, `ftpd`, `ftpget`, `ftpput`, `getty`, `halt`, `hdparm`, `hexedit`, `httpd`, `hush`, `hwclock`, `i2cdetect`, `i2cdump`, `i2cget`, `i2cset`, `i2ctransfer`, `ifconfig`, `ifdown`, `ifenslave`, `ifplugd`, `ifup`, `inetd`, `init`, `inotifyd`, `insmod`, `ip`, `ipaddr`, `ipcrm`, `iplink`, `ipneigh`, `iproute`, `iprule`, `iptunnel`, `kbd_mode`, `killall5`, `klogd`, `linux32`, `linux64`, `linuxrc`, `load_policy`, `loadfont`, `loadkmap`, `logger`, `logread`, `lpd`, `lpq`, `lpr`, `lzop`, `lzopcat`, `makedevs`, `makemime`, `man`, `matchpathcon`, `mdev`, `microcom`, `mim`, `mkdosfs`, `mke2fs`, `mkfs.ext2`, `mkfs.minix`, `mkfs.reiser`, `mkfs.vfat`, `mkpasswd`, `mkswap`, `modinfo`, `modprobe`, `mt`, `nameif`, `nanddump`, `nandwrite`, `nbd-client`, `nc`, `netcat`, `netstat`, `nmeter`, `nsenter`, `nslookup`, `ntpd`, `nuke`, `openvt`, `partprobe`, `passwd`, `patch`, `ping`, `ping6`, `pivot_root`, `popmaildir`, `poweroff`, `powertop`, `pscan`, `raidautorun`, `rdate`, `readprofile`, `reboot`, `reformime`, `remove-shell`, `resize`, `restorecon`, `resume`, `rfkill`, `rmmod`, `route`, `rpm`, `rtcwake`, `run-init`, `runcon`, `runsv`, `runsvdir`, `rx`, `script`, `seedrng`, `sendmail`, `setarch`, `setconsole`, `setenforce`, `setfiles`, `setfont`, `setkeycodes`, `setlogcons`, `setpriv`, `setsebool`, `setserial`, `setuidgid`, `sh`, `showkey`, `slattach`, `smemcap`, `softlimit`, `ssl_client`, `ssl_server`, `start-stop-daemon`, `sulogin`, `sv`, `svc`, `svlogd`, `swapoff`, `swapon`, `switch_root`, `syslogd`, `tc`, `tcpsvd`, `telnet`, `telnetd`, `tftp`, `tftpd`, `traceroute`, `traceroute6`, `tunctl`, `tune2fs`, `ubiattach`, `ubidetach`, `ubimkvol`, `ubirename`, `ubirmvol`, `ubirsvol`, `ubiupdatevol`, `udhcpc`, `udhcpc6`, `udhcpd`, `udpsvd`, `uevent`, `unit`, `unlzop`, `unshare`, `vconfig`, `vi`, `vlock`, `wall`, `watchdog`, `wget`, `whois`, `zcip`
+- Literal expectations only **14** — `ar`, `fgconsole`, `getenforce`, `getsebool`, `losetup`, `lsmod`, `lsof`, `lspci`, `lsscsi`, `lsusb`, `minips`, `selinuxenabled`, `sestatus`, `uncompress`
+- Utilities with one reference input **72**
+- Utilities with two to four reference inputs **59**
 - Possible validation-only coverage **24** — `blockdev`, `chcpu`, `chroot`, `ctrlaltdel`, `df`, `dmesg`, `fdisk`, `fsfreeze`, `hugetop`, `last`, `locate`, `login`, `lsblk`, `mcookie`, `mktemp`, `mount`, `newgrp`, `slabtop`, `su`, `tload`, `top`, `umount`, `w`, `watch`
 
 The validation flag means every reference input has an argument containing the word `invalid`, `missing` or `nonexistent`. Review these for a safe positive case.
@@ -37,16 +37,14 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 
 | Utility | Reference inputs | Literal inputs | Reference providers |
 | --- | ---: | ---: | --- |
-| `[[` | 0 | 0 | — |
 | `acpid` | 0 | 0 | — |
 | `add-shell` | 0 | 0 | — |
 | `addgroup` | 0 | 0 | — |
 | `adduser` | 0 | 0 | — |
 | `adjtimex` | 0 | 0 | — |
-| `ar` | 0 | 0 | — |
+| `ar` | 0 | 5 | — |
 | `arp` | 0 | 0 | — |
 | `arping` | 0 | 0 | — |
-| `ascii` | 0 | 0 | — |
 | `ash` | 0 | 0 | — |
 | `awk` | 0 | 0 | — |
 | `bash` | 0 | 0 | — |
@@ -57,26 +55,18 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `blkid` | 0 | 0 | — |
 | `bootchartd` | 0 | 0 | — |
 | `brctl` | 0 | 0 | — |
-| `bunzip2` | 0 | 0 | — |
 | `busybox` | 0 | 0 | — |
-| `bzcat` | 0 | 0 | — |
-| `bzip2` | 0 | 0 | — |
 | `chat` | 0 | 0 | — |
 | `chattr` | 0 | 0 | — |
 | `chcon` | 0 | 0 | — |
 | `chpasswd` | 0 | 0 | — |
 | `chpst` | 0 | 0 | — |
-| `chrt` | 0 | 0 | — |
 | `chvt` | 0 | 0 | — |
-| `clear` | 0 | 0 | — |
 | `conspy` | 0 | 0 | — |
-| `cpio` | 0 | 0 | — |
-| `crc32` | 0 | 0 | — |
 | `crond` | 0 | 0 | — |
 | `crontab` | 0 | 0 | — |
 | `cryptpw` | 0 | 0 | — |
 | `cttyhack` | 0 | 0 | — |
-| `dc` | 0 | 0 | — |
 | `deallocvt` | 0 | 0 | — |
 | `delgroup` | 0 | 0 | — |
 | `deluser` | 0 | 0 | — |
@@ -85,51 +75,34 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `devmem` | 0 | 0 | — |
 | `dhcprelay` | 0 | 0 | — |
 | `dnsd` | 0 | 0 | — |
-| `dnsdomainname` | 0 | 0 | — |
-| `dos2unix` | 0 | 0 | — |
 | `dpkg` | 0 | 0 | — |
 | `dpkg-deb` | 0 | 0 | — |
 | `dumpkmap` | 0 | 0 | — |
-| `dumpleases` | 0 | 0 | — |
 | `ed` | 0 | 0 | — |
-| `egrep` | 0 | 0 | — |
 | `eject` | 0 | 0 | — |
-| `envdir` | 0 | 0 | — |
-| `envuidgid` | 0 | 0 | — |
 | `ether-wake` | 0 | 0 | — |
 | `fakeidentd` | 0 | 0 | — |
-| `fallocate` | 0 | 0 | — |
 | `fatattr` | 0 | 0 | — |
 | `fbset` | 0 | 0 | — |
 | `fbsplash` | 0 | 0 | — |
 | `fdflush` | 0 | 0 | — |
 | `fdformat` | 0 | 0 | — |
-| `fgconsole` | 0 | 0 | — |
-| `fgrep` | 0 | 0 | — |
-| `findfs` | 0 | 0 | — |
+| `fgconsole` | 0 | 1 | — |
 | `flash_eraseall` | 0 | 0 | — |
 | `flash_lock` | 0 | 0 | — |
 | `flash_unlock` | 0 | 0 | — |
 | `flashcp` | 0 | 0 | — |
-| `flock` | 0 | 0 | — |
 | `freeramdisk` | 0 | 0 | — |
 | `fsck` | 0 | 0 | — |
 | `fsck.minix` | 0 | 0 | — |
 | `fstrim` | 0 | 0 | — |
-| `fsync` | 0 | 0 | — |
 | `ftpd` | 0 | 0 | — |
 | `ftpget` | 0 | 0 | — |
 | `ftpput` | 0 | 0 | — |
-| `fuser` | 0 | 0 | — |
-| `getenforce` | 0 | 0 | — |
-| `getfattr` | 0 | 0 | — |
-| `getopt` | 0 | 0 | — |
-| `getsebool` | 0 | 0 | — |
+| `getenforce` | 0 | 3 | — |
+| `getsebool` | 0 | 3 | — |
 | `getty` | 0 | 0 | — |
-| `gunzip` | 0 | 0 | — |
-| `gzip` | 0 | 0 | — |
 | `halt` | 0 | 0 | — |
-| `hd` | 0 | 0 | — |
 | `hdparm` | 0 | 0 | — |
 | `hexedit` | 0 | 0 | — |
 | `httpd` | 0 | 0 | — |
@@ -149,23 +122,17 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `init` | 0 | 0 | — |
 | `inotifyd` | 0 | 0 | — |
 | `insmod` | 0 | 0 | — |
-| `ionice` | 0 | 0 | — |
-| `iostat` | 0 | 0 | — |
 | `ip` | 0 | 0 | — |
 | `ipaddr` | 0 | 0 | — |
-| `ipcalc` | 0 | 0 | — |
 | `ipcrm` | 0 | 0 | — |
-| `ipcs` | 0 | 0 | — |
 | `iplink` | 0 | 0 | — |
 | `ipneigh` | 0 | 0 | — |
 | `iproute` | 0 | 0 | — |
 | `iprule` | 0 | 0 | — |
 | `iptunnel` | 0 | 0 | — |
 | `kbd_mode` | 0 | 0 | — |
-| `killall` | 0 | 0 | — |
 | `killall5` | 0 | 0 | — |
 | `klogd` | 0 | 0 | — |
-| `less` | 0 | 0 | — |
 | `linux32` | 0 | 0 | — |
 | `linux64` | 0 | 0 | — |
 | `linuxrc` | 0 | 0 | — |
@@ -174,18 +141,15 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `loadkmap` | 0 | 0 | — |
 | `logger` | 0 | 0 | — |
 | `logread` | 0 | 0 | — |
-| `losetup` | 0 | 0 | — |
+| `losetup` | 0 | 2 | — |
 | `lpd` | 0 | 0 | — |
 | `lpq` | 0 | 0 | — |
 | `lpr` | 0 | 0 | — |
-| `lsattr` | 0 | 0 | — |
-| `lsmod` | 0 | 0 | — |
-| `lsof` | 0 | 0 | — |
-| `lspci` | 0 | 0 | — |
-| `lsscsi` | 0 | 0 | — |
-| `lsusb` | 0 | 0 | — |
-| `lzcat` | 0 | 0 | — |
-| `lzma` | 0 | 0 | — |
+| `lsmod` | 0 | 2 | — |
+| `lsof` | 0 | 1 | — |
+| `lspci` | 0 | 2 | — |
+| `lsscsi` | 0 | 2 | — |
+| `lsusb` | 0 | 2 | — |
 | `lzop` | 0 | 0 | — |
 | `lzopcat` | 0 | 0 | — |
 | `makedevs` | 0 | 0 | — |
@@ -195,7 +159,7 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `mdev` | 0 | 0 | — |
 | `microcom` | 0 | 0 | — |
 | `mim` | 0 | 0 | — |
-| `minips` | 0 | 0 | — |
+| `minips` | 0 | 1 | — |
 | `mkdosfs` | 0 | 0 | — |
 | `mke2fs` | 0 | 0 | — |
 | `mkfs.ext2` | 0 | 0 | — |
@@ -206,7 +170,6 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `mkswap` | 0 | 0 | — |
 | `modinfo` | 0 | 0 | — |
 | `modprobe` | 0 | 0 | — |
-| `mpstat` | 0 | 0 | — |
 | `mt` | 0 | 0 | — |
 | `nameif` | 0 | 0 | — |
 | `nanddump` | 0 | 0 | — |
@@ -226,22 +189,17 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `patch` | 0 | 0 | — |
 | `ping` | 0 | 0 | — |
 | `ping6` | 0 | 0 | — |
-| `pipe_progress` | 0 | 0 | — |
 | `pivot_root` | 0 | 0 | — |
 | `popmaildir` | 0 | 0 | — |
 | `poweroff` | 0 | 0 | — |
 | `powertop` | 0 | 0 | — |
 | `pscan` | 0 | 0 | — |
-| `pstree` | 0 | 0 | — |
 | `raidautorun` | 0 | 0 | — |
 | `rdate` | 0 | 0 | — |
-| `rdev` | 0 | 0 | — |
-| `readahead` | 0 | 0 | — |
 | `readprofile` | 0 | 0 | — |
 | `reboot` | 0 | 0 | — |
 | `reformime` | 0 | 0 | — |
 | `remove-shell` | 0 | 0 | — |
-| `reset` | 0 | 0 | — |
 | `resize` | 0 | 0 | — |
 | `restorecon` | 0 | 0 | — |
 | `resume` | 0 | 0 | — |
@@ -249,25 +207,20 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `rmmod` | 0 | 0 | — |
 | `route` | 0 | 0 | — |
 | `rpm` | 0 | 0 | — |
-| `rpm2cpio` | 0 | 0 | — |
 | `rtcwake` | 0 | 0 | — |
 | `run-init` | 0 | 0 | — |
-| `run-parts` | 0 | 0 | — |
 | `runcon` | 0 | 0 | — |
-| `runlevel` | 0 | 0 | — |
 | `runsv` | 0 | 0 | — |
 | `runsvdir` | 0 | 0 | — |
 | `rx` | 0 | 0 | — |
 | `script` | 0 | 0 | — |
-| `scriptreplay` | 0 | 0 | — |
 | `seedrng` | 0 | 0 | — |
-| `selinuxenabled` | 0 | 0 | — |
+| `selinuxenabled` | 0 | 2 | — |
 | `sendmail` | 0 | 0 | — |
-| `sestatus` | 0 | 0 | — |
+| `sestatus` | 0 | 2 | — |
 | `setarch` | 0 | 0 | — |
 | `setconsole` | 0 | 0 | — |
 | `setenforce` | 0 | 0 | — |
-| `setfattr` | 0 | 0 | — |
 | `setfiles` | 0 | 0 | — |
 | `setfont` | 0 | 0 | — |
 | `setkeycodes` | 0 | 0 | — |
@@ -277,7 +230,6 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `setserial` | 0 | 0 | — |
 | `setuidgid` | 0 | 0 | — |
 | `sh` | 0 | 0 | — |
-| `sha3sum` | 0 | 0 | — |
 | `showkey` | 0 | 0 | — |
 | `slattach` | 0 | 0 | — |
 | `smemcap` | 0 | 0 | — |
@@ -285,29 +237,22 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `ssl_client` | 0 | 0 | — |
 | `ssl_server` | 0 | 0 | — |
 | `start-stop-daemon` | 0 | 0 | — |
-| `strings` | 0 | 0 | — |
 | `sulogin` | 0 | 0 | — |
 | `sv` | 0 | 0 | — |
 | `svc` | 0 | 0 | — |
 | `svlogd` | 0 | 0 | — |
-| `svok` | 0 | 0 | — |
 | `swapoff` | 0 | 0 | — |
 | `swapon` | 0 | 0 | — |
 | `switch_root` | 0 | 0 | — |
 | `syslogd` | 0 | 0 | — |
-| `taskset` | 0 | 0 | — |
 | `tc` | 0 | 0 | — |
 | `tcpsvd` | 0 | 0 | — |
 | `telnet` | 0 | 0 | — |
 | `telnetd` | 0 | 0 | — |
 | `tftp` | 0 | 0 | — |
 | `tftpd` | 0 | 0 | — |
-| `time` | 0 | 0 | — |
 | `traceroute` | 0 | 0 | — |
 | `traceroute6` | 0 | 0 | — |
-| `tree` | 0 | 0 | — |
-| `ts` | 0 | 0 | — |
-| `ttysize` | 0 | 0 | — |
 | `tunctl` | 0 | 0 | — |
 | `tune2fs` | 0 | 0 | — |
 | `ubiattach` | 0 | 0 | — |
@@ -322,30 +267,17 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `udhcpd` | 0 | 0 | — |
 | `udpsvd` | 0 | 0 | — |
 | `uevent` | 0 | 0 | — |
-| `uncompress` | 0 | 0 | — |
+| `uncompress` | 0 | 3 | — |
 | `unit` | 0 | 0 | — |
-| `unix2dos` | 0 | 0 | — |
-| `unlzma` | 0 | 0 | — |
 | `unlzop` | 0 | 0 | — |
 | `unshare` | 0 | 0 | — |
-| `unxz` | 0 | 0 | — |
-| `unzip` | 0 | 0 | — |
-| `usleep` | 0 | 0 | — |
-| `uudecode` | 0 | 0 | — |
-| `uuencode` | 0 | 0 | — |
 | `vconfig` | 0 | 0 | — |
 | `vi` | 0 | 0 | — |
 | `vlock` | 0 | 0 | — |
-| `volname` | 0 | 0 | — |
 | `wall` | 0 | 0 | — |
 | `watchdog` | 0 | 0 | — |
 | `wget` | 0 | 0 | — |
-| `which` | 0 | 0 | — |
 | `whois` | 0 | 0 | — |
-| `xxd` | 0 | 0 | — |
-| `xz` | 0 | 0 | — |
-| `xzcat` | 0 | 0 | — |
-| `zcat` | 0 | 0 | — |
 | `zcip` | 0 | 0 | — |
 | `arch` | 1 | 0 | gnu |
 | `blockdev` | 1 | 0 | util-linux |
@@ -354,10 +286,12 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `chgrp` | 1 | 0 | gnu |
 | `chown` | 1 | 0 | gnu |
 | `chroot` | 1 | 0 | gnu |
+| `chrt` | 1 | 0 | busybox |
 | `ctrlaltdel` | 1 | 0 | util-linux |
 | `df` | 1 | 0 | gnu |
 | `dircolors` | 1 | 0 | gnu |
 | `dmesg` | 1 | 0 | util-linux |
+| `dnsdomainname` | 1 | 0 | busybox |
 | `false` | 1 | 0 | gnu, uutils |
 | `fdisk` | 1 | 0 | util-linux |
 | `fmt` | 1 | 0 | gnu |
@@ -389,13 +323,16 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `pidof` | 1 | 0 | procps |
 | `pidwait` | 1 | 0 | procps |
 | `pinky` | 1 | 0 | gnu |
+| `pipe_progress` | 1 | 0 | busybox |
 | `pkill` | 1 | 0 | procps |
 | `pmap` | 1 | 0 | procps |
 | `pr` | 1 | 0 | gnu |
 | `printf` | 1 | 0 | gnu, uutils |
 | `ptx` | 1 | 0 | gnu |
+| `rdev` | 1 | 0 | busybox |
 | `readlink` | 1 | 0 | gnu |
 | `renice` | 1 | 0 | util-linux |
+| `reset` | 1 | 0 | busybox |
 | `rmdir` | 1 | 0 | gnu, uutils |
 | `shred` | 1 | 0 | gnu |
 | `skill` | 1 | 0 | uutils-procps |
@@ -414,23 +351,85 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `w` | 1 | 0 | procps |
 | `watch` | 1 | 0 | procps |
 | `whoami` | 1 | 0 | gnu |
+| `ascii` | 2 | 0 | busybox |
+| `bunzip2` | 2 | 0 | busybox |
+| `bzcat` | 2 | 0 | busybox |
+| `bzip2` | 2 | 0 | busybox |
+| `clear` | 2 | 0 | busybox |
 | `diff3` | 2 | 0 | gnu |
+| `fuser` | 2 | 0 | busybox |
+| `gunzip` | 2 | 0 | busybox |
+| `gzip` | 2 | 0 | busybox |
+| `killall` | 2 | 0 | busybox |
+| `lzcat` | 2 | 0 | busybox |
+| `lzma` | 2 | 0 | busybox |
+| `pstree` | 2 | 0 | busybox |
 | `setfacl` | 2 | 0 | acl |
 | `sleep` | 2 | 0 | gnu, uutils |
+| `svok` | 2 | 0 | busybox |
+| `taskset` | 2 | 0 | busybox |
 | `tee` | 2 | 0 | gnu, uutils |
 | `timeout` | 2 | 0 | gnu |
+| `unlzma` | 2 | 0 | busybox |
+| `unxz` | 2 | 0 | busybox |
 | `uptime` | 2 | 0 | procps |
+| `xz` | 2 | 0 | busybox |
+| `xzcat` | 2 | 0 | busybox |
+| `zcat` | 2 | 0 | busybox |
+| `crc32` | 3 | 0 | busybox |
+| `dos2unix` | 3 | 0 | busybox |
+| `egrep` | 3 | 0 | busybox |
+| `fallocate` | 3 | 0 | busybox |
+| `fgrep` | 3 | 0 | busybox |
+| `flock` | 3 | 0 | busybox |
+| `getfattr` | 3 | 0 | busybox |
+| `ionice` | 3 | 0 | busybox |
+| `iostat` | 3 | 0 | busybox |
+| `ipcs` | 3 | 0 | busybox |
+| `less` | 3 | 0 | busybox |
+| `mpstat` | 3 | 0 | busybox |
+| `readahead` | 3 | 0 | busybox |
+| `run-parts` | 3 | 0 | busybox |
+| `scriptreplay` | 3 | 0 | busybox |
+| `setfattr` | 3 | 0 | busybox |
+| `time` | 3 | 0 | busybox |
+| `tree` | 3 | 0 | busybox |
+| `unix2dos` | 3 | 0 | busybox |
+| `unzip` | 3 | 0 | busybox |
+| `usleep` | 3 | 0 | busybox |
+| `volname` | 3 | 0 | busybox |
+| `[[` | 4 | 0 | busybox |
+| `envdir` | 4 | 0 | busybox |
+| `fsync` | 4 | 0 | busybox |
+| `hd` | 4 | 0 | busybox |
+| `lsattr` | 4 | 0 | busybox |
 | `lscpu` | 4 | 0 | util-linux |
 | `lsmem` | 4 | 0 | util-linux |
+| `runlevel` | 4 | 0 | busybox |
 | `sum` | 4 | 0 | gnu, uutils |
+| `ttysize` | 4 | 0 | busybox |
+| `uuencode` | 4 | 0 | busybox |
+| `which` | 4 | 0 | busybox |
+| `dumpleases` | 5 | 0 | busybox |
+| `findfs` | 5 | 0 | busybox |
+| `rpm2cpio` | 5 | 0 | busybox |
+| `strings` | 5 | 0 | busybox |
 | `tar` | 5 | 0 | tar |
+| `ts` | 5 | 0 | busybox |
+| `uudecode` | 5 | 0 | busybox |
+| `dc` | 6 | 0 | busybox |
+| `envuidgid` | 6 | 0 | busybox |
+| `getopt` | 6 | 0 | busybox |
 | `id` | 6 | 0 | gnu, uutils |
+| `ipcalc` | 6 | 0 | busybox |
 | `ps` | 6 | 0 | procps |
 | `pwdx` | 6 | 0 | procps |
 | `setpgid` | 6 | 0 | util-linux |
 | `setsid` | 6 | 0 | util-linux |
+| `sha3sum` | 6 | 0 | busybox |
 | `stdbuf` | 6 | 0 | gnu |
 | `tac` | 6 | 0 | gnu, uutils |
+| `xxd` | 6 | 0 | busybox |
 | `yes` | 6 | 0 | gnu, uutils |
 | `link` | 7 | 0 | gnu, uutils |
 | `more` | 7 | 0 | util-linux |
@@ -460,6 +459,7 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `unlink` | 9 | 0 | gnu, uutils |
 | `who` | 9 | 0 | gnu |
 | `cal` | 10 | 0 | util-linux |
+| `cpio` | 10 | 0 | busybox |
 | `du` | 10 | 0 | gnu, uutils |
 | `mkdir` | 10 | 0 | gnu, uutils |
 | `od` | 10 | 0 | gnu, uutils |
@@ -476,7 +476,6 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `rm` | 12 | 0 | gnu, uutils |
 | `xargs` | 12 | 0 | gnu |
 | `base32` | 13 | 0 | gnu, uutils |
-| `date` | 13 | 0 | gnu, uutils |
 | `expand` | 13 | 0 | gnu, uutils |
 | `stat` | 13 | 0 | gnu, uutils |
 | `test` | 13 | 0 | gnu, uutils |
@@ -487,6 +486,7 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `sha384sum` | 14 | 0 | gnu, uutils |
 | `sha512sum` | 14 | 0 | gnu, uutils |
 | `unexpand` | 14 | 0 | gnu, uutils |
+| `date` | 15 | 0 | gnu, uutils |
 | `echo` | 15 | 0 | gnu, uutils |
 | `paste` | 15 | 0 | gnu, uutils |
 | `tr` | 15 | 0 | gnu, uutils |
@@ -506,8 +506,8 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `mv` | 23 | 0 | gnu, uutils |
 | `basename` | 24 | 12 | gnu, uutils |
 | `basenc` | 24 | 0 | gnu, uutils |
-| `cat` | 24 | 2 | gnu, uutils |
 | `find` | 24 | 0 | gnu |
+| `cat` | 25 | 2 | busybox, gnu, uutils |
 | `sed` | 25 | 0 | gnu |
 | `wc` | 25 | 0 | gnu, uutils |
 | `tail` | 26 | 4 | gnu, uutils |
@@ -531,7 +531,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `base64`            | Yes           | 28/28 | 24/24    | —        | —         | —          | —       | —          | —           | 52/52   | Passing  |
 | Coreutils  | `basename`          | Yes           | 48/48 | 48/48    | 12/12    | —         | —          | —       | 13/13      | 1/1         | 122/122 | Passing  |
 | Coreutils  | `basenc`            | Yes           | 48/48 | 48/48    | —        | —         | —          | —       | —          | —           | 96/96   | Passing  |
-| Coreutils  | `cat`               | Yes           | 48/48 | 42/42    | 1/2      | —         | —          | —       | —          | —           | 91/92   | Failing  |
+| Coreutils  | `cat`               | Yes           | 48/48 | 42/42    | 1/2      | —         | 2/2        | —       | —          | —           | 93/94   | Failing  |
 | Coreutils  | `chgrp`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `chmod`             | Yes           | 26/26 | 26/26    | —        | —         | —          | 2/2     | —          | —           | 54/54   | Passing  |
 | Coreutils  | `chown`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
@@ -541,7 +541,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `cp`                | Yes           | 64/64 | 32/32    | —        | —         | 18/18      | —       | —          | —           | 114/114 | Passing  |
 | Coreutils  | `csplit`            | Yes           | 16/16 | 14/14    | —        | —         | —          | 2/2     | —          | —           | 32/32   | Passing  |
 | Coreutils  | `cut`               | Yes           | 36/36 | 30/30    | —        | —         | —          | —       | —          | —           | 66/66   | Passing  |
-| Coreutils  | `date`              | Yes           | 24/24 | 24/24    | —        | —         | —          | 2/2     | —          | —           | 50/50   | Passing  |
+| Coreutils  | `date`              | Yes           | 28/28 | 28/28    | —        | —         | —          | 2/2     | —          | —           | 58/58   | Passing  |
 | Coreutils  | `dd`                | Yes           | 16/16 | 16/16    | —        | —         | —          | 2/2     | —          | —           | 34/34   | Passing  |
 | Coreutils  | `df`                | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `dir`               | Yes           | 14/14 | 14/14    | —        | —         | —          | 2/2     | —          | —           | 30/30   | Passing  |
@@ -697,17 +697,17 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Login      | `su`                | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | Grep       | `grep`              | Yes           | 98/98 | —        | —        | —         | —          | —       | —          | —           | 98/98   | Passing  |
 | BusyBox    | `[`                 | Yes           | 14/14 | —        | —        | —         | —          | 2/2     | —          | —           | 16/16   | Passing  |
-| BusyBox    | `[[`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `[[`                | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
 | BusyBox    | `acpid`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `add-shell`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `addgroup`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `adduser`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `adjtimex`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `ar`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `ar`                | Yes           | —     | —        | —        | —         | 5/5        | —       | —          | —           | 5/5     | Passing  |
 | BusyBox    | `arch`              | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `arp`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `arping`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `ascii`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `ascii`             | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `ash`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `awk`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `base32`            | Yes           | 26/26 | 22/22    | —        | —         | —          | —       | —          | —           | 48/48   | Passing  |
@@ -722,12 +722,12 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `blockdev`          | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `bootchartd`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `brctl`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `bunzip2`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `bunzip2`           | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `busybox`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `bzcat`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `bzip2`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `bzcat`             | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
+| BusyBox    | `bzip2`             | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `cal`               | Yes           | —     | —        | —        | —         | 20/20      | —       | —          | —           | 20/20   | Passing  |
-| BusyBox    | `cat`               | Yes           | 48/48 | 42/42    | 1/2      | —         | —          | —       | —          | —           | 91/92   | Failing  |
+| BusyBox    | `cat`               | Yes           | 48/48 | 42/42    | 1/2      | —         | 2/2        | —       | —          | —           | 93/94   | Failing  |
 | BusyBox    | `chat`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `chattr`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `chcon`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -737,23 +737,23 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `chpasswd`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `chpst`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `chroot`            | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| BusyBox    | `chrt`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `chrt`              | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | BusyBox    | `chvt`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `cksum`             | Yes           | 26/26 | 26/26    | —        | —         | —          | —       | —          | —           | 52/52   | Passing  |
-| BusyBox    | `clear`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `clear`             | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `cmp`               | Yes           | 38/38 | —        | —        | —         | 4/4        | —       | —          | —           | 42/42   | Passing  |
 | BusyBox    | `comm`              | Yes           | 30/30 | 28/28    | —        | —         | 4/4        | —       | —          | —           | 62/62   | Passing  |
 | BusyBox    | `conspy`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `cp`                | Yes           | 64/64 | 32/32    | —        | —         | 18/18      | —       | —          | —           | 114/114 | Passing  |
-| BusyBox    | `cpio`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `crc32`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `cpio`              | Yes           | —     | —        | —        | —         | 20/20      | —       | —          | —           | 20/20   | Passing  |
+| BusyBox    | `crc32`             | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `crond`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `crontab`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `cryptpw`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `cttyhack`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `cut`               | Yes           | 36/36 | 30/30    | —        | —         | —          | —       | —          | —           | 66/66   | Passing  |
-| BusyBox    | `date`              | Yes           | 24/24 | 24/24    | —        | —         | —          | 2/2     | —          | —           | 50/50   | Passing  |
-| BusyBox    | `dc`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `date`              | Yes           | 28/28 | 28/28    | —        | —         | —          | 2/2     | —          | —           | 58/58   | Passing  |
+| BusyBox    | `dc`                | Yes           | —     | —        | —        | —         | 12/12      | —       | —          | —           | 12/12   | Passing  |
 | BusyBox    | `dd`                | Yes           | 16/16 | 16/16    | —        | —         | —          | 2/2     | —          | —           | 34/34   | Passing  |
 | BusyBox    | `deallocvt`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `delgroup`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -767,26 +767,26 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `dirname`           | Yes           | 38/38 | 38/38    | 9/9      | —         | —          | —       | 11/11      | 1/1         | 97/97   | Passing  |
 | BusyBox    | `dmesg`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `dnsd`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `dnsdomainname`     | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `dos2unix`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `dnsdomainname`     | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| BusyBox    | `dos2unix`          | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `dpkg`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `dpkg-deb`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `du`                | Yes           | 18/18 | 8/8      | —        | —         | —          | 2/2     | —          | —           | 28/28   | Passing  |
 | BusyBox    | `dumpkmap`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `dumpleases`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `dumpleases`        | Yes           | —     | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
 | BusyBox    | `echo`              | Yes           | 30/30 | 30/30    | —        | —         | —          | —       | 12/12      | —           | 72/72   | Passing  |
 | BusyBox    | `ed`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `egrep`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `egrep`             | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `eject`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `env`               | Yes           | 14/14 | 14/14    | —        | —         | —          | 2/2     | —          | —           | 30/30   | Passing  |
-| BusyBox    | `envdir`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `envuidgid`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `envdir`            | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
+| BusyBox    | `envuidgid`         | Yes           | —     | —        | —        | —         | 12/12      | —       | —          | —           | 12/12   | Passing  |
 | BusyBox    | `ether-wake`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `expand`            | Yes           | 26/26 | 14/14    | —        | —         | —          | —       | —          | —           | 40/40   | Passing  |
 | BusyBox    | `expr`              | Yes           | 20/20 | 18/18    | —        | —         | —          | 2/2     | —          | —           | 40/40   | Passing  |
 | BusyBox    | `factor`            | Yes           | 20/20 | 20/20    | —        | —         | —          | 2/2     | —          | —           | 42/42   | Passing  |
 | BusyBox    | `fakeidentd`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `fallocate`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `fallocate`         | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `false`             | Yes           | 2/2   | 2/2      | —        | —         | —          | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `fatattr`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `fbset`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -794,15 +794,15 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `fdflush`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `fdformat`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `fdisk`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| BusyBox    | `fgconsole`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `fgrep`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `fgconsole`         | Yes           | —     | —        | —        | —         | 1/1        | —       | —          | —           | 1/1     | Passing  |
+| BusyBox    | `fgrep`             | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `find`              | Yes           | 6/6   | —        | —        | —         | 42/42      | —       | —          | —           | 48/48   | Passing  |
-| BusyBox    | `findfs`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `findfs`            | Yes           | —     | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
 | BusyBox    | `flash_eraseall`    | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `flash_lock`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `flash_unlock`      | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `flashcp`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `flock`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `flock`             | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `fold`              | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `free`              | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `freeramdisk`       | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -810,22 +810,22 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `fsck.minix`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `fsfreeze`          | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `fstrim`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `fsync`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `fsync`             | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
 | BusyBox    | `ftpd`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `ftpget`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `ftpput`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `fuser`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `getenforce`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `getfattr`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `getopt`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `getsebool`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `fuser`             | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
+| BusyBox    | `getenforce`        | Yes           | —     | —        | —        | —         | 3/3        | —       | —          | —           | 3/3     | Passing  |
+| BusyBox    | `getfattr`          | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
+| BusyBox    | `getopt`            | Yes           | —     | —        | —        | —         | 12/12      | —       | —          | —           | 12/12   | Passing  |
+| BusyBox    | `getsebool`         | Yes           | —     | —        | —        | —         | 3/3        | —       | —          | —           | 3/3     | Passing  |
 | BusyBox    | `getty`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `grep`              | Yes           | 98/98 | —        | —        | —         | —          | —       | —          | —           | 98/98   | Passing  |
 | BusyBox    | `groups`            | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| BusyBox    | `gunzip`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `gzip`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `gunzip`            | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
+| BusyBox    | `gzip`              | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `halt`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `hd`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `hd`                | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
 | BusyBox    | `hdparm`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `head`              | Yes           | 36/36 | 36/36    | —        | 7/7       | —          | —       | —          | 1/1         | 80/80   | Passing  |
 | BusyBox    | `hexdump`           | Yes           | —     | —        | —        | —         | 24/24      | —       | —          | —           | 24/24   | Passing  |
@@ -851,13 +851,13 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `inotifyd`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `insmod`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `install`           | Yes           | 34/34 | 18/18    | —        | —         | —          | 2/2     | —          | —           | 54/54   | Passing  |
-| BusyBox    | `ionice`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `iostat`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `ionice`            | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
+| BusyBox    | `iostat`            | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `ip`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `ipaddr`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `ipcalc`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `ipcalc`            | Yes           | —     | —        | —        | —         | 12/12      | —       | —          | —           | 12/12   | Passing  |
 | BusyBox    | `ipcrm`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `ipcs`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `ipcs`              | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `iplink`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `ipneigh`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `iproute`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -865,11 +865,11 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `iptunnel`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `kbd_mode`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `kill`              | Yes           | 14/14 | —        | —        | —         | 6/14       | 2/2     | —          | —           | 22/30   | Failing  |
-| BusyBox    | `killall`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `killall`           | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `killall5`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `klogd`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `last`              | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| BusyBox    | `less`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `less`              | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `link`              | Yes           | 14/14 | 6/6      | —        | —         | —          | —       | —          | —           | 20/20   | Passing  |
 | BusyBox    | `linux32`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `linux64`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -882,20 +882,20 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `login`             | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | BusyBox    | `logname`           | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `logread`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `losetup`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `losetup`           | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | BusyBox    | `lpd`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `lpq`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `lpr`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `ls`                | Yes           | 36/36 | 36/36    | —        | —         | —          | —       | —          | —           | 72/72   | Passing  |
-| BusyBox    | `lsattr`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `lsattr`            | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
 | BusyBox    | `lsblk`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| BusyBox    | `lsmod`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `lsof`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `lspci`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `lsscsi`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `lsusb`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `lzcat`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `lzma`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `lsmod`             | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| BusyBox    | `lsof`              | Yes           | —     | —        | —        | —         | 1/1        | —       | —          | —           | 1/1     | Passing  |
+| BusyBox    | `lspci`             | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| BusyBox    | `lsscsi`            | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| BusyBox    | `lsusb`             | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| BusyBox    | `lzcat`             | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
+| BusyBox    | `lzma`              | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `lzop`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `lzopcat`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `makedevs`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -907,7 +907,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `mesg`              | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `microcom`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `mim`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `minips`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `minips`            | Yes           | —     | —        | —        | —         | 1/1        | —       | —          | —           | 1/1     | Passing  |
 | BusyBox    | `mkdir`             | Yes           | 20/20 | 16/20    | —        | —         | —          | —       | —          | —           | 36/40   | Failing  |
 | BusyBox    | `mkdosfs`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `mke2fs`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -925,7 +925,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `more`              | Yes           | —     | —        | —        | —         | 12/12      | 2/2     | —          | —           | 14/14   | Passing  |
 | BusyBox    | `mount`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `mountpoint`        | Yes           | —     | —        | —        | —         | 18/18      | —       | —          | —           | 18/18   | Passing  |
-| BusyBox    | `mpstat`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `mpstat`            | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `mt`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `mv`                | Yes           | 46/46 | 28/28    | —        | —         | —          | —       | —          | —           | 74/74   | Passing  |
 | BusyBox    | `nameif`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -955,7 +955,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `pidof`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `ping`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `ping6`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `pipe_progress`     | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `pipe_progress`     | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | BusyBox    | `pivot_root`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `pkill`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `pmap`              | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
@@ -966,13 +966,13 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `printf`            | Yes           | 2/2   | 2/2      | —        | —         | —          | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `ps`                | Yes           | —     | —        | —        | —         | 10/10      | 2/2     | —          | —           | 12/12   | Passing  |
 | BusyBox    | `pscan`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `pstree`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `pstree`            | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `pwd`               | Yes           | 18/18 | 4/4      | —        | —         | —          | —       | —          | —           | 22/22   | Passing  |
 | BusyBox    | `pwdx`              | Yes           | —     | —        | —        | —         | 10/10      | 2/2     | —          | —           | 12/12   | Passing  |
 | BusyBox    | `raidautorun`       | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `rdate`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `rdev`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `readahead`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `rdev`              | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
+| BusyBox    | `readahead`         | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `readlink`          | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `readprofile`       | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `realpath`          | Yes           | 38/38 | 26/26    | —        | —         | —          | —       | —          | —           | 64/64   | Passing  |
@@ -980,7 +980,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `reformime`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `remove-shell`      | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `renice`            | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| BusyBox    | `reset`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `reset`             | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | BusyBox    | `resize`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `restorecon`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `resume`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -991,27 +991,27 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `rmmod`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `route`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `rpm`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `rpm2cpio`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `rpm2cpio`          | Yes           | —     | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
 | BusyBox    | `rtcwake`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `run-init`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `run-parts`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `run-parts`         | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `runcon`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `runlevel`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `runlevel`          | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
 | BusyBox    | `runsv`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `runsvdir`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `rx`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `script`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `scriptreplay`      | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `scriptreplay`      | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `sed`               | Yes           | 6/6   | —        | —        | —         | 44/44      | —       | —          | —           | 50/50   | Passing  |
 | BusyBox    | `seedrng`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `selinuxenabled`    | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `selinuxenabled`    | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | BusyBox    | `sendmail`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `seq`               | Yes           | 18/18 | 18/18    | —        | 0/1       | —          | —       | 5/5        | 1/1         | 42/43   | Failing  |
-| BusyBox    | `sestatus`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `sestatus`          | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | BusyBox    | `setarch`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `setconsole`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `setenforce`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `setfattr`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `setfattr`          | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `setfiles`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `setfont`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `setkeycodes`       | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -1025,7 +1025,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `sha1sum`           | Yes           | 28/28 | 28/28    | —        | —         | —          | —       | —          | —           | 56/56   | Passing  |
 | BusyBox    | `sha256sum`         | Yes           | 34/34 | 34/34    | —        | —         | —          | —       | —          | —           | 68/68   | Passing  |
 | BusyBox    | `sha384sum`         | Yes           | 28/28 | 28/28    | —        | —         | —          | —       | —          | —           | 56/56   | Passing  |
-| BusyBox    | `sha3sum`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `sha3sum`           | Yes           | —     | —        | —        | —         | 12/12      | —       | —          | —           | 12/12   | Passing  |
 | BusyBox    | `sha512sum`         | Yes           | 28/28 | 28/28    | —        | —         | —          | —       | —          | —           | 56/56   | Passing  |
 | BusyBox    | `showkey`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `shred`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
@@ -1040,7 +1040,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `ssl_server`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `start-stop-daemon` | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `stat`              | Yes           | 24/24 | 16/18    | —        | —         | —          | 2/2     | —          | —           | 42/44   | Failing  |
-| BusyBox    | `strings`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `strings`           | Yes           | —     | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
 | BusyBox    | `stty`              | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `su`                | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | BusyBox    | `sulogin`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -1048,7 +1048,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `sv`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `svc`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `svlogd`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `svok`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `svok`              | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `swapoff`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `swapon`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `switch_root`       | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -1058,7 +1058,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `tac`               | Yes           | 12/12 | 12/12    | —        | —         | —          | —       | —          | —           | 24/24   | Passing  |
 | BusyBox    | `tail`              | Yes           | 52/52 | 52/52    | —        | 4/4       | —          | —       | —          | —           | 108/108 | Passing  |
 | BusyBox    | `tar`               | Yes           | —     | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
-| BusyBox    | `taskset`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `taskset`           | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `tc`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `tcpsvd`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `tee`               | Yes           | 4/4   | 4/4      | —        | —         | —          | —       | —          | —           | 8/8     | Passing  |
@@ -1067,20 +1067,20 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `test`              | Yes           | 24/24 | 24/24    | —        | —         | —          | 2/2     | —          | —           | 50/50   | Passing  |
 | BusyBox    | `tftp`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `tftpd`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `time`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `time`              | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `timeout`           | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `top`               | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `touch`             | Yes           | 30/30 | 14/14    | —        | —         | —          | 2/2     | —          | —           | 46/46   | Passing  |
 | BusyBox    | `tr`                | Yes           | 30/30 | 26/26    | —        | —         | —          | —       | —          | —           | 56/56   | Passing  |
 | BusyBox    | `traceroute`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `traceroute6`       | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `tree`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `tree`              | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `true`              | Yes           | 2/2   | 2/2      | —        | —         | —          | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `truncate`          | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| BusyBox    | `ts`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `ts`                | Yes           | —     | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
 | BusyBox    | `tsort`             | Yes           | 18/18 | 18/18    | —        | —         | —          | 2/2     | —          | —           | 38/38   | Passing  |
 | BusyBox    | `tty`               | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| BusyBox    | `ttysize`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `ttysize`           | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
 | BusyBox    | `tunctl`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `tune2fs`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `ubiattach`         | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -1097,42 +1097,42 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `uevent`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `umount`            | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `uname`             | Yes           | 12/12 | 10/12    | —        | —         | —          | 2/2     | —          | —           | 24/26   | Failing  |
-| BusyBox    | `uncompress`        | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `uncompress`        | Yes           | —     | —        | —        | —         | 3/3        | —       | —          | —           | 3/3     | Passing  |
 | BusyBox    | `unexpand`          | Yes           | 28/28 | 22/22    | —        | —         | —          | —       | —          | —           | 50/50   | Passing  |
 | BusyBox    | `uniq`              | Yes           | 42/42 | 42/42    | —        | —         | —          | —       | —          | —           | 84/84   | Passing  |
 | BusyBox    | `unit`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `unix2dos`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `unix2dos`          | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `unlink`            | Yes           | 18/18 | 10/10    | —        | —         | —          | —       | —          | —           | 28/28   | Passing  |
-| BusyBox    | `unlzma`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `unlzma`            | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `unlzop`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `unshare`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `unxz`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `unzip`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `unxz`              | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
+| BusyBox    | `unzip`             | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `uptime`            | Yes           | —     | —        | —        | —         | 2/2        | 2/2     | —          | —           | 4/4     | Passing  |
 | BusyBox    | `users`             | Yes           | 18/18 | —        | —        | —         | —          | 2/2     | —          | —           | 20/20   | Passing  |
-| BusyBox    | `usleep`            | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `uudecode`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `uuencode`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `usleep`            | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
+| BusyBox    | `uudecode`          | Yes           | —     | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
+| BusyBox    | `uuencode`          | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
 | BusyBox    | `uuidgen`           | Yes           | —     | —        | —        | —         | 18/18      | 2/2     | —          | —           | 20/20   | Passing  |
 | BusyBox    | `vconfig`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `vi`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `vlock`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `vmstat`            | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| BusyBox    | `volname`           | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `volname`           | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `w`                 | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | BusyBox    | `wall`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `watch`             | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `watchdog`          | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `wc`                | Yes           | 50/50 | 47/50    | —        | —         | —          | —       | —          | —           | 97/100  | Failing  |
 | BusyBox    | `wget`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `which`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `which`             | Yes           | —     | —        | —        | —         | 8/8        | —       | —          | —           | 8/8     | Passing  |
 | BusyBox    | `who`               | Yes           | 16/16 | —        | —        | —         | —          | 2/2     | —          | —           | 18/18   | Passing  |
 | BusyBox    | `whoami`            | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | BusyBox    | `whois`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `xargs`             | Yes           | 4/4   | —        | —        | —         | 20/20      | —       | —          | —           | 24/24   | Passing  |
-| BusyBox    | `xxd`               | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `xz`                | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `xzcat`             | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `xxd`               | Yes           | —     | —        | —        | —         | 12/12      | —       | —          | —           | 12/12   | Passing  |
+| BusyBox    | `xz`                | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
+| BusyBox    | `xzcat`             | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `yes`               | Yes           | 12/12 | 12/12    | —        | —         | —          | —       | —          | —           | 24/24   | Passing  |
-| BusyBox    | `zcat`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `zcat`              | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `zcip`              | No            | —     | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
