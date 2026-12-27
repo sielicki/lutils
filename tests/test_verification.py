@@ -1,10 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from verification import classify, render
+from verification import classify, inventory, render
 
 
 class VerificationTests(unittest.TestCase):
+    def test_inventory_preserves_lean_identifier_punctuation(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "Grid.lean"
+            source.write_text(
+                "namespace Cal\n"
+                "theorem Grid.day?_eq_some_iff : True := trivial\n"
+                "public lemma Grid.day!_eq : True := trivial\n"
+                "end Cal\n"
+            )
+            theorems, _, _ = inventory(root)
+            self.assertEqual(set(theorems), {"Cal.Grid.day?_eq_some_iff", "Cal.Grid.day!_eq"})
+
     def test_assumptions(self):
         self.assertEqual(classify(set()), "standard axioms only")
         self.assertEqual(classify({"propext", "Quot.sound"}), "standard axioms only")

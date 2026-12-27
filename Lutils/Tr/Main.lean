@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Tr utility implementation. -/
 import Lutils.Shared.Common
+import Lutils.Tr.Stream
 
 namespace Lutils
 
@@ -265,29 +266,12 @@ def runTr : Applet := fun prog args => do
       let members := if complement then complementBytes set1.members else set1.members
       if delete then deleteBytes := members
       if squeeze then squeezeBytes := some members
-  let deleteTable := boolTable deleteBytes
-  let squeezeTable := squeezeBytes.map boolTable
-  let transducer : ByteStreamTransducer (Option UInt8) Unit :=
-    { initial := none
-      step := fun last input => Id.run do
-        let mut state := last
-        let mut out := ByteArray.empty
-        for byte in input do
-          if deleteTable.getD byte.toNat false then
-            continue
-          let mapped := match table with
-            | some m => m.getD byte.toNat byte
-            | none => byte
-          let squeezed := match squeezeTable with
-            | some t => t.getD mapped.toNat false && state == some mapped
-            | none => false
-          if !squeezed then
-            out := out.push mapped
-            state := some mapped
-        return (state, out)
-      finish := fun _ => (ByteArray.empty, ()) }
+  let tables : Tr.Tables :=
+    { translation := table.getD #[]
+      deleted := boolTable deleteBytes
+      squeeze := (squeezeBytes.map boolTable).getD #[] }
   try
-    runByteStream "-" ByteChunkSize.fourMiB transducer
+    runByteStream "-" .fourMiB (Tr.transducer tables)
     return exitOk
   catch e =>
     if isBrokenPipe e then return exitOk

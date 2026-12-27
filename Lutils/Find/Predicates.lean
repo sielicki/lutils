@@ -90,13 +90,35 @@ def emptyTest : Test := fun e => do
   if e.md.type == .dir then return (← e.path.readDir).isEmpty
   return e.md.type == .file && e.md.byteSize == 0
 
-/-- Sizes round up to whole units before the comparison. -/
-def sizeTest (raw : String) : IO Test := do
-  let larger := raw.startsWith "+"
-  let smaller := raw.startsWith "-"
-  let digits := if larger || smaller then (raw.drop 1).copy else raw
-  let (number, suffix) := digits.toList.span Char.isDigit
-  let some amount := (String.ofList number).toNat? | throw (IO.userError "expected a size")
+/-- Compare against the requested size in bytes without dividing for each entry. -/
+def sizeMatches (order : Ordering) (scale limit : Nat) : Nat → Bool :=
+  match order with
+  | .lt => fun bytes => decide (bytes + scale ≤ limit)
+  | .eq => fun bytes => decide (bytes ≤ limit ∧ limit < bytes + scale)
+  | .gt => fun bytes => decide (limit < bytes)
+
+/-- Byte thresholds implement all three comparisons on the rounded-up unit count. -/
+theorem sizeMatches_iff (order : Ordering) (scale amount bytes : Nat) (pos : 0 < scale) :
+    let blocks := (bytes + scale - 1) / scale
+    sizeMatches order scale (amount * scale) bytes = true ↔
+      match order with
+      | .lt => blocks < amount
+      | .eq => blocks = amount
+      | .gt => blocks > amount := by
+  have lower : (bytes + scale - 1) / scale < amount ↔
+      bytes + scale - 1 < amount * scale := Nat.div_lt_iff_lt_mul pos
+  have upper : (bytes + scale - 1) / scale < amount + 1 ↔
+      bytes + scale - 1 < (amount + 1) * scale := Nat.div_lt_iff_lt_mul pos
+  rw [Nat.add_mul, Nat.one_mul] at upper
+  cases order <;> simp only [sizeMatches, decide_eq_true_eq] <;> omega
+
+def parseSize (raw : String) : Except String (Nat → Bool) := do
+  let (order, digits) : Ordering × List Char := match raw.toList with
+    | '+' :: rest => (.gt, rest)
+    | '-' :: rest => (.lt, rest)
+    | rest => (.eq, rest)
+  let (number, suffix) := digits.span Char.isDigit
+  let some amount := (String.ofList number).toNat? | throw "expected a size"
   let scale ← match suffix with
     | [] | ['b'] => pure 512
     | ['c'] => pure 1
@@ -104,12 +126,21 @@ def sizeTest (raw : String) : IO Test := do
     | ['k'] => pure 1024
     | ['M'] => pure 1048576
     | ['G'] => pure 1073741824
-    | _ => throw (IO.userError "unknown size unit")
-  return fun e => do
-    let blocks := (e.md.byteSize.toNat + scale - 1) / scale
-    if larger then return blocks > amount
-    if smaller then return blocks < amount
-    return blocks == amount
+    | _ => throw "unknown size unit"
+  return sizeMatches order scale (amount * scale)
+
+#guard ((parseSize "1").toOption.map fun test => [0, 1, 512, 513].map test) ==
+  some [false, true, true, false]
+#guard ((parseSize "+1k").toOption.map fun test => [1024, 1025].map test) == some [false, true]
+#guard ((parseSize "-2w").toOption.map fun test => [2, 3].map test) == some [true, false]
+#guard ((parseSize "0c").toOption.map (· 0)) == some true
+#guard ((parseSize "-0").toOption.map (· 0)) == some false
+#guard (parseSize "+").toOption.isNone
+#guard (parseSize "2KB").toOption.isNone
+
+def sizeTest (raw : String) : IO Test := do
+  let test ← IO.ofExcept (parseSize raw)
+  return fun e => pure (test e.md.byteSize.toNat)
 
 def accessTest (op : String) : Test := fun e =>
   accessible e.path.toString (if op == "-readable" then 4 else if op == "-writable" then 2 else 1)

@@ -331,7 +331,7 @@ private def extractBlakeLength (prog : String) (args : List String) :
 
 /-- Hash one operand using bounded reads and pure BLAKE2b state transitions. -/
 private def blakeDigestFile (size : Blake2b.DigestSize) (path : String) : IO String := do
-  let chunkSize : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
+  let chunkSize : ByteChunkSize := .sixtyFourKiB
   let reader ← operandChunkReader path chunkSize
   let mut state := Blake2b.State.initial size
   repeat
