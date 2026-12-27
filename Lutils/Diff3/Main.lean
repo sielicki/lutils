@@ -115,14 +115,15 @@ private structure Chain where
   pairs : List (Nat × Nat)
 
 /-- First chain ending at or beyond the candidate side line. -/
-private def lowerBound (chains : Array Chain) (line lo hi : Nat) : Nat :=
-  if h : lo < hi then
+private def lowerBound (chains : Array Chain) (line lo hi : Nat) (bound : hi ≤ chains.size) : Nat :=
+  if _ : lo < hi then
     let mid := (lo + hi) / 2
-    match chains[mid]? with
-    | some chain =>
-      if chain.lastSide < line then lowerBound chains line (mid + 1) hi
-      else lowerBound chains line lo mid
-    | none => hi
+    have before : mid < hi := by omega
+    let chain := chains[mid]'(Nat.lt_of_lt_of_le before bound)
+    if chain.lastSide < line then
+      lowerBound chains line (mid + 1) hi bound
+    else
+      lowerBound chains line lo mid (Nat.le_trans (Nat.le_of_lt before) bound)
   else lo
 termination_by hi - lo
 decreasing_by all_goals omega
@@ -140,7 +141,7 @@ private def retained (base side : Array String) : Array (Option Nat) := Id.run d
   for h : i in [start:base.size - shared] do
     let line := base[i]'(Nat.lt_of_lt_of_le h.upper (Nat.sub_le ..))
     for j in positions.getD line [] do
-      let k := lowerBound chains j 0 chains.size
+      let k := lowerBound chains j 0 chains.size (Nat.le_refl _)
       if chains[k]?.map Chain.lastSide == some j then continue
       let prev := if k == 0 then [] else (chains[k - 1]?.map Chain.pairs).getD []
       let chain : Chain := ⟨j, (i, j) :: prev⟩

@@ -45,7 +45,7 @@ for name in sorted(commands):
 # Pulling in the Lean elaborator through an applet's imports can add 80 MB
 # per executable even after stripping. Check both links on Linux, with room
 # for toolchain changes and the static C runtime.
-size_probes = ("true", "cat", "chmod", "wc", "mkdir", "base64", "setfacl")
+size_probes = ("true", "cat", "chmod", "wc", "mkdir", "base64", "setfacl", "diff3")
 for name in size_probes:
     print(f"{name}: {sizes[name]:,} bytes")
 print(f"Total executable bytes: {sum(sizes.values()):,}")
