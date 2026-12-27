@@ -24,10 +24,10 @@ private def manLookup (page : String) (roots sections : List String) (showAll : 
     else (page, sections)
   let mut found := false
   for root in roots do
-    for section in order do
+    for sect in order do
       -- Prefer a formatted page to its source in the same section.
       for kind in ["cat", "man"] do
-        let stem := System.FilePath.mk root / (kind ++ section) / (name ++ "." ++ section)
+        let stem := System.FilePath.mk root / (kind ++ sect) / (name ++ "." ++ sect)
         if ← locatePage stem.toString then
           if !showAll then return true
           found := true
