@@ -26,7 +26,8 @@ private def parseSpec (spec : String) : IO Entries := do
   let some entries := parse spec | Posix.invalid "Invalid argument"
   entries.mapM (mapQualifierM resolve)
 
-private def read (path : String) (isDefault : Bool := false) : IO Entries := do
+private def read (path : String) (isDefault : Bool := false)
+    (fallbackMode : Option Nat := none) : IO Entries := do
   let key := if isDefault then "system.posix_acl_default" else accessKey
   match ← Xattr.read? path key false with
   | some data =>
@@ -34,6 +35,7 @@ private def read (path : String) (isDefault : Bool := false) : IO Entries := do
     return entries
   | none =>
     if isDefault then return []
+    if let some mode := fallbackMode then return fromMode mode
     return fromMode (← FileStat.read path true).mode
 
 private def write (path : String) (entries : Entries) : IO Unit := do
@@ -55,9 +57,16 @@ def modifyAccess (path spec : String) : IO Unit := do
   let changes ← parseSpec spec
   updateAccess path fun entries => .ok (modify entries changes)
 
-def text (path : String) (short isDefault : Bool) : IO String := do
-  let entries ← read path isDefault
-  return render short (← entries.mapM (mapQualifierM displayName))
+private def formatId (numeric group : Bool) (id : Nat) : IO String :=
+  if numeric then pure (toString id) else displayName group id
+
+def displayEntries (path : String) (isDefault numeric : Bool)
+    (fallbackMode : Option Nat := none) : IO (List (Entry String)) := do
+  let entries ← read path isDefault fallbackMode
+  entries.mapM (mapQualifierM (formatId numeric))
+
+def text (path : String) (short isDefault : Bool) : IO String :=
+  render short <$> displayEntries path isDefault false
 
 private def flags (mode : Nat) : String :=
   String.ofList [if mode.testBit 11 then 's' else '-', if mode.testBit 10 then 's' else '-',
@@ -71,8 +80,10 @@ structure Header where
   group : String
   flags : String
 
+def headerOf (info : FileStat) (numeric : Bool) : IO Header := do
+  return ⟨← formatId numeric false info.uid, ← formatId numeric true info.gid, flags info.mode⟩
+
 def header (path : String) : IO Header := do
-  let info ← FileStat.read path true
-  return ⟨← displayName false info.uid, ← displayName true info.gid, flags info.mode⟩
+  headerOf (← FileStat.read path true) false
 
 end Lutils.Acl

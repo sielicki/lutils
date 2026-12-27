@@ -93,9 +93,12 @@ private def formatEntry (short : Bool) (mask : Nat) (e : Entry String) : String 
     text ++ "\t#effective:" ++ permissions effective
   else text
 
-def render (short : Bool) (entries : List (Entry String)) : String :=
+def renderLines (short : Bool) (entries : List (Entry String)) : List String :=
   let mask := ((entries.find? (·.tag == .mask)).map (·.bits)).getD 7
-  let lines := entries.map (formatEntry short mask)
+  entries.map (formatEntry short mask)
+
+def render (short : Bool) (entries : List (Entry String)) : String :=
+  let lines := renderLines short entries
   if short then ",".intercalate lines else "\n".intercalate lines ++ "\n"
 
 #guard (parse "u::wr, g:foo\\040bar:r, m::r-x, o:---").map (render true) ==
