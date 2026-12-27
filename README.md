@@ -31,17 +31,6 @@ comparison and conformance testing. The [nixpkgs hook tests](tests/README.md#nix
 compare lutils with GNU tools on temporary source trees. Run them with
 `nix develop --command bazel test //:nixpkgs_hooks_test`.
 
-## Legacy multicall build
-
-For comparison, `lake -Kportable=1 build lutils` produces the multicall
-binary at `.lake/build/bin/lutils`. Invoke it as `lutils APPLET [ARGS]...`.
-The optional Lake build in the LLVM shell uses full LTO with mold.
-Run `nix develop .#llvm` for Lean 4.37.1 built with
-LLVM 19 using `lean4-nix`, mold, and the comparison tools. Check with
-`nix develop .#llvm --command lean --features` (which prints `[LLVM]`), and
-build with `lake build lutils`. The first Nix build can take tens of minutes
-and substantial disk space. `nix build .#lean-llvm` also builds the toolchain.
-
 ## Source layout
 
 Each utility has a folder at `Lutils/UTILITY/Main.lean`. The
@@ -50,9 +39,8 @@ copy and remove operations, and the `head`/`tail` engine. Each utility module
 registers its command name and runner through an `AppletTag` type. Keep imports
 on separate lines and declare one `abbrev NAMEApplet := AppletTag "name" runName`
 per command. The Bazel index reads those declarations and the module headers.
-For the legacy build, `Lutils.lean` holds the registry and `Main.lean` handles
-multicall dispatch. Commands listed under
-multiple projects share one folder. `[` uses `Lutils/Bracket`.
+Commands listed under multiple projects share one folder.
+`[` uses `Lutils/Bracket`.
 For OS functions missing from Lean IO, [native/posix.c](native/posix.c)
 provides bindings to the host C library and Linux services.
 
@@ -73,7 +61,7 @@ options or a single mode. The following guides describe the initial scope.
 - [POSIX operations, permissions, sessions and terminal controls](docs/posix.md)
 - [Stream buffering and its Linux library dependency](docs/stdbuf.md)
 
-Run as an ordinary user. Never install this binary setuid or setgid.
+Run as an ordinary user. Never install these executables setuid or setgid.
 `login` and `su` support the current account only and do not authenticate.
 Some Linux commands provide read-only views or snapshots. For example,
 `mount` lists mounts and `top` prints a single snapshot.
