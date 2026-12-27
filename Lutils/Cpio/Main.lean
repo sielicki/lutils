@@ -69,7 +69,11 @@ def runCpio : Applet := TextApplet.run "cpio (-t | -i --to-stdout) [--quiet] [-F
       else
         let nulName := entry.name.push 0
         opts.operands.anyM (fun pat => cpioMatch pat nulName)
-    if selected && listing then stdout.write (entry.name.push 10)
+    if selected && listing then
+      -- Render only the display name. Pattern matching and payloads stay byte-exact.
+      let display := (decodeLossy entry.name).map fun c =>
+        if c.toNat < 32 || c.toNat == 127 then '?' else c
+      stdout.putStr (display ++ "\n")
     let emit := selected && !listing && (entry.mode &&& 0o170000) == 0o100000
     let mut left := entry.size
     while left > 0 do

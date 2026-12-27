@@ -15,6 +15,9 @@ RAW_NAMES = entry(b"raw-\xff", b"\x00\xff") + entry(b"plain", b"text") + entry(b
 
 CASES = [
     busybox("cpio", "raw-listing", ("-t",), stdin=RAW_NAMES),
+    busybox("cpio", "control-listing", ("-t",), stdin=entry(b"a\tb\x7fc") + ARCHIVE),
+    busybox("cpio", "literal-question", ("-i", "--to-stdout", "raw-[?]"),
+            stdin=entry(b"raw-?", b"literal") + RAW_NAMES),
     busybox("cpio", "raw-stdout", ("-i", "--to-stdout"), stdin=RAW_NAMES),
     busybox("cpio", "raw-glob", ("-i", "--to-stdout", "raw-*"), stdin=RAW_NAMES),
     busybox("cpio", "skip-raw", ("-i", "--to-stdout", "plain"), stdin=RAW_NAMES),
