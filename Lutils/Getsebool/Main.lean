@@ -18,7 +18,7 @@ def runGetsebool : Applet :=
     let dir ← booleanDirectory query.root
     let names ← match query.selection with
       | .all => entries dir.toString
-      | .named first rest => pure (first :: rest)
+      | .named names _ => pure names
     if names.isEmpty then IO.println "No booleans"
     for name in names do
       let raw ← IO.FS.readFile (dir / name)
