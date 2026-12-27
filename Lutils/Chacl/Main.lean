@@ -71,7 +71,8 @@ private theorem baseAcl_skip (before after : List String) (entry : String)
     (h : isBaseEntry entry = false) :
     baseAcl (before ++ entry :: after) = baseAcl (before ++ after) := by
   have skip : (entry :: after).filter isBaseEntry = after.filter isBaseEntry := by
-    rw [List.filter_cons, h]
+    rw [List.filter_cons]
+    simp [h]
   unfold baseAcl
   rw [List.filter_append, skip, List.filter_append]
 
