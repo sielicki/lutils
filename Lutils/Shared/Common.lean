@@ -157,7 +157,7 @@ def ofBytes (n : Nat) (positive : 0 < n) (fits : n < 2 ^ 32) : ByteChunkSize whe
 
 theorem ofBytes_toNat (n : Nat) (positive : 0 < n) (fits : n < 2 ^ 32) :
     (ofBytes n positive fits).value.toNat = n :=
-  USize.toNat_ofNat32
+  USize.toNat_ofNat32 (h := fits)
 
 def eightKiB : ByteChunkSize := ofBytes (8 * 1024) (by decide) (by decide)
 def sixtyFourKiB : ByteChunkSize := ofBytes (64 * 1024) (by decide) (by decide)
