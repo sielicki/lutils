@@ -17,8 +17,10 @@ import re
 import subprocess
 import sys
 
+from command_cases import extend_corpus
 from conformance import GNU_SCRIPTS, run_gnu
 from corpus import Case, cases, duration_error, expected_result, validate_coverage
+from coverage_depth import render as render_depth, summarize
 from family_cases import family_cases
 from implemented_cases import implemented_cases
 from reference import describe_difference, execute, reference_command
@@ -157,7 +159,7 @@ def render(counts: dict, suite_cases: dict[str, int],
     tested = unique & counts.keys()
     implemented = {util for _, util, status in rows if status == "Yes"}
     top = sorted(((util, sum(p for p, _ in counts[util].values()))
-                  for util in tested), key=lambda item: item[1], reverse=True)[:8]
+                  for util in tested), key=lambda item: (-item[1], item[0]))[:8]
     top_passes = sum(value for _, value in top)
     all_cases = cases(SOURCES)
     unique_shapes = len({case_key(case) for case in all_cases})
@@ -173,13 +175,12 @@ def render(counts: dict, suite_cases: dict[str, int],
             disagreements.append((gnu_case.util, gnu_case.name, gnu_case.locale))
     disagreements.sort()
     agreement = len(shared) - len(disagreements)
-    concentration = (f"The expanded corpus has {len(all_cases)} executions but only "
-                     f"{unique_shapes} distinct test configurations after collapsing source-family "
-             "duplicates while retaining locale variants. The eight utilities with the "
-             "most passing checks "
-                     f"account for {top_passes}/{totals[0]} passes: " +
-                     ", ".join(f"`{util}` ({value})" for util, value in top) + ".")
-    deep = implemented_cases() + family_cases()
+    concentration = (f"The corpus runs {len(all_cases)} checks across {unique_shapes} "
+                     "configurations when counting each locale separately and combining "
+                     "duplicate inputs across providers. The eight utilities with the "
+                     f"most passing checks account for {top_passes}/{totals[0]} passes "
+                     "(" + ", ".join(f"`{util}` {value}" for util, value in top) + ").")
+    deep = extend_corpus(implemented_cases() + family_cases())
     deep_utils = {case.util for case in deep}
     basic_only = {util for util in unique
                   if {case.family for case in all_cases if case.util == util} == {"basic"}}
@@ -187,34 +188,34 @@ def render(counts: dict, suite_cases: dict[str, int],
              f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} "
              "by [the full conformance report generator](report.py).", "",
              f"**{totals[0]}/{totals[1]} checks pass.** "
-             f"Coverage: {len(tested)}/{len(unique)} distinct utilities have tests; "
+             f"{len(tested)}/{len(unique)} distinct utilities have tests. "
              f"{len(implemented & tested)}/{len(implemented)} implemented utilities "
              "have tests. The table includes all "
              f"{len(rows)} project and utility rows tracked in the README.", "",
              concentration, "",
-             "Reference-backed corpus cases run under both C and C.UTF-8. "
-             "Literal expectations, imported uutils cases, and GNU Perl suites "
-             "run in C.", "",
-             "Corpus checks by locale: " + ", ".join(
+             "Reference cases run in `C` and `C.UTF-8` unless a case restricts its locales. "
+             "Literal expectations, imported uutils cases and GNU Perl suites "
+             "run in `C`.", "",
+             "Corpus results by locale are " + ", ".join(
                  f"`{locale}` {passed}/{total}"
                  for locale, (passed, total) in sorted(locale_counts.items())) + ".", "",
              f"GNU and uutils agree on {agreement}/{len(shared)} shared corpus inputs. "
-             "This is reference agreement, not `lutils` conformance.", "",
-             ("Reference disagreements: " + ", ".join(f"`{util}/{name}` [{locale}]"
+             "This comparison uses the two reference binaries directly.", "",
+             ("The references differ on " + ", ".join(f"`{util}/{name}` [{locale}]"
                for util, name, locale in disagreements) + "." if disagreements else
               "No GNU/uutils reference disagreements were observed."), "",
              f"The four GNU Perl suites executed {sum(suite_cases.values())} named "
              "subcases (" + ", ".join(f"`{util}` {count}" for util, count in suite_cases.items()) +
              "). They count as four suite checks in the headline.", "",
-             f"Curated behavioral cases add {len(deep)} executions across "
-             f"{len(deep_utils)} utilities. {len(basic_only)} utilities still have "
-             "only a baseline reference case. See the focused checks for additional "
-             "coverage. Privileged and interactive commands need isolated "
-             "system fixtures before positive paths can be checked.", "",
+             f"The curated matrices and per-command modules define {len(deep)} cases "
+             f"across {len(deep_utils)} utilities before locale expansion. "
+             f"{len(basic_only)} utilities have only a baseline case in the corpus.", "",
+             render_depth(summarize(unique, all_cases)), "",
+             "## Results by utility", "",
              "Each cell is passed/total. `—` means no test in that source. "
-             "An imported check is a ported uutils case; a GNU suite counts as one "
-             "suite check. The same utility appears in multiple project rows with "
-             "the same test counts; the headline counts each check once. "
+             "An imported check is a ported uutils case. A GNU suite counts as one "
+             "suite check. Several projects share utilities. Their rows repeat "
+             "the same test counts and the headline counts each check once. "
              "The focused applet smoke checks run separately from these reference cases.", "",
              status_table(rows, counts)]
     return "\n".join(lines) + "\n"
