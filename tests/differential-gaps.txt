@@ -67,4 +67,3 @@ truncate/resize-directory-link [C.UTF-8] stderr
 truncate/resize-directory-link [C] stderr
 truncate/resize-file-link [C.UTF-8] status,stderr,filesystem
 truncate/resize-file-link [C] status,stderr,filesystem
-uniq/multibyte-skip [C] stdout

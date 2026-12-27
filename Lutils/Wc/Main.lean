@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Wc utility implementation. -/
 import Lutils.Shared.Common
-import Std.Tactic.BVDecide
+import Lutils.Shared.Locale
+import Lutils.Shared.ProofGuard
 import UnicodeBasic
 
 namespace Lutils
@@ -122,8 +123,10 @@ structure WcScanState where
 theorem wcSpace_exact (byte : UInt8) (gnuSpaces : Bool := true) :
     wcSpace byte gnuSpaces = (byte == 32 || (gnuSpaces && byte == 160) ||
       byte == 9 || byte == 10 || byte == 11 || byte == 12 || byte == 13) := by
-  unfold wcSpace
-  bv_decide
+  apply Bool.eq_iff_iff.mpr
+  simp only [wcSpace, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    beq_iff_eq, ge_iff_le, UInt8.le_iff_toNat_le, ← UInt8.toNat_inj, UInt8.toNat_ofNat]
+  cases gnuSpaces <;> simp <;> constructor <;> intro h <;> omega
 
 /-- Scan one bounded input chunk. The mode is selected once per chunk. -/
 def wcScanChunk (mode : WcScanMode) (state : WcScanState)
@@ -173,12 +176,7 @@ inductive WcLocale where
   deriving BEq, DecidableEq
 
 private def wcLocale : IO WcLocale := do
-  let all ← IO.getEnv "LC_ALL"
-  let ctype ← IO.getEnv "LC_CTYPE"
-  let lang ← IO.getEnv "LANG"
-  let name := (([all, ctype, lang] : List (Option String)).filterMap id).find? (!·.isEmpty)
-    |>.getD "C"
-  return if name == "C" || name == "POSIX" then .c else .utf8
+  return if (← unicodeLocale) then .utf8 else .c
 
 /-- State sufficient to decode a scalar value across any chunk boundary. -/
 structure WcUtf8Decoder where
@@ -219,6 +217,21 @@ private theorem wcUtf8Ascii (byte : UInt8) (h : byte.toNat < 128) :
   (c >= 0x2000 && c <= 0x200a && c != 0x2007) ||
   c == 0x2028 || c == 0x2029 || c == 0x205f || c == 0x3000 ||
   (gnuSpaces && (c == 0xa0 || c == 0x2007 || c == 0x202f || c == 0x2060))
+
+/-- Classifying a single byte as its own code point agrees with the Unicode
+classifier over the entire byte range, including optional GNU nonbreaking space. -/
+theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
+    wcSpace byte gnuSpaces = wcUnicodeSpace byte.toNat gnuSpaces := by
+  have bound := UInt8.toNat_lt byte
+  apply Bool.eq_iff_iff.mpr
+  simp only [wcSpace, wcUnicodeSpace, Bool.or_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq, beq_iff_eq, bne_iff_ne, ge_iff_le, UInt8.le_iff_toNat_le,
+    ← UInt8.toNat_inj, UInt8.toNat_ofNat]
+  cases gnuSpaces <;> simp <;> constructor <;> intro h <;> omega
+
+#guard wcSpace 160 true && !wcSpace 160 false
+#guard wcUnicodeSpace 0x2007 true && !wcUnicodeSpace 0x2007 false
+#guard wcUnicodeSpace 0x2008 false && !wcUnicodeSpace 0x200b true
 
 /-- Terminal cell width for printable Unicode scalar values. -/
 private def wcUnicodeWidth (c : Nat) : Nat :=
@@ -577,5 +590,7 @@ def runWc : Applet := fun prog args => do
 
 /-- Standalone entry point for `wc`. -/
 abbrev WcApplet := AppletTag "wc" runWc
+
+#guard_proofs wcNewlineCount_eq_count, wcSpace_exact, wcSpace_unicode
 
 end Lutils

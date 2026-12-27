@@ -32,6 +32,12 @@ lean_packages(
     name = "lean_packages",
     # Library root, GitHub repository, revision and source archive digest.
     packages = {
+        # Batteries v4.37.0
+        "Batteries": [
+            "leanprover-community/batteries",
+            "18769424d1fbdc9c879be31a1c59d2f3aa5622b1",
+            "86e01592294b3700f6c35155ad08c8ac79f52f4c93c46cb5d34326862c6d6a7b",
+        ],
         "ParseIt": [
             "fgdorais/lean4-parseit",
             "bdb9c8e25e0fab83ddd6eb2f53bf3402adf8b67b",

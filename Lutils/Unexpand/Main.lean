@@ -145,7 +145,7 @@ def runUnexpand : Applet := fun prog args => do
   let paths := operandsOrStdin opts.files
   let unicode ← unicodeLocale
   let mut failed := false
-  let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
+  let chunk : ByteChunkSize := .sixtyFourKiB
   for path in paths do
     try
       let transducer : ByteStreamTransducer UnexpandState Unit :=

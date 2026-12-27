@@ -154,6 +154,31 @@ private def parseSed (extended : Bool) (script : String) : IO (List SedCommand) 
   if depth != 0 then throw (IO.userError "unclosed command group")
   return commands.reverse
 
+namespace Sed
+
+/-- Print the pattern space when requested, then flush text queued by `a`. -/
+def finishCycle (output pending : Array String) (quit forceNl : Bool)
+    (autoPrint : Option String) : List String × Bool × Bool :=
+  let (output, forceNl) := match autoPrint with
+    | some line => (output.push line, false)
+    | none => (output, forceNl)
+  ((output ++ pending).toList, quit, forceNl || !pending.isEmpty)
+
+/-- Each deferred append goes last and forces a newline, even on early exit. -/
+theorem finishCycle_push (output pending : Array String) (quit forceNl : Bool)
+    (autoPrint : Option String) (text : String) :
+    finishCycle output (pending.push text) quit forceNl autoPrint =
+      ((finishCycle output pending quit forceNl autoPrint).1 ++ [text], quit, true) := by
+  cases autoPrint <;> simp [finishCycle]
+
+#guard finishCycle #["before"] #["one", "two"] true false (some "line") ==
+  (["before", "line", "one", "two"], true, true)
+#guard finishCycle #[] #["after"] false false none == (["after"], false, true)
+#guard finishCycle #["before"] #[] false true (some "line") == (["before", "line"], false, false)
+#guard finishCycle #["change"] #[] false true none == (["change"], false, true)
+
+end Sed
+
 private def sedCycle (commands : List SedCommand) (silent : Bool) (number : Nat)
     (last : Bool) (text : String) (history : IO.Ref (Option SedRegex)) : IO (List String × Bool × Bool) := do
   let mut line := text
@@ -184,8 +209,8 @@ private def sedCycle (commands : List SedCommand) (silent : Bool) (number : Nat)
         if !active then
           output := output.push value
           forceNl := true
-        return ((output ++ pending).toList, false, forceNl || !pending.isEmpty)
-    | .delete => return ((output ++ pending).toList, false, forceNl || !pending.isEmpty)
+        return Sed.finishCycle output pending false forceNl none
+    | .delete => return Sed.finishCycle output pending false forceNl none
     | .quit =>
         quit := true
         break
@@ -200,10 +225,7 @@ private def sedCycle (commands : List SedCommand) (silent : Bool) (number : Nat)
           if printOnMatch then
             output := output.push line
             forceNl := false
-  if !silent then
-    output := output.push line
-    forceNl := false
-  return ((output ++ pending).toList, quit, forceNl || !pending.isEmpty)
+  return Sed.finishCycle output pending quit forceNl (if silent then none else some line)
 
 @[extern "lu_sed_replace_file"] private opaque sedReplaceFile (input : @& IO.FS.Handle)
     (name backup : @& String) (contents : @& ByteArray) : IO Unit

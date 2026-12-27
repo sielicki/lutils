@@ -19,18 +19,57 @@ private def randomNamePart (count : Nat) : IO String := do
         name := name.push (alphabet.getD (byte.toNat % 62) 'a')
   return name
 
-private def createFromTemplate (template : String) (directory : Bool) : IO String := do
+private structure TempTemplate where
+  start : String
+  width : Nat
+  tail : String
+  deriving BEq
+
+private inductive TemplateError where
+  | invalidSuffix (tail : String)
+  | tooFewXs
+
+/-- Only the final run of Xs is eligible, even if an earlier run is longer. -/
+private def parseTempTemplate (template : String) : Except TemplateError TempTemplate :=
   let (tailRev, rest) := template.toList.reverse.span (· != 'X')
   let (xs, headRev) := rest.span (· == 'X')
   let tail := String.ofList tailRev.reverse
-  if !xs.isEmpty && tail.contains '/' then
-    throw (IO.userError s!"invalid suffix {← linkQuote tail}, contains directory separator")
-  if xs.length < 3 then
-    throw (IO.userError s!"too few X's in template {← linkQuote template}")
-  let start := String.ofList headRev.reverse
+  if xs.isEmpty then .error .tooFewXs
+  else if tail.contains '/' then .error (.invalidSuffix tail)
+  else if xs.length < 3 then .error .tooFewXs
+  else .ok ⟨String.ofList headRev.reverse, xs.length, tail⟩
+
+/-- Randomization always replaces at least three characters in the final path component. -/
+private theorem parseTempTemplate_valid (template : String) (parts : TempTemplate)
+    (h : parseTempTemplate template = .ok parts) :
+    3 ≤ parts.width ∧ parts.tail.contains '/' = false := by
+  simp only [parseTempTemplate] at h
+  repeat' split at h
+  all_goals cases h
+  simp_all
+
+#guard (parseTempTemplate "XXX").toOption == some ⟨"", 3, ""⟩
+#guard (parseTempTemplate "sub/XXX.data.XXXX.txt").toOption == some ⟨"sub/XXX.data.", 4, ".txt"⟩
+#guard match parseTempTemplate "XXX-last-XX" with
+  | .error .tooFewXs => true
+  | _ => false
+#guard match parseTempTemplate "dir.X/file" with
+  | .error (.invalidSuffix "/file") => true
+  | _ => false
+#guard match parseTempTemplate "dir/file" with
+  | .error .tooFewXs => true
+  | _ => false
+
+private def createFromTemplate (template : String) (directory : Bool) : IO String := do
+  let parts ← match parseTempTemplate template with
+    | .error (.invalidSuffix tail) =>
+      throw (IO.userError s!"invalid suffix {← linkQuote tail}, contains directory separator")
+    | .error .tooFewXs =>
+      throw (IO.userError s!"too few X's in template {← linkQuote template}")
+    | .ok parts => pure parts
   try
     for _ in [:128] do
-      let path := start ++ (← randomNamePart xs.length) ++ tail
+      let path := parts.start ++ (← randomNamePart parts.width) ++ parts.tail
       if ← createPrivate path directory then return path
     throw (IO.userError "File exists")
   catch e =>

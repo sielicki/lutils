@@ -6,20 +6,29 @@ namespace Lutils
 
 open Linux
 
-private def vmstatCounter (lines : List String) (key : String) : IO Nat := do
+namespace Vmstat
+
+def statCounter (lines : List String) (key : String) : Except String Nat := do
   let some line := lines.find? (·.startsWith (key ++ " "))
-    | throw (IO.userError s!"missing counter: {key}")
+    | throw s!"missing counter: {key}"
   -- /proc/stat's intr row has per-interrupt counts after the total.
-  number ((wordsOf line).tail.headD "")
+  parseNumber ((wordsOf line).tail.headD "")
 
-private def vmstatRow (value : Nat) (label : String) : IO Unit :=
-  IO.println s!"{padLeft 13 ' ' (toString value)} {label}"
+/-- Fall back to MemFree when MemAvailable is zero or exceeds MemTotal. -/
+def used (total free available : Nat) : Nat :=
+  total - (if available = 0 ∨ available > total then free else available)
 
-private structure VmstatUnit where
+theorem used_accounting (total free available : Nat) (h : free ≤ total) :
+    used total free available +
+      (if 0 < available ∧ available ≤ total then available else free) = total := by
+  unfold used
+  split <;> split <;> omega
+
+structure Display where
   label : Char := 'K'
   bytes : Nat := 1024
 
-private def vmstatUnit (arg : String) : IO VmstatUnit := do
+def parseDisplay (arg : String) : Except String Display := do
   -- procps chooses the unit from the first character of the option argument.
   let label := arg.toList.headD '\x00'
   let bytes ← match label with
@@ -28,24 +37,47 @@ private def vmstatUnit (arg : String) : IO VmstatUnit := do
     | 'K' => pure 1024
     | 'm' => pure 1000000
     | 'M' => pure 1048576
-    | _ => throw (IO.userError "-S requires k, K, m or M (default is KiB)")
+    | _ => throw "-S requires k, K, m or M (default is KiB)"
   return { label, bytes }
 
-private def vmstatSummary (display : VmstatUnit) : IO Unit := do
+def Display.scale (d : Display) (kib : Nat) : Nat := kib * 1024 / d.bytes
+
+theorem scale_default (kib : Nat) : Display.scale {} kib = kib :=
+  Nat.mul_div_cancel kib (by decide : 0 < 1024)
+
+#guard (statCounter ["intr_extra 999", "intr  23 17 6"] "intr").toOption == some 23
+#guard match statCounter ["ctxt bogus"] "ctxt" with
+  | .error msg => msg == "invalid number: bogus"
+  | _ => false
+#guard match statCounter ["intr_extra 9"] "intr" with
+  | .error msg => msg == "missing counter: intr"
+  | _ => false
+#guard used 100 10 120 == 90
+#guard ((parseDisplay "MiB").toOption.map (·.scale 2047)) == some 1
+#guard (parseDisplay "").toOption.isNone
+
+end Vmstat
+
+private def vmstatRow (value : Nat) (label : String) : IO Unit :=
+  IO.println s!"{padLeft 13 ' ' (toString value)} {label}"
+
+private def counterRow (lines : List String) (key label : String) : IO Unit := do
+  vmstatRow (← IO.ofExcept (Vmstat.statCounter lines key)) label
+
+private def vmstatSummary (display : Vmstat.Display) : IO Unit := do
   let info ← memInfo
   let stat ← rows "/proc/stat"
   let vm ← rows "/proc/vmstat"
   let total ← counter info "MemTotal"
   let free ← counter info "MemFree"
   let available ← counter info "MemAvailable"
-  let used := total - (if available == 0 || available > total then free else available)
   let swap ← counter info "SwapTotal"
   let swapFree ← counter info "SwapFree"
   -- Only memory and swap sizes change unit. Paging totals stay in KiB.
   let memoryRow := fun (kib : Nat) (label : String) =>
-    vmstatRow (kib * 1024 / display.bytes) s!"{display.label} {label}"
+    vmstatRow (display.scale kib) s!"{display.label} {label}"
   memoryRow total "total memory"
-  memoryRow used "used memory"
+  memoryRow (Vmstat.used total free available) "used memory"
   memoryRow (← counter info "Active") "active memory"
   memoryRow (← counter info "Inactive") "inactive memory"
   memoryRow free "free memory"
@@ -61,20 +93,20 @@ private def vmstatSummary (display : VmstatUnit) : IO Unit := do
                  "softirq", "stolen", "non-nice guest", "nice guest"]
   for (label, ticks) in labels.zip (wordsOf cpu).tail do
     vmstatRow (← number ticks) (label ++ " cpu ticks")
-  vmstatRow (← vmstatCounter vm "pgpgin") "K paged in"
-  vmstatRow (← vmstatCounter vm "pgpgout") "K paged out"
-  vmstatRow (← vmstatCounter vm "pswpin") "pages swapped in"
-  vmstatRow (← vmstatCounter vm "pswpout") "pages swapped out"
-  vmstatRow (← vmstatCounter stat "intr") "interrupts"
-  vmstatRow (← vmstatCounter stat "ctxt") "CPU context switches"
-  vmstatRow (← vmstatCounter stat "btime") "boot time"
-  vmstatRow (← vmstatCounter stat "processes") "forks"
+  counterRow vm "pgpgin" "K paged in"
+  counterRow vm "pgpgout" "K paged out"
+  counterRow vm "pswpin" "pages swapped in"
+  counterRow vm "pswpout" "pages swapped out"
+  counterRow stat "intr" "interrupts"
+  counterRow stat "ctxt" "CPU context switches"
+  counterRow stat "btime" "boot time"
+  counterRow stat "processes" "forks"
 
-private def vmstatSnapshot (display : VmstatUnit) (active : Bool) : IO Unit := do
+private def vmstatSnapshot (display : Vmstat.Display) (active : Bool) : IO Unit := do
   let info ← memInfo
   let stat ← rows "/proc/stat"
-  let running ← vmstatCounter stat "procs_running"
-  let blocked ← vmstatCounter stat "procs_blocked"
+  let running ← IO.ofExcept (Vmstat.statCounter stat "procs_running")
+  let blocked ← IO.ofExcept (Vmstat.statCounter stat "procs_blocked")
   let swapped := (← counter info "SwapTotal") - (← counter info "SwapFree")
   let extra ← if active then do
       pure [← counter info "Inactive", ← counter info "Active"]
@@ -82,7 +114,7 @@ private def vmstatSnapshot (display : VmstatUnit) (active : Bool) : IO Unit := d
       pure [← counter info "Buffers", (← counter info "Cached") + (← counter info "SReclaimable")]
   let memory := [swapped, ← counter info "MemFree"] ++ extra
   IO.println (if active then "r b swpd free inact active" else "r b swpd free buff cache")
-  let values := [running, blocked] ++ memory.map (fun kib => kib * 1024 / display.bytes)
+  let values := [running, blocked] ++ memory.map display.scale
   IO.println (" ".intercalate (values.map toString))
 
 private def vmstatUsage := "\nUsage:\n vmstat [options]\n\nOptions:\n" ++
@@ -105,7 +137,7 @@ def runVmstat : Applet := fun prog args => do
   try
     let mut summary := false
     let mut active := false
-    let mut display : VmstatUnit := {}
+    let mut display : Vmstat.Display := {}
     let mut rest := args
     repeat
       let arg :: tail := rest | break
@@ -119,7 +151,7 @@ def runVmstat : Applet := fun prog args => do
           | return ← vmstatOptionError s!"unrecognized option '{arg}'"
         if arg != opt then
           if flag != 'S' then return ← vmstatOptionError s!"option '{opt}' doesn't allow an argument"
-          display ← vmstatUnit (arg.drop (opt.length + 1)).copy
+          display ← IO.ofExcept (Vmstat.parseDisplay (arg.drop (opt.length + 1)).copy)
           continue
         chars := [flag]
       repeat
@@ -130,7 +162,7 @@ def runVmstat : Applet := fun prog args => do
         | 's' => summary := true
         | 'f' =>
           -- procps prints the count and exits as soon as it encounters -f.
-          vmstatRow (← vmstatCounter (← rows "/proc/stat") "processes") "forks"
+          counterRow (← rows "/proc/stat") "processes" "forks"
           return exitOk
         | 'h' => IO.println vmstatUsage; return exitOk
         | 'V' => return ← versionAndExit prog
@@ -140,9 +172,9 @@ def runVmstat : Applet := fun prog args => do
               if arg == "--unit" then return ← vmstatOptionError "option '--unit' requires an argument"
               return ← vmstatOptionError "option requires an argument -- 'S'"
             rest := remaining
-            display ← vmstatUnit value
+            display ← IO.ofExcept (Vmstat.parseDisplay value)
           else
-            display ← vmstatUnit (String.ofList more)
+            display ← IO.ofExcept (Vmstat.parseDisplay (String.ofList more))
           break
         | _ => return ← vmstatOptionError s!"invalid option -- '{flag}'"
     if summary then vmstatSummary display else vmstatSnapshot display active
