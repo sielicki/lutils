@@ -432,7 +432,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `getty` | No | — |
 | BusyBox | `grep` | Yes | GNU corpus |
 | BusyBox | `groups` | Yes | Basic case |
-| BusyBox | `gunzip` | No | — |
+| BusyBox | `gunzip` | Yes | Behavior cases |
 | BusyBox | `gzip` | Yes | Behavior cases |
 | BusyBox | `halt` | No | — |
 | BusyBox | `hd` | Yes | Behavior cases |
