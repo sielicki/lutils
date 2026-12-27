@@ -90,11 +90,21 @@ theorem Marker.advance_progress (kind : Marker) (p stop : Position)
       stop.src - p.src + (stop.dst - p.dst) := by
   cases kind <;> simp only [Marker.advance] at * <;> omega
 
-private def consume (source : Array String) (h : Hunk) (row : String) : Except String Scan := do
-  let kind ← parseMarker row
+def Marker.emit (kind : Marker) (out : Array String) (text : String) : Array String :=
+  match kind with
+  | .deletion => out
+  | .context | .insertion => out.push text
+
+/-- The reconstructed output stays aligned with the destination line of each step. -/
+theorem Marker.emit_size (kind : Marker) (out : Array String) (text : String) (p : Position)
+    (aligned : out.size = p.dst) :
+    (kind.emit out text).size = (kind.advance p).dst := by
+  cases kind <;> simp [Marker.emit, Marker.advance, aligned]
+
+private def consume (source : Array String) (h : Hunk) (kind : Marker) (text : String) :
+    Except String Scan := do
   let pos := kind.advance h.pos
-  if pos.src > h.stop.src ||
-      (kind != .insertion && source[h.pos.src]? != some (row.drop 1).copy) then
+  if pos.src > h.stop.src || (kind != .insertion && source[h.pos.src]? != some text) then
     throw "source does not match hunk"
   if pos.dst > h.stop.dst then throw "extra result line"
   let changed := h.changed || kind != .context
@@ -102,29 +112,45 @@ private def consume (source : Array String) (h : Hunk) (row : String) : Except S
   unless changed do throw "empty change"
   return .header pos
 
-/-- Each input row advances the scan once, even for untrusted hunk lengths. -/
-def checkHunks (source : Array String) (rows : List String) : Except String Unit := do
+/-- Reconstruct only from actual rows and bounded source slices. A later invalid
+hunk discards all earlier changes before the caller can write anything. -/
+def checkHunks (source : Array String) (rows : List String) : Except String (Array String) := do
   if rows.isEmpty then throw "missing hunk"
   let mut scan := Scan.header ⟨0, 0⟩
+  let mut out := #[]
   for row in rows do
     match scan with
-    | .header prev => scan := .body (← parseHeader source.size prev row)
-    | .body h => scan ← consume source h row
-  if let .body _ := scan then throw "truncated hunk"
+    | .header prev =>
+      let h ← parseHeader source.size prev row
+      out := out ++ source.extract prev.src h.pos.src
+      scan := .body h
+    | .body h =>
+      let kind ← parseMarker row
+      let text := (row.drop 1).copy
+      scan ← consume source h kind text
+      out := kind.emit out text
+  let .header prev := scan | throw "truncated hunk"
+  return out ++ source.extract prev.src source.size
 
 #guard (parseSpan "-3,0" "-").toOption == some ⟨3, 0⟩
 #guard (parseSpan "+3" "+").toOption == some ⟨2, 1⟩
 #guard (parseSpan "-0,1" "-").toOption.isNone
-#guard (checkHunks #["a", "b"] ["@@ -1,2 +1,2 @@", " a", "-b", "+c"]).toOption.isSome
-#guard (checkHunks #[] ["@@ -0,0 +1 @@", "+"]).toOption.isSome
-#guard (checkHunks #[""] ["@@ -1 +0,0 @@", "-"]).toOption.isSome
+#guard (checkHunks #["a", "b"] ["@@ -1,2 +1,2 @@", " a", "-b", "+c"]).toOption == some #["a", "c"]
+#guard (checkHunks #[] ["@@ -0,0 +1 @@", "+"]).toOption == some #[""]
+#guard (checkHunks #[""] ["@@ -1 +0,0 @@", "-"]).toOption == some #[]
+#guard (checkHunks #["a", "b", "c", "d", "e"]
+    ["@@ -2 +2,2 @@", "-b", "+B", "+x", "@@ -4 +5 @@", "-d", "+D"]).toOption ==
+  some #["a", "B", "x", "c", "D", "e"]
+#guard (checkHunks #["a", "b"]
+    ["@@ -1 +1 @@", "-a", "+A", "@@ -2 +2 @@", "-wrong", "+B"]).toOption.isNone
 #guard match checkHunks #[] ["@@ -0,0 +1 @@", ""] with
   | .error msg => msg == "missing hunk marker"
   | .ok _ => false
 #guard match checkHunks #["a"] ["@@ -1 +1 @@", "?a"] with
   | .error msg => msg == "invalid hunk marker"
   | .ok _ => false
-#guard (checkHunks #["a", "b"] ["@@ -0,0 +1 @@", "+new", "@@ -2 +2,0 @@", "-b"]).toOption.isSome
+#guard (checkHunks #["a", "b"] ["@@ -0,0 +1 @@", "+new", "@@ -2 +2,0 @@", "-b"]).toOption ==
+  some #["new", "a"]
 #guard (checkHunks #["a"] ["@@ -1 +1 @@", "-b", "+c"]).toOption.isNone
 #guard (checkHunks #["a"] ["@@ -1 +1 @@", "-a"]).toOption.isNone
 #guard (checkHunks #["a"] ["@@ -1 +1 @@", " a"]).toOption.isNone
