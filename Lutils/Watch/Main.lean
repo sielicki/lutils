@@ -5,9 +5,50 @@ namespace Lutils
 
 open Linux
 
+namespace Watch
+
+def maxSeconds : Nat := 31 * 24 * 60 * 60
+
+abbrev Interval := { ms : Nat // 100 ≤ ms ∧ ms ≤ maxSeconds * 1000 }
+
+/-- The delay passed to `IO.sleep` is exactly the delay shown in the title. -/
+theorem sleep_exact (interval : Interval) : interval.val.toUInt32.toNat = interval.val := by
+  have fits : interval.val < 2 ^ 32 := Nat.lt_of_le_of_lt interval.property.2 (by decide)
+  exact Nat.mod_eq_of_lt fits
+
+def appendDigit (n : Nat) (c : Char) : Nat := n * 10 + (c.toNat - '0'.toNat)
+
+private def boundedDigit (n : Nat) (c : Char) : Nat := min maxSeconds (appendDigit n c)
+
+/-- Cap every prefix so even very long decimal inputs use bounded arithmetic. -/
+def milliseconds (whole : List Char) (tenthsMs : Nat) : Interval :=
+  let seconds := whole.foldl boundedDigit 0
+  ⟨max 100 (min (maxSeconds * 1000) (seconds * 1000 + (tenthsMs + 5) / 10)),
+    by unfold maxSeconds; omega⟩
+
+/-- Capping each prefix gives the same result as reading the full decimal number
+of tenths of a millisecond, rounding once, then applying the two limits. -/
+theorem milliseconds_spec (whole : List Char) (tenthsMs : Nat) :
+    (milliseconds whole tenthsMs).val = max 100 (min (maxSeconds * 1000)
+      ((whole.foldl appendDigit 0 * 10000 + tenthsMs + 5) / 10)) := by
+  have aux (digits : List Char) (n : Nat) :
+      digits.foldl boundedDigit (min maxSeconds n) = min maxSeconds (digits.foldl appendDigit n) := by
+    induction digits generalizing n with
+    | nil => rfl
+    | cons c cs ih =>
+      have step : boundedDigit (min maxSeconds n) c = min maxSeconds (appendDigit n c) := by
+        unfold boundedDigit appendDigit
+        omega
+      rw [List.foldl_cons, step, ih, List.foldl_cons]
+  have h := aux whole 0
+  rw [Nat.min_eq_right (Nat.zero_le maxSeconds)] at h
+  simp only [milliseconds, h]
+  omega
+
 /-- Procps intervals are decimal seconds with either radix character. Validate the
 entire argument before rounding to milliseconds or allowing a command to run. -/
-private def watchInterval (s : String) (reason : String := "failed to parse argument") : IO Nat := do
+def parseInterval (s : String) (reason : String := "failed to parse argument") :
+    Except String Interval := do
   let (negative, digits) := match s.toList.dropWhile isAsciiSpace with
     | '-' :: rest => (true, rest)
     | '+' :: rest => (false, rest)
@@ -16,60 +57,81 @@ private def watchInterval (s : String) (reason : String := "failed to parse argu
   let fraction : List Char ← match rest with
     | [] => pure []
     | '.' :: tail | ',' :: tail => pure tail
-    | _ => throw (IO.userError s!"{reason}: '{s}': Invalid argument")
+    | _ => throw s!"{reason}: '{s}': Invalid argument"
   if (whole.isEmpty && fraction.isEmpty) || !fraction.all Char.isDigit then
-    throw (IO.userError s!"{reason}: '{s}'")
-  if negative then return 100
-  -- Clamp to procps' 31-day maximum while accumulating long inputs.
-  let maxSeconds : Nat := 31 * 24 * 60 * 60
-  let seconds := whole.foldl (fun n c => min maxSeconds (n * 10 + (c.toNat - '0'.toNat))) 0
+    throw s!"{reason}: '{s}'"
+  if negative then return ⟨100, by decide⟩
   let padded := (fraction.take 4 ++ ['0', '0', '0', '0']).take 4
-  let tenthsMs := (String.ofList padded).toNat?.getD 0
-  return max 100 (min (maxSeconds * 1000) (seconds * 1000 + (tenthsMs + 5) / 10))
+  return milliseconds whole ((String.ofList padded).toNat?.getD 0)
+
+structure Options where
+  interval : Interval
+  limit : Option Nat := none
+  title : Bool := true
+  exitOnError : Bool := false
+
+private def invalid := "invalid arguments (see --help)"
+
+/-- Validate the environment first, then consume options only up to the child command. -/
+def parse (args : List String) (env : Option String := none) :
+    Except String (Options × String × List String) := do
+  let interval : Interval ← match env with
+    | none => pure ⟨2000, by decide⟩
+    | some delay => parseInterval delay "Could not parse interval from WATCH_INTERVAL"
+  go { interval } args
+where
+  go (opts : Options) : List String → Except String (Options × String × List String)
+    | [] | ["--"] => .error invalid
+    | "--" :: cmd :: params => .ok (opts, cmd, params)
+    | "-e" :: tail | "--errexit" :: tail => go { opts with exitOnError := true } tail
+    | "-x" :: tail | "--exec" :: tail => go opts tail
+    | "-t" :: tail | "--no-title" :: tail => go { opts with title := false } tail
+    | "-n" :: delay :: tail | "--interval" :: delay :: tail => do
+      go { opts with interval := ← parseInterval delay } tail
+    | "--count" :: n :: tail => do
+      let count ← parseNumber n
+      if count == 0 then throw invalid
+      go { opts with limit := some count } tail
+    | arg :: tail => do
+      if arg.startsWith "--interval=" then
+        let interval ← parseInterval (arg.drop "--interval=".length).copy
+        go { opts with interval } tail
+      else if arg.startsWith "-n" && arg != "-n" then
+        let interval ← parseInterval (arg.drop 2).copy
+        go { opts with interval } tail
+      else if arg.startsWith "-" then throw invalid
+      else return (opts, arg, tail)
+
+#guard ((parseInterval " +.12549").toOption.map Subtype.val) == some 125
+#guard ((parseInterval "-1").toOption.map Subtype.val) == some 100
+#guard ((parseInterval "99999999999999999999").toOption.map Subtype.val) == some 2678400000
+#guard (parseInterval "-.1255x").toOption.isNone
+#guard match parse ["--", "-e", "-t"] (some "1,5") with
+  | .ok (opts, "-e", ["-t"]) => opts.interval.val == 1500 && opts.title && !opts.exitOnError
+  | _ => false
+#guard match parse ["--interval=1,5", "-n.1255", "cmd", "-e", "--count", "0"] (some "2") with
+  | .ok (opts, "cmd", ["-e", "--count", "0"]) => opts.interval.val == 126 && !opts.exitOnError
+  | _ => false
+#guard match parse ["-n1", "cmd"] (some "bad") with
+  | .error msg => msg == "Could not parse interval from WATCH_INTERVAL: 'bad': Invalid argument"
+  | _ => false
+#guard (parse ["--count", "0", "cmd"]).toOption.isNone
+
+end Watch
 
 /-- `watch [-e|--errexit] [-x] [-t] [-n SECONDS] [--count N] COMMAND [ARG...]` repeats a
 command directly. With `-e`, return the first nonzero child status without prompting. -/
 def runWatch : Applet := linuxApplet "watch [-e|--errexit] [-x] [-t] [-n SECONDS] [--count N] COMMAND [ARG...]" fun args => do
-  let mut rest := args
-  let mut interval := 2000
-  if let some delay ← IO.getEnv "WATCH_INTERVAL" then
-    interval ← watchInterval delay "Could not parse interval from WATCH_INTERVAL"
-  let mut limit := none
-  let mut title := true
-  let mut exitOnError := false
-  repeat
-    match rest with
-    | "--" :: tail => rest := tail; break
-    | "-e" :: tail | "--errexit" :: tail => exitOnError := true; rest := tail
-    | "-x" :: tail | "--exec" :: tail => rest := tail
-    | "-t" :: tail | "--no-title" :: tail => title := false; rest := tail
-    | "-n" :: delay :: tail | "--interval" :: delay :: tail =>
-        interval ← watchInterval delay
-        rest := tail
-    | "--count" :: n :: tail =>
-        let count ← number n
-        if count == 0 then usageError
-        limit := some count
-        rest := tail
-    | arg :: tail =>
-        if arg.startsWith "--interval=" then
-          interval ← watchInterval (arg.drop "--interval=".length).copy
-        else if arg.startsWith "-n" && arg != "-n" then
-          interval ← watchInterval (arg.drop 2).copy
-        else if arg.startsWith "-" then usageError
-        else break
-        rest := tail
-    | [] => usageError
-  let cmd :: params := rest | usageError
+  let (opts, cmd, params) ← IO.ofExcept (Watch.parse args (← IO.getEnv "WATCH_INTERVAL"))
   let mut count := 0
   repeat
-    if title then putStr s!"Every {interval}ms: {cmd}\n"
+    if opts.title then putStr s!"Every {opts.interval.val}ms: {cmd}\n"
     let child ← IO.Process.spawn { cmd := cmd, args := params.toArray }
     let code ← child.wait
-    if exitOnError && code != exitOk then return code
+    if opts.exitOnError && code != exitOk then return code
     count := count + 1
-    if limit == some count then return code
-    IO.sleep interval.toUInt32
+    if opts.limit == some count then return code
+    IO.sleep opts.interval.val.toUInt32
 
 abbrev WatchApplet := AppletTag "watch" runWatch
 

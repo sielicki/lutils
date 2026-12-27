@@ -87,36 +87,72 @@ private def freeSize (base power : Nat) (human : Bool) (kib : Nat) : String := I
     if bytes / divisor < 1000 || unit == "P" then return s!"{bytes / divisor}{suffix}"
   return toString bytes
 
+namespace Free
+
+/-- Only the counters common to line and table output, all in KiB. -/
+structure Snapshot where
+  total : Nat
+  avail : Nat
+  unused : Nat
+  buffers : Nat
+  cached : Nat
+  swap : Nat
+  swapFree : Nat
+
+def snapshot (info : List String) : Except String Snapshot := do
+  let read := parseCounter info
+  let total ← read "MemTotal"
+  let avail ← read "MemAvailable"
+  let unused ← read "MemFree"
+  let buffers ← read "Buffers"
+  let cached := (← read "Cached") + (← read "SReclaimable")
+  let swap ← read "SwapTotal"
+  let swapFree ← read "SwapFree"
+  return { total, avail, unused, buffers, cached, swap, swapFree }
+
+def Snapshot.cacheTotal (s : Snapshot) : Nat := s.buffers + s.cached
+
+def Snapshot.cacheColumns (s : Snapshot) (wide : Bool) : List Nat :=
+  if wide then [s.buffers, s.cached] else [s.cacheTotal]
+
+theorem cacheColumns_sum (s : Snapshot) (wide : Bool) :
+    (s.cacheColumns wide).sum = s.cacheTotal := by
+  cases wide <;> simp [Snapshot.cacheColumns, Snapshot.cacheTotal]
+
+#guard ((snapshot ["MemTotal: 128 kB", "MemAvailable: 32 kB", "MemFree: 16 kB",
+                   "Buffers: 1 kB", "Cached: 4 kB", "SReclaimable: 2 kB",
+                   "SwapTotal: 8 kB", "SwapFree: 0 kB"]).toOption.map
+                   (·.cacheColumns true)) == some [1, 6]
+#guard match snapshot ["MemTotal: 128 kB", "SwapFree: bad"] with
+  | .error msg => msg == "missing field: MemAvailable"
+  | _ => false
+
+end Free
+
 private def freeSnapshot (flags : List String) (power : Nat) : IO Unit := do
   let info ← memInfo
-  let total ← counter info "MemTotal"
-  let avail ← counter info "MemAvailable"
-  let unused ← counter info "MemFree"
-  let buffers ← counter info "Buffers"
-  let cached := (← counter info "Cached") + (← counter info "SReclaimable")
-  let swap ← counter info "SwapTotal"
-  let swapFree ← counter info "SwapFree"
+  let s ← IO.ofExcept (Free.snapshot info)
   let base := if flags.contains "si" then 1000 else 1024
   let format := freeSize base power (flags.contains "human")
   let column := fun n => padLeft 11 ' ' (format n)
   if flags.contains "line" then
-    IO.println (s!"SwapUse {column (swap - swapFree)} CachUse {column (buffers + cached)} " ++
-                s!" MemUse {column (total - avail)} MemFree {column unused} ")
+    IO.println (s!"SwapUse {column (s.swap - s.swapFree)} CachUse {column s.cacheTotal} " ++
+                s!" MemUse {column (s.total - s.avail)} MemFree {column s.unused} ")
     return
   let wide := flags.contains "wide"
-  let cacheColumns := if wide then [buffers, cached] else [buffers + cached]
+  let cacheColumns := s.cacheColumns wide
   let cacheHeader := if wide then "    buffers       cache" else " buff/cache"
   IO.println s!"               total        used        free      shared {cacheHeader}   available"
   let row := fun (label : String) (values : List Nat) =>
     IO.println (label ++ padLeft (9 - label.length) ' ' "" ++ " ".intercalate (values.map column))
-  let memory := [total, total - avail, unused]
-  let swapValues := [swap, swap - swapFree, swapFree]
-  row "Mem:" (memory ++ [← counter info "Shmem"] ++ cacheColumns ++ [avail])
+  let memory := [s.total, s.total - s.avail, s.unused]
+  let swapValues := [s.swap, s.swap - s.swapFree, s.swapFree]
+  row "Mem:" (memory ++ [← counter info "Shmem"] ++ cacheColumns ++ [s.avail])
   if flags.contains "lohi" then
-    let optional := fun key => ((wordsOf ((field? info key).getD "")).headD "").toNat?.getD 0
+    let optional := fun key => (parseCounter info key).toOption.getD 0
     let low := optional "LowTotal"
-    let lowFree := if low == 0 then unused else optional "LowFree"
-    let lowTotal := if low == 0 then total else low
+    let lowFree := if low == 0 then s.unused else optional "LowFree"
+    let lowTotal := if low == 0 then s.total else low
     let high := optional "HighTotal"
     let highFree := optional "HighFree"
     row "Low:" [lowTotal, lowTotal - lowFree, lowFree]

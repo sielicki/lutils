@@ -101,7 +101,7 @@ def runExpand : Applet := fun prog args => do
   let unicode ← unicodeLocale
   let paths := if opts.files.isEmpty then ["-"] else opts.files
   let mut failed := false
-  let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
+  let chunk : ByteChunkSize := .sixtyFourKiB
   for path in paths do
     try
       let transducer : ByteStreamTransducer ExpandState Unit :=

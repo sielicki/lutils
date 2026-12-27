@@ -4,15 +4,23 @@ import Lutils.Shared.TextApplet
 
 namespace Lutils
 
-private def crc32File (file : String) : IO String := do
+private def crc32Line (checksum : UInt32) (file : Option String) : String :=
+  let hex := padLeft 8 '0' (String.ofList (Nat.toDigits 16 checksum.toNat)).toLower
+  match file with
+  | none => hex
+  | some name => hex ++ " " ++ name
+
+#guard crc32Line 0 none == "00000000"
+#guard crc32Line 0xabc (some "-") == "00000abc -"
+
+private def crc32File (file : String) : IO UInt32 := do
   let readChunk ← operandChunkReader file .fourMiB
   let mut crc : UInt32 := 0xffffffff
   repeat
     let bytes ← readChunk
     if bytes.isEmpty then break
-    for byte in bytes do
-      crc := LegacySum.crc32bStep crc byte
-  return padLeft 8 '0' (String.ofList (Nat.toDigits 16 (~~~crc).toNat)).toLower
+    crc := LegacySum.crc32bUpdate crc bytes
+  return ~~~crc
 
 def runCrc32 : Applet := fun prog args =>
   TextApplet.run "crc32 [FILE]..." (fun args => do
@@ -21,7 +29,7 @@ def runCrc32 : Applet := fun prog args =>
     for file in operandsOrStdin files do
       try
         let result ← crc32File file
-        IO.println (if files.isEmpty then result else result ++ " " ++ file)
+        IO.println (crc32Line result (if files.isEmpty then none else some file))
       catch e =>
         if isBrokenPipe e then return exitOk
         reportFileError prog file e

@@ -34,13 +34,39 @@ def field? (lines : List String) (key : String) : Option String := do
       return (":".intercalate parts.tail).trimAscii.copy
   none
 
-def field (lines : List String) (key : String) : IO String := do
-  let some value := field? lines key | throw (IO.userError s!"missing field: {key}")
-  return value
+def requireField (lines : List String) (key : String) : Except String String :=
+  match field? lines key with
+  | some value => .ok value
+  | none => .error s!"missing field: {key}"
 
-def number (s : String) : IO Nat := do
-  let some n := s.toNat? | throw (IO.userError s!"invalid number: {s}")
-  return n
+def parseNumber (s : String) : Except String Nat :=
+  match s.toNat? with
+  | some n => .ok n
+  | none => .error s!"invalid number: {s}"
+
+theorem requireField_toOption (lines : List String) (key : String) :
+    (requireField lines key).toOption = field? lines key := by
+  unfold requireField
+  cases field? lines key <;> rfl
+
+theorem parseNumber_toOption (s : String) : (parseNumber s).toOption = s.toNat? := by
+  unfold parseNumber
+  cases s.toNat? <;> rfl
+
+#guard (requireField [" Name : a:b ", "Name: c"] "Name").toOption == some "a:b"
+#guard (requireField ["Name:"] "Name").toOption == some ""
+#guard match requireField ["VmSize: 1"] "VmRSS" with
+  | .error msg => msg == "missing field: VmRSS"
+  | .ok _ => false
+#guard (parseNumber "0012").toOption == some 12
+#guard match parseNumber "2k" with
+  | .error msg => msg == "invalid number: 2k"
+  | .ok _ => false
+
+-- Preserve the IO interfaces while applets move parsing out of their read loops.
+def field (lines : List String) (key : String) : IO String := IO.ofExcept (requireField lines key)
+
+def number (s : String) : IO Nat := IO.ofExcept (parseNumber s)
 
 def rows (path : String) : IO (List String) := do
   return (linesOf (← IO.FS.readFile path)).1

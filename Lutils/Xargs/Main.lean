@@ -55,6 +55,45 @@ private def xargsWords (s : String) : Except String (List String) := do
   if started then words := word :: words
   return words.reverse
 
+/-- Validate the entire input before starting any workers. An explicit
+delimiter takes precedence over line splitting in replacement mode. -/
+private def xargsItems (input : ByteArray) (delimiter : Option String) (replacing : Bool) :
+    Except String (List String) := do
+  let some s := String.fromUTF8? input | throw "expected UTF-8 input"
+  if delimiter != some "\x00" && s.contains '\x00' then
+    throw "NUL in input argument; use -0 for NUL-separated input"
+  if let some sep := delimiter then
+    let parts := s.splitOn sep
+    return if s.isEmpty || s.endsWith sep then parts.dropLast else parts
+  if replacing then return (s.splitOn "\n").filter (!·.isEmpty)
+  xargsWords s
+
+#guard (xargsItems "a 'b c' ''".toUTF8 none false).toOption == some ["a", "b c", ""]
+#guard (xargsItems "a b\n\nc".toUTF8 none true).toOption == some ["a b", "c"]
+#guard (xargsItems "a\nb\x00\x00".toUTF8 (some "\x00") true).toOption == some ["a\nb", ""]
+#guard (xargsItems "first\nbad\x00arg".toUTF8 none true).toOption.isNone
+
+/-- Build one invocation and return the unconsumed input without preparing
+any later invocations. An unlimited batch can use all items directly. -/
+private def nextBatch (fixed items : List String) (replace : Option String) (limit : Option Nat) :
+    List String × List String :=
+  match replace, limit with
+  | some marker, _ => (fixed.map (·.replace marker (items.headD "")), items.drop 1)
+  | none, some n => (fixed ++ items.take n, items.drop n)
+  | none, none => (fixed ++ items, [])
+
+/-- A bounded batch preserves input order and counts only input arguments. -/
+private theorem nextBatch_limit (fixed items : List String) (n : Nat) :
+    let batch := nextBatch fixed items none (some n)
+    batch.1 ++ batch.2 = fixed ++ items ∧ batch.1.length = fixed.length + min n items.length := by
+  constructor
+  · simp only [nextBatch, List.append_assoc, List.take_append_drop]
+  · simp only [nextBatch, List.length_append, List.length_take]
+
+#guard nextBatch ["-v"] ["a", "", "c"] none (some 2) == (["-v", "a", ""], ["c"])
+#guard nextBatch ["{}:{}"] ["a b", "c"] (some "{}") none == (["a b:a b"], ["c"])
+#guard nextBatch ["fixed"] [] none none == (["fixed"], [])
+
 private abbrev Worker := IO.Process.Child { stdin := .null }
 
 private def childStatus (status code : UInt32) : UInt32 :=
@@ -85,7 +124,6 @@ private def awaitSlot (active : List Worker) (jobs : Nat) (status : UInt32) :
 
 private def runBatches (cmd : String) (fixed items : List String)
     (replace : Option String) (limit : Option Nat) (jobs : Nat) : IO UInt32 := do
-  let count := if replace.isSome then 1 else limit.getD items.length
   let mut remaining := items
   let mut status := exitOk
   let mut active : List Worker := []
@@ -94,9 +132,7 @@ private def runBatches (cmd : String) (fixed items : List String)
     active := ready
     status := code
     if status == 124 then break
-    let argv := match replace with
-      | some marker => fixed.map fun arg => arg.replace marker (remaining.headD "")
-      | none => fixed ++ remaining.take count
+    let (argv, rest) := nextBatch fixed remaining replace limit
     if cmd.isEmpty then
       IO.println (" ".intercalate argv)
     else
@@ -106,7 +142,7 @@ private def runBatches (cmd : String) (fixed items : List String)
       | .error err =>
         discard (drain active status)
         throw err
-    remaining := remaining.drop count
+    remaining := rest
     if remaining.isEmpty then break
   drain active status
 
@@ -202,16 +238,7 @@ def runXargs : Applet := fun prog args => do
   let cmd := rest.headD ""
   let fixed := rest.drop 1
   try
-    let some s := String.fromUTF8? (← readStdinBytes) | throw (IO.userError "expected UTF-8 input")
-    if delimiter != some "\x00" && s.contains '\x00' then
-      throw (IO.userError "NUL in input argument; use -0 for NUL-separated input")
-    let items ← if let some sep := delimiter then
-        let parts := s.splitOn sep
-        pure (if s.isEmpty || s.endsWith sep then parts.dropLast else parts)
-      else if replace.isSome then pure ((s.splitOn "\n").filter (!·.isEmpty))
-      else match xargsWords s with
-        | .ok ws => pure ws
-        | .error message => throw (IO.userError message)
+    let items ← IO.ofExcept (xargsItems (← readStdinBytes) delimiter replace.isSome)
     if items.isEmpty && (skipEmpty || replace.isSome) then return exitOk
     runBatches cmd fixed items replace limit jobs
   catch e =>
