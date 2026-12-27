@@ -38,6 +38,9 @@ CASES = [
          stdin=b"a b\n"),
     Case("gnu", "xargs", "line-exceeds-size", ("-L1", "-s8", "echo"),
          stdin=b"a b\n"),
+    # A completed invocation creates "one" before the next argument exceeds -s.
+    Case("gnu", "xargs", "completed-before-oversize", ("-n1", "-s10", "touch"),
+         stdin=b"one toolong\n"),
     Case("gnu", "xargs", "line-overrides-count", ("-n1", "-L1", *RECORD),
          stdin=b"a b\nc\n"),
 ]

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Reject invalid inputs before xargs starts even the first batch."""
+"""Reject embedded NULs, invalid options and missing files before launching children."""
 
 import subprocess
 import sys
