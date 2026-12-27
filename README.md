@@ -313,7 +313,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `addgroup` | No | — |
 | BusyBox | `adduser` | No | — |
 | BusyBox | `adjtimex` | No | — |
-| BusyBox | `ar` | No | — |
+| BusyBox | `ar` | Yes | Behavior cases |
 | BusyBox | `arch` | Yes | Basic case |
 | BusyBox | `arp` | No | — |
 | BusyBox | `arping` | No | — |
