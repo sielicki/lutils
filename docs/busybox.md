@@ -36,7 +36,8 @@ bazel-bin/bin/gzip -c README.md | bazel-bin/bin/gunzip -c | cmp - README.md
 | `xz`, `lzma` | Compress XZ or LZMA-alone streams. Use `-d` to decode or `-t` to test them. |
 | `unxz`, `unlzma` | Decode XZ or LZMA-alone streams. |
 | `zcat`, `bzcat`, `xzcat`, `lzcat` | Decode the corresponding format to standard output without an explicit `-c`. |
-| `ar`, `cpio`, `unzip` | List or print ar members with `t` and `p`, list or stream newc members with `-t` and `-i --to-stdout`, or read ZIP archives with `-p` and `-t`. No extraction to disk. |
+| `ar`, `cpio` | List or print ar members with `t` and `p`, or list or stream newc members with `-t` and `-i --to-stdout`. No extraction to disk. |
+| `unzip` | List with `-l`, print with `-p`, or verify with `-t`. A named ZIP archive extracts into the current directory by default. Use `-q` for quiet extraction. Only regular files and directories are supported. Extraction refuses existing files, symlinks and unsafe member paths. |
 | `rpm2cpio` | Stream a compressed RPM payload after checking header bounds and cpio magic. This does not verify package signatures. |
 
 The [Lean codecs](../Lutils/Compression/) operate on byte arrays. They
