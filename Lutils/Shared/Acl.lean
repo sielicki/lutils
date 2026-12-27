@@ -11,7 +11,7 @@ namespace Lutils.Acl
 
 private def accessKey := "system.posix_acl_access"
 
-private def resolve (group : Bool) (name : String) : IO Nat := do
+def resolve (group : Bool) (name : String) : IO Nat := do
   if let some id := name.toNat? then
     if id ≥ undefinedId then Posix.invalid "Invalid argument"
     return id
@@ -19,7 +19,7 @@ private def resolve (group : Bool) (name : String) : IO Nat := do
   let .ok id ← (lookup name).toBaseIO | Posix.invalid "Invalid argument"
   return id.toNat
 
-private def displayName (group : Bool) (id : Nat) : IO String :=
+def displayName (group : Bool) (id : Nat) : IO String :=
   if group then Posix.groupName id.toUInt32 else Posix.userName id.toUInt32
 
 private def parseSpec (spec : String) : IO Entries := do
@@ -50,6 +50,31 @@ def updateAccess (path : String) (edit : Entries → Except String Entries) : IO
     let pinned := s!"/proc/self/fd/{fd}"
     let entries ← read pinned
     write pinned (← IO.ofExcept (edit entries))
+
+/-- Plan both lists against the same pinned inode. A missing result means that
+the corresponding ACL is unchanged, while an empty default removes the xattr. -/
+def updateAcls (path : String) (includeDefaults testOnly : Bool)
+    (edit : Entries → Entries → Except String (Entries × Entries)) :
+    IO (Option Entries × Option Entries) := do
+  Descriptor.withFd (← pin path) fun fd => do
+    let pinned := s!"/proc/self/fd/{fd}"
+    let oldAccess ← read pinned
+    let oldDefault ← if includeDefaults then read pinned true else pure []
+    let (access, defaults) ← IO.ofExcept (edit oldAccess oldDefault)
+    let accessChange := if access == oldAccess then none else some access
+    let defaultChange := if defaults == oldDefault then none else some defaults
+    unless testOnly do
+      if let some entries := accessChange then write pinned entries
+      if let some entries := defaultChange then
+        let key := "system.posix_acl_default"
+        if entries.isEmpty then
+          Xattr.write pinned key none false
+        else
+          if FileStat.kind (← FileStat.read pinned true).mode != 'd' then
+            Posix.invalid "Only directories can have default ACLs"
+          let some data := encode entries | Posix.invalid "Invalid argument"
+          Xattr.write pinned key (some data) false
+    return (accessChange, defaultChange)
 
 def modifyAccess (path spec : String) : IO Unit := do
   let changes ← parseSpec spec
