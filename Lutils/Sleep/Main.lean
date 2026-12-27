@@ -1,44 +1,19 @@
 -- SPDX-License-Identifier: Apache-2.0
-/-
-`sleep` duration parsing and execution. Durations use exact decimal
-arithmetic and a ParseIt grammar for their lexical form.
--/
 import Lutils.Shared.Common
-import ParseIt
+import Lutils.Shared.Duration
 
 namespace Lutils
 
-open ParseIt ParseIt.Char
+private def totalMs (operands : List String) : Except String Nat :=
+  operands.foldlM (fun total arg => do
+    if arg.startsWith "-" then throw s!"invalid option -- '{arg}'"
+    let d ← Duration.parse arg
+    return total + d.rounded) 0
 
-private abbrev DurationParser :=
-  ParseIt.Parser ParseIt.Error.Trivial ParseIt.CharIterator Char
-
-/-- Parse the decimal and suffix as one grammar; keep arithmetic exact. -/
-private def sleepDurationMs : DurationParser Nat := do
-  let _ ← option? (char '+')
-  let whole ← option? ASCII.parseNat
-  let fraction ← option? (char '.' *> takeMany ASCII.digit)
-  if whole.isNone && (fraction.map (·.isEmpty)).getD true then
-    throwUnexpected
-  let digits := fraction.getD #[]
-  let denom := 10 ^ digits.size
-  let numer := whole.getD 0 * denom + digits.foldl (fun n d => n * 10 + d.val) 0
-  let suffix ← option? (char 's' <|> char 'm' <|> char 'h' <|> char 'd')
-  endOfInput
-  let mult := match suffix with
-    | some 'm' => 60_000
-    | some 'h' => 3_600_000
-    | some 'd' => 86_400_000
-    | _ => 1000
-  return (numer * mult + denom / 2) / denom
-
-/-- Parse one `sleep` duration operand into milliseconds. -/
-def parseSleepDuration (prog s : String) : IO (Except UInt32 Nat) := do
-  match sleepDurationMs.parseString s with
-  | .ok ms => return .ok ms
-  | .error _ =>
-      reportError prog s!"invalid time interval '{s}'"
-      return .error exitFail
+#guard (totalMs ["0.0004", "0.0004", "1s"]).toOption == some 1000
+#guard match totalMs ["bad", "-1"] with
+  | .error msg => msg == "invalid time interval 'bad'"
+  | _ => false
 
 private def sleepMs (ms : Nat) : IO Unit := do
   let mut remaining := ms
@@ -57,16 +32,13 @@ def runSleep : Applet := fun prog args => do
     reportError prog "missing operand"
     IO.eprintln s!"Usage: sleep NUMBER[SUFFIX]..."
     return exitFail
-  let mut total := 0
-  for a in operands do
-    if a.startsWith "-" then
-      reportError prog s!"invalid option -- '{a}'"
-      return exitFail
-    match ← parseSleepDuration prog a with
-    | .error code => return code
-    | .ok ms => total := total + ms
-  sleepMs total
-  return exitOk
+  match totalMs operands with
+  | .error message =>
+    reportError prog message
+    return exitFail
+  | .ok ms =>
+    sleepMs ms
+    return exitOk
 
 /-- Standalone entry point for `sleep`. -/
 abbrev SleepApplet := AppletTag "sleep" runSleep

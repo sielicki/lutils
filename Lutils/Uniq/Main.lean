@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Uniq utility implementation (subset: no obsolete `+N`/`-N` operand syntax). -/
 import Lutils.Shared.Common
+import Lutils.Shared.Locale
+import Lutils.Uniq.Runs
 
 namespace Lutils
 
@@ -9,6 +11,7 @@ private inductive SeparateMode where
   deriving BEq
 
 private structure UniqOptions where
+  unicode : Bool := false
   count : Bool := false
   repeated : Bool := false
   allRepeated : Bool := false
@@ -22,14 +25,18 @@ private structure UniqOptions where
   zero : Bool := false
   files : List String := []
 
-/-- Split a record into characters, each keeping its original bytes.
-Invalid UTF-8 falls back to one byte per character, like the C locale.
-Keys and output are built from these units so arbitrary input bytes are
-never decoded or replaced. -/
-private def charUnits (record : ByteArray) : List ByteArray :=
-  match String.fromUTF8? record with
+/-- In the C locale every byte is a comparison unit, even in valid UTF-8.
+For Unicode locales preserve the existing byte fallback for malformed records. -/
+def Uniq.charUnits (unicode : Bool) (record : ByteArray) : List ByteArray :=
+  match if unicode then String.fromUTF8? record else none with
   | some s => s.toList.map (fun c => (String.singleton c).toUTF8)
-  | none => record.toList.map (fun b => ByteArray.mk #[b])
+  | none => record.data.toList.map (fun b => ByteArray.mk #[b])
+
+/-- In the C locale, skipping n units preserves exactly the remaining bytes. -/
+theorem Uniq.skip_bytes (record : ByteArray) (n : Nat) :
+    ((Uniq.charUnits false record).drop n).map (·.data.toList) =
+      (record.data.toList.drop n).map (fun b => [b]) := by
+  simp [Uniq.charUnits, Function.comp_def]
 
 private def isBlankUnit (unit : ByteArray) : Bool :=
   unit == " ".toUTF8 || unit == "\t".toUTF8
@@ -52,7 +59,7 @@ def skipFieldsOf (n : Nat) (units : List ByteArray) : List ByteArray := Id.run d
 /-- The comparison key for a line after field/character skipping, optional
 truncation, and optional case folding. -/
 def uniqKey (opts : UniqOptions) (line : ByteArray) : List ByteArray :=
-  let skipped := (skipFieldsOf opts.skipFields (charUnits line)).drop opts.skipChars
+  let skipped := (skipFieldsOf opts.skipFields (Uniq.charUnits opts.unicode line)).drop opts.skipChars
   let limited := match opts.checkChars with
     | some w => skipped.take w
     | none => skipped
@@ -75,19 +82,21 @@ private def splitRecords (data : ByteArray) (zero : Bool) : List ByteArray := Id
 /-- Consecutive runs sharing a key, keeping every line for `-D`/`--group`. -/
 def uniqGroups (opts : UniqOptions) (lines : List ByteArray) :
     List (List ByteArray) :=
-  Id.run do
-    let mut groups := []
-    let mut current : List ByteArray := []
-    let mut previousKey : List ByteArray := []
-    for line in lines do
-      let key := uniqKey opts line
-      if !current.isEmpty && previousKey != key then
-        groups := current.reverse :: groups
-        current := []
-      current := line :: current
-      previousKey := key
-    if !current.isEmpty then groups := current.reverse :: groups
-    return groups.reverse
+  Uniq.runs (uniqKey opts) lines
+
+#guard uniqGroups {} [] == []
+#guard uniqGroups { skipChars := 1 } ["éa".toUTF8, "êa".toUTF8] ==
+  [["éa".toUTF8], ["êa".toUTF8]]
+#guard uniqGroups { unicode := true, skipChars := 1 } ["éa".toUTF8, "êa".toUTF8] ==
+  [["éa".toUTF8, "êa".toUTF8]]
+#guard uniqGroups { checkChars := some 1 } ["éa".toUTF8, "êa".toUTF8] ==
+  [["éa".toUTF8, "êa".toUTF8]]
+#guard uniqGroups { ignoreCase := true } ["a".toUTF8, "A".toUTF8, "b".toUTF8, "a".toUTF8] ==
+  [["a".toUTF8, "A".toUTF8], ["b".toUTF8], ["a".toUTF8]]
+#guard uniqGroups { skipFields := 1 } ["X a".toUTF8, "Y a".toUTF8] ==
+  [["X a".toUTF8, "Y a".toUTF8]]
+#guard uniqGroups { checkChars := some 0 } [ByteArray.empty, "x".toUTF8] ==
+  [[ByteArray.empty, "x".toUTF8]]
 
 private def renderGroups (opts : UniqOptions) (lines : List ByteArray) : ByteArray :=
   let delim : UInt8 := if opts.zero then 0 else 10
@@ -253,7 +262,8 @@ def runUniq : Applet := fun prog args => do
   let input := opts.files.head?.getD "-"
   try
     let data ← readOperandBytes input
-    let output := renderGroups opts (splitRecords data opts.zero)
+    let unicode ← unicodeLocale
+    let output := renderGroups { opts with unicode } (splitRecords data opts.zero)
     match (opts.files[1]? : Option String) with
     | some path => IO.FS.writeBinFile path output
     | none => writeStdout output

@@ -4,64 +4,9 @@
 on scaled integers (unlike GNU's floating point), so `seq 0 0.1 0.3` prints
 exactly `0`, `0.1`, `0.2`, `0.3`.
 -/
-import Lutils.Shared.Common
+import Lutils.Shared.Decimal
 
 namespace Lutils
-
-/-- A decimal number `value / 10^scale`. -/
-structure Decimal where
-  value : Int
-  scale : Nat
-  negativeZero : Bool := false
-  deriving Repr
-
-/-- Keep exact decimal operations within a practical allocation bound. -/
-def maxDecimalScale : Nat := 10000
-
-/-- Parse a decimal literal such as `-12`, `0.5`, `.5`, `1e3`, `1.5e-2`. -/
-def parseDecimal (s : String) : Option Decimal := do
-  let cs := s.toList.dropWhile isAsciiSpace
-  let (neg, cs) : Bool × List Char :=
-    match cs with
-    | '-' :: t => (true, t)
-    | '+' :: t => (false, t)
-    | _ => (false, cs)
-  -- Split off the exponent part.
-  let (mantissa, expPart) : List Char × List Char :=
-    match cs.idxOf? 'e' with
-    | some i => (cs.take i, cs.drop (i + 1))
-    | none =>
-        match cs.idxOf? 'E' with
-        | some i => (cs.take i, cs.drop (i + 1))
-        | none => (cs, [])
-  let expVal : Int ←
-    if expPart.isEmpty && !cs.contains 'e' && !cs.contains 'E' then some 0
-    else (String.ofList expPart).toInt?
-  let (wholeCs, fracCs) : List Char × List Char :=
-    match mantissa.idxOf? '.' with
-    | some i => (mantissa.take i, mantissa.drop (i + 1))
-    | none => (mantissa, [])
-  if wholeCs.isEmpty && fracCs.isEmpty then none
-  else if !(wholeCs.all Char.isDigit && fracCs.all Char.isDigit) then none
-  else
-    let adjustedScale : Int := (fracCs.length : Int) - expVal
-    if fracCs.length > maxDecimalScale ||
-        adjustedScale > maxDecimalScale || adjustedScale < -(maxDecimalScale : Int) then
-      none
-    else
-      let whole := (String.ofList wholeCs).toNat?.getD 0
-      let frac := (String.ofList fracCs).toNat?.getD 0
-      let mantissa : Int := whole * 10 ^ fracCs.length + frac
-      let value :=
-        if adjustedScale < 0 then mantissa * 10 ^ (-adjustedScale).toNat
-        else mantissa
-      let scale := if adjustedScale < 0 then 0 else adjustedScale.toNat
-      some { value := if neg then -value else value, scale,
-             negativeZero := neg && value == 0 }
-
-/-- View `d` at the given (larger or equal) scale. -/
-def Decimal.atScale (d : Decimal) (scale : Nat) : Int :=
-  d.value * 10 ^ (scale - d.scale)
 
 /-- Format a scaled integer with exactly `scale` fractional digits. -/
 def formatScaled (value : Int) (scale : Nat) : String :=

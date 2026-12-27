@@ -7,12 +7,14 @@ namespace Lutils
 
 open Posix
 
+private def noOperands : List String → Except OperandError Unit
+  | [] => .ok ()
+  | extra :: _ => .error (.extra extra)
+
 /-- `whoami [--]` prints the effective user name and accepts no operands. -/
-def runWhoami : Applet := fun prog args => do
-  match ← linkOperands prog "whoami [--]" args with
-  | .error code => return code
-  | .ok (extra :: _) => linkUsageError prog s!"extra operand {← linkQuote extra}"
-  | .ok [] => fieldCommand "whoami" "user" prog []
+def runWhoami : Applet :=
+  operandCommand "whoami [--]" noOperands fun prog _ =>
+    fieldCommand "whoami" "user" prog []
 
 /-- Standalone entry point for `whoami`. -/
 abbrev WhoamiApplet := AppletTag "whoami" runWhoami
