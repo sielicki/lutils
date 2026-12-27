@@ -172,7 +172,13 @@ private def addGlob (opts : GrepOptions) (arg value : String) : GrepOptions :=
   if arg == "--exclude-dir" then { opts with excludeDirs := glob :: opts.excludeDirs }
   else { opts with fileRules := (arg == "--include", glob) :: opts.fileRules }
 
-private partial def grepParse (args : List String) : Except String GrepOptions :=
+private inductive GrepShort where
+  | done (opts : GrepOptions)
+  | needsValue (flag : Char) (setValue : String → Except String GrepOptions)
+
+/-- Only the outer parser consumes argv. A short-option group recurses on its
+own remaining characters and may request one more argument from its caller. -/
+def grepParse (args : List String) : Except String GrepOptions :=
   go {} false args
 where
   go (opts : GrepOptions) (literal : Bool) : List String → Except String GrepOptions
@@ -238,10 +244,15 @@ where
         | some n => go { opts with maxCount := some n } false rest
         | none => .error s!"invalid max count '{value}'"
       else if arg.startsWith "--" then .error s!"unrecognized option '{arg}'"
-      else applyShort opts (arg.drop 1).toString.toList rest
-  applyShort (opts : GrepOptions) : List Char → List String → Except String GrepOptions
-    | [], rest => go opts false rest
-    | c :: chars, rest =>
+      else do
+        match ← applyShort opts (arg.drop 1).toString.toList with
+        | .done updated => go updated false rest
+        | .needsValue flag setValue =>
+          let value :: tail := rest | throw s!"option requires an argument -- '{flag}'"
+          go (← setValue value) false tail
+  applyShort (opts : GrepOptions) : List Char → Except String GrepShort
+    | [] => .ok (.done opts)
+    | c :: chars =>
       let next : Option GrepOptions := match c with
         | 'F' => some { opts with mode := .fixed }
         | 'G' => some { opts with mode := .basic }
@@ -266,22 +277,40 @@ where
         | 'r' => some { opts with recurse := true, followLinks := false }
         | 'R' => some { opts with recurse := true, followLinks := true }
         | _ => none
-      if let some updated := next then applyShort updated chars rest
+      if let some updated := next then applyShort updated chars
       else if c == 'e' || c == 'f' || c == 'm' then
-        let valueAndRest := if chars.isEmpty then
-          match rest with
-          | [] => none
-          | value :: tail => some (value, tail)
-          else some (String.ofList chars, rest)
-        match valueAndRest with
-        | none => .error s!"option requires an argument -- '{c}'"
-        | some (value, tail) =>
-          if c == 'e' then go { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] } false tail
-          else if c == 'f' then go { opts with patternFiles := opts.patternFiles ++ [value] } false tail
+        let setValue (value : String) : Except String GrepOptions :=
+          if c == 'e' then .ok { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] }
+          else if c == 'f' then .ok { opts with patternFiles := opts.patternFiles ++ [value] }
           else match value.toNat? with
-            | some n => go { opts with maxCount := some n } false tail
+            | some n => .ok { opts with maxCount := some n }
             | none => .error s!"invalid max count '{value}'"
+        if chars.isEmpty then .ok (.needsValue c setValue)
+        else GrepShort.done <$> setValue (String.ofList chars)
       else .error s!"invalid option -- '{c}'"
+
+/-- A separator preserves all flags and appends its suffix literally, in order. -/
+theorem grepParse_separator (opts : GrepOptions) (args : List String) :
+    grepParse.go opts false ("--" :: args) = .ok { opts with operands := opts.operands ++ args } := by
+  change grepParse.go opts true args = _
+  induction args generalizing opts with
+  | nil => simp [grepParse.go]
+  | cons arg rest ih =>
+    change grepParse.go { opts with operands := opts.operands ++ [arg] } true rest = _
+    rw [ih]
+    simp [List.append_assoc]
+
+#guard match grepParse ["-inm2", "-e", "--", "-fpat", "--", "-v"] with
+  | .ok o => o.ignoreCase && o.lineNumber && o.maxCount == some 2 &&
+      o.patterns.map (·.bytes) == ["--".toUTF8] && o.patternFiles == ["pat"] && o.operands == ["-v"]
+  | _ => false
+#guard match grepParse ["-im", "3", "-eone", "file"] with
+  | .ok o => o.maxCount == some 3 && o.patterns.map (·.bytes) == ["one".toUTF8] &&
+      o.operands == ["file"]
+  | _ => false
+#guard match grepParse ["-if"] with
+  | .error msg => msg == "option requires an argument -- 'f'"
+  | _ => false
 
 private def grepSplitPatterns (data : ByteArray) : List GrepPattern :=
   if data.isEmpty then [] else Id.run do
