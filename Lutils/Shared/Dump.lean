@@ -10,6 +10,10 @@ inductive Style where
   | octBytes | hexBytes | octWords | hexWords | canonical
   deriving BEq
 
+inductive Layout where
+  | od | hexdump | hexdumpHex
+  deriving BEq
+
 private def digits (base width n : Nat) : String := Id.run do
   let mut num := n
   let mut chars := []
@@ -40,24 +44,30 @@ private def canonicalRow (data : ByteArray) : String := Id.run do
       hex := hex ++ "   "
   return hex ++ "  |" ++ printable ++ "|"
 
-private def formatRow (style : Style) (data : ByteArray) : String := Id.run do
+private def formatRow (style : Style) (layout : Layout) (data : ByteArray) : String := Id.run do
   if style == .canonical then return canonicalRow data
   let octal := style == .octWords || style == .octBytes
   let word := style == .octWords || style == .hexWords
   let width := (if octal then 3 else 2) * (if word then 2 else 1)
+  let gap := if layout == .hexdumpHex then "    " else " "
   let mut out := ""
   for h : i in [:data.size] do
     if word && i % 2 == 1 then continue
     let mut value := data[i].toNat
     if word then
       if hi : i + 1 < data.size then value := value + 256 * data[i+1].toNat
-    out := out ++ " " ++ digits (if octal then 8 else 16) width value
+    out := out ++ gap ++ digits (if octal then 8 else 16) width value
+  if layout != .od then
+    let cells := if word then 8 else 16
+    out := out ++ TextApplet.spaces (cells * (gap.length + width) - out.length)
   return out
 
-def display (files : List String) (style : Style) (address : Address) (verbose : Bool) : IO Unit := do
+def display (files : List String) (style : Style) (address : Address) (verbose : Bool)
+    (layout : Layout := .od) : IO Unit := do
   let mut data := ByteArray.empty
   for file in operandsOrStdin files do
     data := data.fastAppend (← readOperandBytes file)
+  if data.isEmpty && layout != .od then return
   let mut last := ByteArray.empty
   let mut repeated := false
   for i in [0:data.size:16] do
@@ -66,7 +76,7 @@ def display (files : List String) (style : Style) (address : Address) (verbose :
       if !repeated then putStr "*\n"
       repeated := true
     else
-      putStr (offset address i ++ formatRow style row ++ "\n")
+      putStr (offset address i ++ formatRow style layout row ++ "\n")
       repeated := false
       last := row
   if address != .none then putStr (offset address data.size ++ "\n")
