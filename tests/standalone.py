@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 
 from corpus import tracked_utilities
@@ -29,15 +30,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert subprocess.run([directory / "true", "false"], timeout=10).returncode == 0
     assert subprocess.run([directory / "[", "foo", "]"], timeout=10).returncode == 0
 
-# Trace the glibc loader to catch both linked libraries and dlopen on -P.
-# In the C locale a non-UTF-8 prefix must still count towards the byte offset.
+# Trace both linked libraries and dlopen on -P. In the C locale a
+# non-UTF-8 prefix must still count towards the byte offset.
+darwin = sys.platform == "darwin"
+trace = {"DYLD_PRINT_LIBRARIES": "1"} if darwin else {"LD_DEBUG": "libs"}
 probe = subprocess.run(
     [directory / "grep", "-Pbo", r"(?<=id=)([a-z]+):\1\b"],
     input=b"\xffid=abc:abc\nid=abc:xyz\n", capture_output=True, timeout=10,
-    env={**os.environ, "LC_ALL": "C", "LD_DEBUG": "libs"},
+    env={**os.environ, "LC_ALL": "C", **trace},
 )
 assert (probe.returncode, probe.stdout) == (0, b"4:abc:abc\n"), probe
-assert b"libc.so" in probe.stderr, "expected a glibc loader trace"
+assert (b"libSystem" if darwin else b"libc.so") in probe.stderr, "expected a loader trace"
 assert b"libpcre" not in probe.stderr, probe.stderr
 print("Verified grep -P byte offsets without loading libpcre")
 

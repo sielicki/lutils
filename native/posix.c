@@ -905,7 +905,12 @@ static Result sync_path(Arg path, int (*flush)(int)) {
 }
 
 Result lu_fdatasync(Arg path) {
+#ifdef __APPLE__
+    // Darwin provides the stronger fsync operation for data-only requests.
+    return sync_path(path, fsync);
+#else
     return sync_path(path, fdatasync);
+#endif
 }
 
 Result lu_fsync(Arg path) {

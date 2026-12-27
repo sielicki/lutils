@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Package the native standalone commands without replacing system utilities."""
 
+load("@lean_index//:platform.bzl", "DARWIN")
 load("@rules_pkg//pkg:deb.bzl", "pkg_deb")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "pkg_mkdirs")
 load("@rules_pkg//pkg:rpm.bzl", "pkg_rpm")
@@ -13,6 +14,8 @@ _SUMMARY = "Standalone Unix utilities written in Lean"
 
 def lutils_packages():
     """Expose //:deb, //:rpm and their combined //:packages target."""
+    if DARWIN:
+        return
     version = native.module_version()
     release = "1"
     attrs = pkg_attributes(mode = "0755", user = "root", group = "root")
