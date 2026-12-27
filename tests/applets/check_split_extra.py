@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check long split sizes and exclusive output creation."""
 
 from pathlib import Path

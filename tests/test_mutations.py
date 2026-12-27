@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Distinguish surviving changes, detected changes and test setup errors."""
 
 from pathlib import Path

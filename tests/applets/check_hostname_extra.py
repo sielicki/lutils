@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check hostname's read-only display modes against Linux kernel values."""
 import os
 from pathlib import Path

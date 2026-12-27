@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare explicit lslocks column selection and diagnostics with util-linux."""
 
 import fcntl

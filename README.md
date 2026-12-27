@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # lutils
 
 Lean 4 implementations of 168 Unix utilities. Each command has its own
@@ -53,7 +54,12 @@ Run `bazel test //:packages_test --test_output=all` with `dpkg-deb`, `rpm`,
 extracted command with its build output in a temporary directory.
 The [Linux packages workflow](.github/workflows/packages.yml) saves tested,
 unsigned packages for seven days on manual runs and packaging changes to
-`main`. These are development builds. The project has no declared license.
+`main`. These are development builds.
+
+## License
+
+lutils is licensed under the [Apache License, Version 2.0](LICENSE).
+Third-party dependencies and upstream test fixtures retain their own licenses.
 
 ## Source layout
 

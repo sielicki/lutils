@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare read-only blockdev queries on disposable files with util-linux."""
 
 from pathlib import Path

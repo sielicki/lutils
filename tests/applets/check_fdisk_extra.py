@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Read-only fdisk size queries for regular images without partition tables."""
 
 from pathlib import Path

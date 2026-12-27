@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 Usage: ctrlaltdel [hard|soft]
        ctrlaltdel -h|--help|-V|--version

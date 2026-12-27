@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Cksum utility implementation (subset: no `blake2b`, `sm3`, or `sha3` yet). -/
 import Lutils.Shared.Checksum
 import Lutils.Shared.LegacySum

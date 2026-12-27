@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Keep the procps boundary case separate from the lutils expectation."""
 
 from contextlib import redirect_stderr

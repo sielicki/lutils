@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check sparse resizing and file restrictions in a disposable directory."""
 
 import os

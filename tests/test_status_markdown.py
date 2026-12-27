@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check that the generated status table remains valid GitHub Markdown."""
 
 from pathlib import Path

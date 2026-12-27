@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare GNU wc's optional word separators in the byte and UTF-8 scans."""
 
 import os

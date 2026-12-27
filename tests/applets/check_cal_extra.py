@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check the week origin and line breaks against Python's Gregorian calendar."""
 
 import calendar

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare terminal-dependent color selection with GNU dircolors."""
 
 import subprocess

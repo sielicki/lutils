@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare pidwait's no-match warning at the Linux comm size boundary."""
 import secrets
 import subprocess

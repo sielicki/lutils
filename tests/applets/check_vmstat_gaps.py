@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check vmstat option diagnostics, memory units and active memory columns."""
 
 import subprocess

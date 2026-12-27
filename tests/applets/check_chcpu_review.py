@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reject malformed enable requests before reading the CPU inventory."""
 from pathlib import Path
 import subprocess

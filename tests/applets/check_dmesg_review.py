@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare time-format parsing and saved-log output with util-linux."""
 from pathlib import Path
 import subprocess

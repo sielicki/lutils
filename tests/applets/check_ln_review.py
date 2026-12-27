@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare exact and directory destinations with GNU ln on disposable files."""
 
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reject invalid watch intervals before launching any command."""
 import os
 from pathlib import Path

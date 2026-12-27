@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Directory comparisons for the nixpkgs checkpoint builder."""
 
 from corpus import Case

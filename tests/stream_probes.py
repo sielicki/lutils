@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Small stdin probes for option interactions outside the mutation seed corpus."""
 
 from corpus import Case

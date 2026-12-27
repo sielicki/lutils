@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- renice [-n | --priority] PRIORITY [-p | --pid] PID...
    Set an absolute nice value after validating every process ID. -/
 import Lutils.Shared.Posix

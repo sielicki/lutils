@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare find's physical and logical symlink traversal with GNU find."""
 
 from pathlib import Path

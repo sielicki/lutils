@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare numeric mkdir modes and untouched existing paths with GNU mkdir."""
 
 from pathlib import Path

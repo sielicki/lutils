@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check fdisk list errors and recovery using only temporary image files."""
 
 from pathlib import Path

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- df utility. -/
 import Lutils.Shared.Posix
 

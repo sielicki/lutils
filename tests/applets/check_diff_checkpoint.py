@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Apply a recursive diff as the nixpkgs checkpoint builder would."""
 
 from pathlib import Path

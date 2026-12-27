@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check headerless parent PID output for selected Linux processes."""
 import os
 import subprocess

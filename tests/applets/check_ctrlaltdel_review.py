@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check ctrlaltdel long options without providing any valid mode."""
 import subprocess
 import sys

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare stable stat fields across file types, paths and link policies."""
 
 from command_cases import coreutils

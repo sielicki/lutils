@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check slabtop sorting against a saved snapshot without requiring privileges."""
 from pathlib import Path
 import subprocess

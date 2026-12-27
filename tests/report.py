@@ -1,4 +1,5 @@
 #!/usr/bin/env -S uv run --script
+# SPDX-License-Identifier: Apache-2.0
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["tabulate>=0.9,<1"]
@@ -185,7 +186,7 @@ def render(counts: dict, suite_cases: dict[str, int],
     deep_utils = {case.util for case in deep}
     basic_only = {util for util in unique
                   if {case.family for case in all_cases if case.util == util} == {"basic"}}
-    lines = ["# Utility test status", "",
+    lines = ["<!-- SPDX-License-Identifier: Apache-2.0 -->", "# Utility test status", "",
              f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} "
              "by [the full conformance report generator](report.py).", "",
              f"**{totals[0]}/{totals[1]} checks pass.** "

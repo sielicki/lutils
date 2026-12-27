@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 Usage: hexdump [-C|-b|-x] [-v] [FILE]...
 The display flags also accept --canonical, --one-byte-octal and --two-bytes-hex.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Checks for the differential harness itself."""
 
 from contextlib import redirect_stderr, redirect_stdout

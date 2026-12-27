@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Process names in w must not inject terminal controls into the WHAT column."""
 import fcntl
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check that chacl -R keeps the three base entries on each operand."""
 import os
 from pathlib import Path

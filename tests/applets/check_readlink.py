@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise raw and canonical targets without depending on external link tools."""
 
 import os

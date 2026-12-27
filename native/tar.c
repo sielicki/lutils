@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Native file-descriptor operations for tar. The Lean reader validates
 // paths and headers and decides which archive entries may be materialized.
 #define _GNU_SOURCE

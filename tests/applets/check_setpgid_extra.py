@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise setpgid foreground handoff in a private session."""
 import fcntl
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare fixed Gregorian months with util-linux's calendar grids."""
 
 from corpus import Case

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Bytewise whole-line and field sorting in the C locale. -/
 import Lutils.Shared.Common
 

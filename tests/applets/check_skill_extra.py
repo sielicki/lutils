@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check the Linux signal listing without selecting any processes."""
 import subprocess
 import sys

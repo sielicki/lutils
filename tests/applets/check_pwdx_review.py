@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check raw cwd targets for a live process, even after directory removal."""
 import os
 import subprocess

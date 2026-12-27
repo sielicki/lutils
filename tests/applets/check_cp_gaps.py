@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check cp's choice of source link or referent on disposable trees."""
 
 import os

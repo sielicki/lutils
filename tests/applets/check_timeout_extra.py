@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check timeout status selection and forwarding of child arguments."""
 
 import signal

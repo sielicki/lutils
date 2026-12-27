@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Use graphs with a unique ordering so both providers can check exact output."""
 
 from command_cases import coreutils

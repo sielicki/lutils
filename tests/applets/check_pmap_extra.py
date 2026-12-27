@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check per-process totals and quiet mode against pmap's own snapshot."""
 import re
 import subprocess

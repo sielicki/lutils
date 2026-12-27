@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check lsblk header suppression against a device reported by Linux."""
 from pathlib import Path
 import subprocess

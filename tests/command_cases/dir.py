@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Stable one-per-line mode avoids timestamps and terminal width."""
 
 from command_cases import coreutils

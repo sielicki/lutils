@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare users with GNU on space-padded Linux x86-64 utmpx names."""
 
 from pathlib import Path

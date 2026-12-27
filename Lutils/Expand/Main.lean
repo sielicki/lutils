@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Bounded, pure expansion of tab characters. -/
 import Lutils.Shared.Common
 import Lutils.Shared.TabColumns

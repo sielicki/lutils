@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check hexdump's long display options and repeated-row handling."""
 
 import subprocess

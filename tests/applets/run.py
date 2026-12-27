@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Run isolated applet smoke scripts in parallel against standalone binaries."""
 
 import argparse

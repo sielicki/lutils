@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Preserve the caller's environment while enforcing preauthenticated login."""
 import os
 import pwd

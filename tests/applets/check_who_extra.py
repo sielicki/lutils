@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check who count mode against a private Linux x86-64 utmpx database."""
 from pathlib import Path
 import struct

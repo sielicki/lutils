@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """An option-like comm must require an explicit end of options."""
 
 import ctypes

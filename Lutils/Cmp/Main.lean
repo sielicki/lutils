@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Bytewise comparison of bounded input streams. -/
 import Lutils.Shared.HeadTail
 

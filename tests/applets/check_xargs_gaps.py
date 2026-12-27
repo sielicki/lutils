@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reject embedded NULs before xargs starts even the first batch."""
 
 import subprocess

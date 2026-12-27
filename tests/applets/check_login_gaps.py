@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check the current account's login environment with and without -p."""
 
 import os

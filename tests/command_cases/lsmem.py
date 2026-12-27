@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Memory ranges with and without headings."""
 
 from corpus import Case

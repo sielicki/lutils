@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Pure streaming conversion of spaces to tabs. -/
 import Lutils.Shared.Common
 import Lutils.Shared.TabStops

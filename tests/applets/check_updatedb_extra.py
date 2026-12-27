@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check updatedb option order and private, exclusive database creation."""
 
 import os

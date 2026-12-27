@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check kill's signal validation and ensure bad operands cannot signal a child."""
 
 import signal

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Invariants for the fixed differential stream sweep."""
 
 import unittest

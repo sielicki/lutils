@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Text applet coverage
 
 These are initial subsets. The smoke checks exercise the forms listed below.

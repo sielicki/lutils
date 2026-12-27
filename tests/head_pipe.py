@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Verify that head exits with a live writer still holding stdin open."""
 
 import os

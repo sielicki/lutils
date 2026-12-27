@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- numfmt utility implementation. -/
 import Lutils.Shared.TextApplet
 

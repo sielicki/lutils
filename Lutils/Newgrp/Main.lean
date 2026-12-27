@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- newgrp utility. -/
 import Lutils.Shared.Posix
 

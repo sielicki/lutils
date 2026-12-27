@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Run the same known-difference gate as CI against one applet."""
 
 import argparse

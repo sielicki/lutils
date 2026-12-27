@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare hexdump's row formatting and squeezing with util-linux."""
 
 from corpus import Case

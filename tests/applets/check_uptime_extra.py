@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check uptime's UTC boot timestamp against the Linux kernel."""
 from datetime import datetime, timezone
 from pathlib import Path

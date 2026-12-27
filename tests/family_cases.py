@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Behavioral cases for utility families beyond the initial coreutils matrix.
 
 Each case has a controlled input or filesystem effect. References are selected

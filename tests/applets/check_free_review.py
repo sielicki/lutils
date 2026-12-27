@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare wide memory columns and grouped free options with procps."""
 import subprocess
 import sys

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """A link survives removal of its original name."""
 
 from pathlib import Path

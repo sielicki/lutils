@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Summarize the available conformance corpus without running the commands."""
 
 from dataclasses import dataclass

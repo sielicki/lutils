@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Wc utility implementation. -/
 import Lutils.Shared.Common
 import Std.Tactic.BVDecide

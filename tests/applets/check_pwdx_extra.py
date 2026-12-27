@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check pwdx process operands and diagnostics on Linux."""
 import os
 from pathlib import Path

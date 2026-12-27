@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check vdir's hidden-entry filtering and detailed output."""
 
 from pathlib import Path

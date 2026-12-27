@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Binary formatting, row suppression and operand boundaries for od."""
 
 from command_cases import coreutils

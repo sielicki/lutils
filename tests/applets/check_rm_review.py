@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Keep recursive rm inside the intended directory, even with -f."""
 
 from pathlib import Path

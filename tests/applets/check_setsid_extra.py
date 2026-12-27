@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check forced and automatic forks without relying on timing or orphan parent IDs."""
 
 import subprocess

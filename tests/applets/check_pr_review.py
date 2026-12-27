@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare pr's page headings and padding with GNU pr."""
 
 import os

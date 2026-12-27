@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Utility test status
 
 Generated 2026-12-27 02:29 UTC by [the full conformance report generator](report.py).

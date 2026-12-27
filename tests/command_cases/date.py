@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """UTC calendar boundaries and formatting at fixed Unix timestamps."""
 
 from command_cases import coreutils

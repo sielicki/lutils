@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 `sleep` duration parsing and execution. Durations use exact decimal
 arithmetic and a ParseIt grammar for their lexical form.

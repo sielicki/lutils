@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- pinky lists selected login sessions or long account information. -/
 import Lutils.Shared.Posix
 import Lutils.Shared.Calendar

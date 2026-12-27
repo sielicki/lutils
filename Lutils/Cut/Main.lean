@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Cut utility implementation (subset: single-byte delimiters; `-n` accepted
 and ignored, as multibyte characters are never split). -/
 import Lutils.Shared.Common

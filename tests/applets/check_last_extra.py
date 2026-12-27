@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check last's row limit against a private Linux wtmp file."""
 import struct
 import subprocess

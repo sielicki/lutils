@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare tty option handling with GNU tty on both kinds of stdin."""
 
 import os

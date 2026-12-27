@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check truncate's no-create option and its existing link restrictions."""
 
 from pathlib import Path

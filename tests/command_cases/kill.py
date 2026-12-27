@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare the same signal lookups with util-linux and GNU without sending signals."""
 
 from corpus import Case

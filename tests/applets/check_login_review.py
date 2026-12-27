@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check login option boundaries without starting a shell."""
 import os
 import pwd

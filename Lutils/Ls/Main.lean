@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Ls utility implementation. -/
 import Lutils.Shared.Common
 

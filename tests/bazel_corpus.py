@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Run one command's complete reference matrix from its Bazel runfiles."""
 
 import argparse
