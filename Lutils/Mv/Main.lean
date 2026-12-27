@@ -73,22 +73,30 @@ private def occupiedMove (prog : String) (target : FilePath) (update : MvUpdate)
     return exitFail
   return exitOk
 
-private inductive MoveResult where
-  | renamed
-  | copied (original : FileStat)
-  | failed
+private structure MoveResult where
+  saved : Option FilePath
+  copied : Option FileStat := none
 
 private def verifyMoveSource (src : FilePath) (original : FileStat) : IO Unit := do
   let current ← FileStat.read (stripTrailingSlashes src.toString) false
   if current.device != original.device || current.inode != original.inode then
     throw (IO.userError "source changed during copy")
 
-private def publishMove (src target : FilePath) (exclusive : Bool) : IO Unit :=
-  if exclusive then IO.FS.renameIfNew src target else IO.FS.rename src target
+/-- Back up only when the replacement is ready, including after a staged copy. -/
+private def publishMove (src target : FilePath) (backup : Backup) (exclusive : Bool)
+    (replacement : FilePath) : IO (Option FilePath) := do
+  let saved ← backup.moveAside src target
+  try
+    if exclusive then IO.FS.renameIfNew replacement target else IO.FS.rename replacement target
+    return saved
+  catch e =>
+    Backup.restore saved target
+    throw e
 
 /-- Stage cross-device copies beside the target. Publication by rename replaces
 a destination link itself, without writing through it or changing other links. -/
-private def copyMove (prog : String) (src target : FilePath) (exclusive : Bool) : IO MoveResult := do
+private def copyMove (prog : String) (src target : FilePath)
+    (publish : FilePath → IO (Option FilePath)) : IO (Option MoveResult) := do
   if [".", "..", "/"].contains (baseNameOf src.toString) then
     throw (IO.userError "invalid source directory")
   let original ← FileStat.read (stripTrailingSlashes src.toString) false
@@ -103,37 +111,39 @@ private def copyMove (prog : String) (src target : FilePath) (exclusive : Bool) 
     let attrs : CopyAttributes :=
       { mode := .preserve, owner := true, timestamps := true, hardLinks := some hardLinks }
     let code ← copyRecursive prog src staged (links := .preserve) (attrs := attrs)
-    if code != exitOk then return .failed
+    if code != exitOk then return none
     verifyMoveSource src original
-    publishMove staged target exclusive
-    return .copied original
+    let saved ← publish staged
+    return some { saved, copied := some original }
   finally
     discard <| removeRecursive prog true false false tmp
 
-private def installMove (prog : String) (src target : FilePath) (opts : MvOptions)
-    (exclusive : Bool) : IO MoveResult := do
-  try
-    publishMove src target exclusive
-    return .renamed
-  catch e =>
-    if opts.noCopy then throw e
-    -- EXDEV is the only rename error for which copying is appropriate.
-    let .unsupportedOperation 18 _ := e | throw e
-    copyMove prog src target exclusive
-
 /-- A trailing slash follows a symlink during metadata lookup. Back up only the
 entry that was checked, and avoid consuming a prior backup on a known EXDEV. -/
-private def checkMoveBackup (src target : FilePath) (noCopy : Bool) : IO Unit := do
+private def backupAcrossDevices (src target : FilePath) : IO Bool := do
   for path in [src, target] do
     if path.toString.endsWith '/' then
       let bare : FilePath := stripTrailingSlashes path.toString
       if (← bare.symlinkMetadata).type != .dir then throw (IO.userError "Not a directory")
   if target.toString.endsWith '/' then
     if (← src.symlinkMetadata).type != .dir then throw (IO.userError "Not a directory")
-  if noCopy then
-    let source ← FileStat.read src.toString false
-    let parent ← FileStat.read (target.parent.getD ".").toString true
-    if source.device != parent.device then throw (IO.userError "Invalid cross-device link")
+  let source ← FileStat.read src.toString false
+  let bare : FilePath := stripTrailingSlashes target.toString
+  let parent ← FileStat.read (bare.parent.getD ".").toString true
+  return source.device != parent.device
+
+private def installMove (prog : String) (src target : FilePath) (opts : MvOptions)
+    (backup : Backup) (exclusive : Bool) : IO (Option MoveResult) := do
+  let across ← if backup.enabled then backupAcrossDevices src target else pure false
+  let target := if backup.enabled then FilePath.mk (stripTrailingSlashes target.toString) else target
+  let publish := publishMove src target backup exclusive
+  unless across do
+    match ← (publish src).toBaseIO with
+    | .ok saved => return some { saved }
+    | .error (.unsupportedOperation 18 _) => pure () -- EXDEV
+    | .error e => throw e
+  if opts.noCopy then throw (IO.userError "Invalid cross-device link")
+  copyMove prog src target publish
 
 private def moveOne (prog : String) (opts : MvOptions) (backup : Backup)
     (src target : FilePath) : IO UInt32 := do
@@ -143,7 +153,7 @@ private def moveOne (prog : String) (opts : MvOptions) (backup : Backup)
         reportError prog s!"cannot stat '{src}': {describeError e}"
         return exitFail
   try
-    let mut saved : Option FilePath := none
+    let mut pending := Backup.off
     -- A dangling symlink still occupies the destination name.
     match ← target.symlinkMetadata.toBaseIO with
     | .ok dest =>
@@ -156,32 +166,27 @@ private def moveOne (prog : String) (opts : MvOptions) (backup : Backup)
         if !(← confirmIf (opts.overwrite == .ask) s!"{prog}: overwrite '{target}'? ") then
           return exitFail
         if backup.enabled && ![".", ".."].contains (baseNameOf src.toString) then
-          checkMoveBackup src target opts.noCopy
-          saved ← backup.moveAside src target
+          pending := backup
     | .error (.noFileOrDirectory ..) => pure ()
     | .error e =>
         reportError prog s!"cannot stat '{target}': {describeError e}"
         return exitFail
-    let target := if saved.isSome then FilePath.mk (stripTrailingSlashes target.toString) else target
     let exclusive := opts.update.keepExisting || backup.enabled
-    let result ← match ← (installMove prog src target opts exclusive).toBaseIO with
+    let result ← match ← (installMove prog src target opts pending exclusive).toBaseIO with
       | .ok result => pure result
       | .error e =>
-        Backup.restore saved target
         if opts.update.keepExisting then
           if let .alreadyExists .. := e then return ← occupiedMove prog target opts.update
         throw e
-    if let .failed := result then
-      Backup.restore saved target
-      return exitFail
+    let some result := result | return exitFail
     if opts.verbose then
       let unicode ← unicodeLocale
-      let action := if let .renamed := result then "renamed" else "copied"
-      let extra := match saved with
+      let action := if result.copied.isSome then "copied" else "renamed"
+      let extra := match result.saved with
         | some path => s!" (backup: {shellQuotePath path.toString unicode})"
         | none => ""
       IO.println s!"{action} {shellQuotePath src.toString unicode} -> {shellQuotePath target.toString unicode}{extra}"
-    if let .copied original := result then
+    if let some original := result.copied then
       verifyMoveSource src original
       return ← removeRecursive prog false false opts.verbose src
     return exitOk

@@ -132,11 +132,19 @@ with tempfile.TemporaryDirectory() as work:
             copied = dst.parent / src.name
             assert not src.exists() and (copied / "one").samefile(copied / "two")
 
-            # A failed copy restores the destination without deleting the source.
-            prior.unlink()
+            # Delay backup until the copy is ready, so a failure keeps all three entries.
             os.mkfifo(src)
             result = subprocess.run([*binary, "-b", src, dst],
                                     capture_output=True, timeout=5)
             assert result.returncode == 1 and result.stderr, result
             assert src.is_fifo() and dst.read_bytes() == b"replacement"
-            assert set(dst.parent.iterdir()) == {dst, copied}
+            assert prior.read_bytes() == b"previous"
+            assert set(dst.parent.iterdir()) == {dst, prior, copied}
+            src.unlink()
+            src.write_bytes(b"latest")
+            result = subprocess.run([*binary, "-b", src, dst],
+                                    capture_output=True, timeout=5)
+            assert result.returncode == 0 and not result.stderr, result
+            assert not src.exists() and dst.read_bytes() == b"latest"
+            assert prior.read_bytes() == b"replacement"
+            assert set(dst.parent.iterdir()) == {dst, prior, copied}
