@@ -218,24 +218,25 @@ private def cutoffNanos (raw : String) : IO Int := do
     instant := instant + (wall.seconds - localSec)
   throw (IO.userError "nonexistent local time")
 
-private def newerThan (cutoff : Int) (mtime : IO.FS.SystemTime) : Bool :=
-  decide (cutoff < mtime.sec * 1000000000 + mtime.nsec.toNat)
+private def modifiedNanos (mtime : IO.FS.SystemTime) : Int :=
+  mtime.sec * 1000000000 + mtime.nsec.toNat
 
 /-- Converting to nanoseconds preserves the strict ordering of normalized
 timestamps, including times before the Unix epoch. -/
 private theorem newerThan_iff (stamp : UnixTime) (t : IO.FS.SystemTime)
     (valid : t.nsec.toNat < 1000000000) :
-    newerThan stamp.toNanos t = true ↔
+    stamp.toNanos < modifiedNanos t ↔
       stamp.seconds < t.sec ∨ stamp.seconds = t.sec ∧ stamp.nanos.val < t.nsec.toNat := by
-  simp only [newerThan, UnixTime.toNanos, decide_eq_true_eq]
+  unfold modifiedNanos UnixTime.toNanos
+  have bound := stamp.nanos.isLt
   omega
 
-#guard !newerThan 1000000001 ⟨1, 1⟩
-#guard newerThan 1000000001 ⟨1, 2⟩
-#guard newerThan (-2) ⟨-1, 999999999⟩
+#guard modifiedNanos ⟨1, 1⟩ == 1000000001
+#guard 1000000001 < modifiedNanos ⟨1, 2⟩
+#guard modifiedNanos ⟨-1, 999999999⟩ == -1
 
 def newerTimeTest (raw : String) : IO Test := do
   let cutoff ← cutoffNanos raw
-  return fun e => pure (newerThan cutoff e.md.modified)
+  return fun e => pure (decide (cutoff < modifiedNanos e.md.modified))
 
 end Lutils.Find
