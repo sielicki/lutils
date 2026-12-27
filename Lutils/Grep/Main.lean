@@ -2,6 +2,7 @@
 /- Streaming, byte-preserving line selection. -/
 import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Path
+import Lutils.Shared.PipeReader
 import Lutils.Grep.Perl
 import Lutils.Grep.Regex
 
@@ -31,6 +32,12 @@ structure GrepOptions where
   quiet : Bool := false
   noMessages : Bool := false
   showFilename : Option Bool := none
+  stdinLabel : String := "(standard input)"
+  lineBuffered : Bool := false
+  context : Option Nat := none
+  beforeContext : Option Nat := none
+  afterContext : Option Nat := none
+  groupSeparator : Option String := some "--"
   wholeLine : Bool := false
   wholeWord : Bool := false
   onlyMatching : Bool := false
@@ -42,6 +49,17 @@ structure GrepOptions where
   excludeDirs : List GrepRegex := []
   maxCount : Option Nat := none
   operands : List String := []
+
+/-- Explicit -A and -B override the -C default independently of option order.
+An explicit zero still requests separators between disjoint groups. -/
+private def GrepOptions.hasContext (opts : GrepOptions) : Bool :=
+  opts.context.isSome || opts.beforeContext.isSome || opts.afterContext.isSome
+
+private def GrepOptions.leading (opts : GrepOptions) : Nat :=
+  opts.beforeContext.getD (opts.context.getD 0)
+
+private def GrepOptions.trailing (opts : GrepOptions) : Nat :=
+  opts.afterContext.getD (opts.context.getD 0)
 
 /-- ASCII case folding is byte preserving outside the ASCII alphabet. -/
 def grepFold (ignoreCase : Bool) (byte : UInt8) : UInt8 :=
@@ -193,6 +211,27 @@ private def addGlob (opts : GrepOptions) (arg value : String) : GrepOptions :=
   if arg == "--exclude-dir" then { opts with excludeDirs := glob :: opts.excludeDirs }
   else { opts with fileRules := (arg == "--include", glob) :: opts.fileRules }
 
+private def grepSetContext (opts : GrepOptions) (flag : Char) (value : String) :
+    Except String GrepOptions := do
+  let some n := value.toNat? | throw s!"{value}: invalid context length argument"
+  return match flag with
+    | 'A' => { opts with afterContext := some n }
+    | 'B' => { opts with beforeContext := some n }
+    | _ => { opts with context := some n }
+
+private def grepLongValue (opts : GrepOptions) (flag : String) :
+    Option (String → Except String GrepOptions) :=
+  match flag with
+  | "--after-context" => some (grepSetContext opts 'A')
+  | "--before-context" => some (grepSetContext opts 'B')
+  | "--context" => some (grepSetContext opts 'C')
+  | "--group-separator" => some fun value => .ok { opts with groupSeparator := some value }
+  | "--label" => some fun value => .ok { opts with stdinLabel := value }
+  | "--binary-files" => some fun value =>
+    if value == "text" then .ok opts else .error "unknown binary-files type"
+  | "--include" | "--exclude" | "--exclude-dir" => some fun value => .ok (addGlob opts flag value)
+  | _ => none
+
 private inductive GrepShort where
   | done (opts : GrepOptions)
   | needsValue (flag : Char) (setValue : String → Except String GrepOptions)
@@ -228,17 +267,13 @@ where
       else if arg == "--only-matching" then go { opts with onlyMatching := true } rest
       else if arg == "--null-data" then go { opts with zeroTerminated := true } rest
       else if arg == "--null" then go { opts with nullNames := true } rest
+      else if arg == "--no-group-separator" then go { opts with groupSeparator := none } rest
+      else if arg == "--line-buffered" then go { opts with lineBuffered := true } rest
+      -- Record output already preserves arbitrary bytes and adds no coloring.
+      else if arg == "--text" || arg == "--color=never" || arg == "--colour=never" then go opts rest
       else if arg == "--recursive" then go { opts with recurse := true, followLinks := false } rest
       else if arg == "--dereference-recursive" then
         go { opts with recurse := true, followLinks := true } rest
-      else if ["--include", "--exclude", "--exclude-dir"].contains arg then
-        match rest with
-        | [] => .error s!"option '{arg}' requires an argument"
-        | value :: tail => go (addGlob opts arg value) tail
-      else if arg.startsWith "--include=" || arg.startsWith "--exclude=" ||
-              arg.startsWith "--exclude-dir=" then
-        let flag := (arg.takeWhile (· != '=')).copy
-        go (addGlob opts flag (arg.drop (flag.length + 1)).copy) rest
       else if arg == "--regexp" then
         match rest with
         | [] => .error "option '--regexp' requires an argument"
@@ -263,17 +298,24 @@ where
         match value.toNat? with
         | some n => go { opts with maxCount := some n } rest
         | none => .error s!"invalid max count '{value}'"
-      else if arg.startsWith "--" then .error s!"unrecognized option '{arg}'"
+      else if arg.startsWith "--" then do
+        let flag := (arg.takeWhile (· != '=')).copy
+        let some setValue := grepLongValue opts flag | throw s!"unrecognized option '{arg}'"
+        if flag == arg then
+          let value :: tail := rest | throw s!"option '{arg}' requires an argument"
+          go (← setValue value) tail
+        else go (← setValue (arg.drop (flag.length + 1)).copy) rest
       else do
-        match ← applyShort opts (arg.drop 1).toString.toList with
+        match ← applyShort opts 0 (arg.drop 1).toString.toList with
         | .done updated => go updated rest
         | .needsValue flag setValue =>
           let value :: tail := rest | throw s!"option requires an argument -- '{flag}'"
           go (← setValue value) tail
-  applyShort (opts : GrepOptions) : List Char → Except String GrepShort
+  applyShort (opts : GrepOptions) (digits : Nat) : List Char → Except String GrepShort
     | [] => .ok (.done opts)
     | c :: chars =>
       let next : Option GrepOptions := match c with
+        | 'a' => some opts
         | 'F' => some { opts with mode := .fixed }
         | 'G' => some { opts with mode := .basic }
         | 'P' => some { opts with mode := .perl }
@@ -297,11 +339,15 @@ where
         | 'r' => some { opts with recurse := true, followLinks := false }
         | 'R' => some { opts with recurse := true, followLinks := true }
         | _ => none
-      if let some updated := next then applyShort updated chars
-      else if c == 'e' || c == 'f' || c == 'm' then
+      if let some updated := next then applyShort updated 0 chars
+      else if c.isDigit then
+        let n := 10 * digits + (c.toNat - '0'.toNat)
+        applyShort { opts with context := some n } n chars
+      else if ['e', 'f', 'm', 'A', 'B', 'C'].contains c then
         let setValue (value : String) : Except String GrepOptions :=
           if c == 'e' then .ok { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] }
           else if c == 'f' then .ok { opts with patternFiles := opts.patternFiles ++ [value] }
+          else if c != 'm' then grepSetContext opts c value
           else match value.toNat? with
             | some n => .ok { opts with maxCount := some n }
             | none => .error s!"invalid max count '{value}'"
@@ -325,6 +371,14 @@ theorem grepParse_separator (opts : GrepOptions) (args : List String) :
 #guard match grepParse ["-if"] with
   | .error msg => msg == "option requires an argument -- 'f'"
   | _ => false
+#guard match grepParse ["-A0", "-n12", "--no-group-separator", "--group-separator=="] with
+  | .ok o => o.hasContext && o.lineNumber && o.leading == 12 && o.trailing == 0 &&
+      o.groupSeparator == some "="
+  | _ => false
+#guard match grepParse ["--before-context", "3", "--context=2", "-B", "1"] with
+  | .ok o => o.leading == 1 && o.trailing == 2
+  | _ => false
+#guard (grepParse ["-C-1"]).toOption.isNone
 
 private def grepSplitPatterns (data : ByteArray) : List GrepPattern :=
   if data.isEmpty then [] else Id.run do
@@ -352,20 +406,26 @@ where
         go [] (ByteArray.mk current.reverse.toArray :: branches) false false rest
       else go (byte :: current) branches inClass false rest
 
-private def grepOpen (path : String) (terminator : UInt8) : IO DelimitedReader := do
-  let handle ← if path == "-" then IO.getStdin
-    else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
-  return { handle := handle, terminator := terminator }
-
-private def grepLabel (path : String) : String :=
-  if path == "-" then "(standard input)" else path
+/-- Buffered reads can wait for a full block on an open pipe. In modes that
+flush per record or stop early, read available stdin bytes or one FIFO byte. -/
+private def grepOpen (path : String) (terminator : UInt8) (shortReads : Bool) :
+    IO DelimitedReader := do
+  if path == "-" then
+    let stdin ← IO.getStdin
+    let handle := if shortReads then { stdin with read := fun _ => readPipeChunk } else stdin
+    return { handle, terminator }
+  let file : System.FilePath := path
+  let handle := IO.FS.Stream.ofHandle (← IO.FS.Handle.mk file .read)
+  if shortReads then
+    if (← file.metadata).type != .file then return { handle, terminator, chunkSize := 1 }
+  return { handle, terminator }
 
 private def grepPrefix (opts : GrepOptions) (path : String) (showName : Bool)
-    (lineNumber byteOffset : Nat) : ByteArray := Id.run do
+    (lineNumber byteOffset : Nat) (sep : UInt8 := 58) : ByteArray := Id.run do
   let mut out := ByteArray.empty
-  if showName then out := (out.fastAppend path.toUTF8).push (if opts.nullNames then 0 else 58)
-  if opts.lineNumber then out := (out.fastAppend (toString lineNumber).toUTF8).push 58
-  if opts.byteOffset then out := (out.fastAppend (toString byteOffset).toUTF8).push 58
+  if showName then out := (out.fastAppend path.toUTF8).push (if opts.nullNames then 0 else sep)
+  if opts.lineNumber then out := (out.fastAppend (toString lineNumber).toUTF8).push sep
+  if opts.byteOffset then out := (out.fastAppend (toString byteOffset).toUTF8).push sep
   return out
 
 /-- Find a nonempty literal within one byte-buffer segment. The first-byte
@@ -450,15 +510,16 @@ private def grepCanScanLiteral (opts : GrepOptions) (showName : Bool) : Bool :=
   opts.mode == .fixed && !opts.ignoreCase && !opts.invert && !showName &&
   !opts.lineNumber && !opts.byteOffset && !opts.count && !opts.filesWithMatches &&
   !opts.filesWithoutMatch && !opts.quiet && !opts.wholeLine && !opts.wholeWord &&
-  !opts.onlyMatching && opts.maxCount.isNone
+  !opts.onlyMatching && opts.maxCount.isNone && !opts.hasContext && !opts.lineBuffered
 
 /-- Append a whole record or its nonempty matches. Prefix offsets are relative
 to the record, and extracted bytes retain their original case. -/
-private def GrepOptions.appendSelected (opts : GrepOptions) (buffer line : ByteArray)
-    (terminator : UInt8) (prefixAt : Nat → ByteArray) : Except String ByteArray := do
+private def GrepOptions.appendRecord (opts : GrepOptions) (buffer line : ByteArray)
+    (terminator : UInt8) (prefixAt : Nat → ByteArray) (selected : Bool := true) :
+    Except String ByteArray := do
   if !opts.onlyMatching then
     return ((buffer.fastAppend (prefixAt 0)).fastAppend line).push terminator
-  if opts.invert then return buffer
+  if selected == opts.invert then return buffer
   let mut out := buffer
   let mut cursor := 0
   for _ in [:line.size + 1] do
@@ -475,55 +536,117 @@ private def GrepOptions.appendSelected (opts : GrepOptions) (buffer line : ByteA
     mode := .fixed, ignoreCase := true, onlyMatching := true, byteOffset := true
     patterns := [{ bytes := "a".toUTF8 }, { bytes := "ab".toUTF8 }]
   }
-  (opts.appendSelected "old\n".toUTF8 "xAbA".toUTF8 10
+  (opts.appendRecord "old\n".toUTF8 "xAbA".toUTF8 10
     (fun start => grepPrefix opts "" false 1 (8 + start))).toOption ==
       some "old\n9:Ab\n11:A\n".toUTF8
 #guard
   let opts : GrepOptions := { mode := .fixed, invert := true, onlyMatching := true }
   (opts.selectRecord "x".toUTF8).toOption == some true &&
-    (opts.appendSelected "old".toUTF8 "x".toUTF8 10 (fun _ => .empty)).toOption == some "old".toUTF8
+    (opts.appendRecord "old".toUTF8 "x".toUTF8 10 (fun _ => .empty)).toOption == some "old".toUTF8
 #guard match GrepPerl.compile "a*".toUTF8 false with
   | .ok p =>
     let opts : GrepOptions := { mode := .perl, program := some p, onlyMatching := true }
     (opts.selectRecord "bb".toUTF8).toOption == some true &&
-      (opts.appendSelected .empty "baaba".toUTF8 0 (fun _ => .empty)).toOption ==
+      (opts.appendRecord .empty "baaba".toUTF8 0 (fun _ => .empty)).toOption ==
         some "aa\x00a\x00".toUTF8
   | .error _ => false
 
-private def grepProcess (opts : GrepOptions) (path label : String) (showName : Bool) :
+private structure GrepLine where
+  number : Nat
+  offset : Nat
+  bytes : ByteArray
+
+/-- Only unprinted lines can become leading context. This queue grows on
+demand, reversing the newer half only when the older half runs out. -/
+private structure GrepPending where
+  size : Nat := 0
+  older : List GrepLine := []
+  newer : List GrepLine := []
+
+private def GrepPending.lines (q : GrepPending) : List GrepLine :=
+  q.older ++ q.newer.reverse
+
+private def GrepPending.push (q : GrepPending) (limit : Nat) (line : GrepLine) : GrepPending :=
+  if limit == 0 then {}
+  else if q.size < limit then { q with size := q.size + 1, newer := line :: q.newer }
+  else match q.older with
+    | [] => ⟨q.size, q.newer.reverse.drop 1, [line]⟩
+    | _ :: older => ⟨q.size, older, line :: q.newer⟩
+
+/-- Evicting from a full, nonempty window discards just its oldest line. -/
+private theorem GrepPending.full_push (q : GrepPending) (line : GrepLine) (h : q.size ≠ 0) :
+    (q.push q.size line).lines = q.lines.drop 1 ++ [line] := by
+  cases ho : q.older <;> simp [GrepPending.push, GrepPending.lines, h, ho]
+
+#guard
+  let q := [1, 2, 3, 4, 5, 6, 7].foldl
+    (fun (q : GrepPending) n => q.push 3 ⟨n, n * 2, .empty⟩) {}
+  q.size == 3 && q.lines.map (·.offset) == [10, 12, 14]
+
+private def grepProcess (opts : GrepOptions) (path label : String) (showName priorFile : Bool) :
     IO Bool := do
+  let terminator : UInt8 := if opts.zeroTerminated then 0 else 10
   if grepCanScanLiteral opts showName then
     if let [pattern] := opts.patterns then
       if !pattern.bytes.isEmpty then
-        return ← grepProcessLiteral path pattern.bytes (if opts.zeroTerminated then 0 else 10)
-  let mut reader ← grepOpen path (if opts.zeroTerminated then 0 else 10)
+        return ← grepProcessLiteral path pattern.bytes terminator
+  let stopOnHit := opts.quiet || opts.filesWithMatches || opts.filesWithoutMatch
+  let mut reader ← grepOpen path terminator (opts.lineBuffered || opts.maxCount.isSome || stopOnHit)
   let output ← IO.getStdout
+  let emit (buffer : ByteArray) (line : GrepLine) (selected : Bool) : IO ByteArray := do
+    let prefixAt (start : Nat) := grepPrefix opts label showName line.number (line.offset + start)
+      (if selected then 58 else 45)
+    let bytes ← IO.ofExcept (opts.appendRecord buffer line.bytes terminator prefixAt selected)
+    if bytes.size >= 64 * 1024 || opts.lineBuffered then
+      output.write bytes
+      if opts.lineBuffered then output.flush
+      return .empty
+    return bytes
+  let printLines := !opts.count && !stopOnHit
+  let leading := opts.leading
+  let mut pending : GrepPending := {}
+  let mut trailing := 0
+  let mut lastPrinted := 0
   let mut buffer := ByteArray.empty
   let mut lineNumber := 0
   let mut byteOffset := 0
   let mut selected := 0
   repeat
-    if opts.maxCount == some selected then break
+    let atLimit := opts.maxCount == some selected
+    if atLimit && trailing == 0 then break
     let (next, record) ← reader.next
     reader := next
     let some record := record | break
     lineNumber := lineNumber + 1
-    let keep ← IO.ofExcept (opts.selectRecord record.bytes)
+    -- After -m, finish only the pending context, even if it contains matches.
+    let keep ← if atLimit then pure false else IO.ofExcept (opts.selectRecord record.bytes)
+    let line : GrepLine := ⟨lineNumber, byteOffset, record.bytes⟩
     if keep then
       selected := selected + 1
-      if opts.quiet || opts.filesWithMatches || opts.filesWithoutMatch then break
-      if !opts.count then
-        buffer ← IO.ofExcept <| opts.appendSelected buffer record.bytes reader.terminator fun start =>
-          grepPrefix opts label showName lineNumber (byteOffset + start)
-        if buffer.size >= 64 * 1024 then
-          output.write buffer
-          buffer := ByteArray.empty
+      if stopOnHit then break
+      if printLines then
+        let gap := if lastPrinted == 0 then priorFile else lastPrinted + pending.size + 1 < lineNumber
+        if opts.hasContext && gap then
+          if let some sep := opts.groupSeparator then
+            buffer := (buffer.fastAppend sep.toUTF8).push 10
+        for before in pending.lines do
+          buffer ← emit buffer before false
+        pending := {}
+        buffer ← emit buffer line true
+        lastPrinted := lineNumber
+        trailing := opts.trailing
+    else if trailing > 0 then
+      buffer ← emit buffer line false
+      lastPrinted := lineNumber
+      trailing := trailing - 1
+    else if printLines && leading > 0 then
+      pending := pending.push leading line
     byteOffset := byteOffset + record.bytes.size + 1
   if !opts.quiet && ((opts.filesWithMatches && selected > 0) ||
       (opts.filesWithoutMatch && selected == 0)) then
     buffer := (buffer.fastAppend label.toUTF8).push (if opts.nullNames then 0 else 10)
   if opts.count && !opts.quiet && !opts.filesWithMatches && !opts.filesWithoutMatch then
-    buffer := buffer.fastAppend (grepPrefix opts label showName 0 0)
+    if showName then buffer := (buffer.fastAppend label.toUTF8).push (if opts.nullNames then 0 else 58)
     buffer := buffer.fastAppend ((toString selected ++ "\n").toUTF8)
   if !buffer.isEmpty then output.write buffer
   output.flush
@@ -548,11 +671,11 @@ private structure GrepResult where
 /-- Only command-line symlinks are followed by -r. Under -R, keep
 canonical ancestors per branch so aliases in sibling trees still work. -/
 private partial def grepSearch (prog : String) (opts : GrepOptions)
-    (path : System.FilePath) (root : Bool) (parents : List System.FilePath) :
+    (path : System.FilePath) (root priorFile : Bool) (parents : List System.FilePath) :
     IO GrepResult := do
   let name := path.toString
-  let label := if opts.operands.isEmpty && name.startsWith "./" then
-    (name.drop 2).copy else grepLabel name
+  let label := if name == "-" then opts.stdinLabel else
+    if opts.operands.isEmpty && name.startsWith "./" then (name.drop 2).copy else name
   try
     if opts.recurse && name != "-" then
       let md ← if root || opts.followLinks then path.metadata else path.symlinkMetadata
@@ -572,19 +695,19 @@ private partial def grepSearch (prog : String) (opts : GrepOptions)
           -- when a user supplied one at the end of the directory name.
           let next : System.FilePath := if name.endsWith "/" then
             name ++ child.fileName else child.path
-          let hit ← grepSearch prog opts next false stack
+          let hit ← grepSearch prog opts next false (priorFile || result.found) stack
           result := { found := result.found || hit.found, hadError := result.hadError || hit.hadError }
           if hit.found && opts.quiet then break
         return result
       if !root && md.type != .file then return {}
     if name != "-" && !grepAcceptFile opts name then return {}
     let showName := opts.showFilename.getD (!root || opts.operands.length > 1)
-    return { found := ← grepProcess opts name label showName }
+    return { found := ← grepProcess opts name label showName priorFile }
   catch error =>
     if !opts.noMessages then reportFileError prog label error
     return { hadError := true }
 
-/-- Search records while keeping only one input record and a bounded output buffer. -/
+/-- Stream input, retaining at most the requested number of leading records. -/
 def runGrep : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "grep [OPTION]... PATTERNS [FILE]..." args then
     return code
@@ -639,7 +762,7 @@ def runGrep : Applet := fun prog args => do
   let mut found := false
   let mut hadError := false
   for path in paths do
-    let result ← grepSearch prog opts path true []
+    let result ← grepSearch prog opts path true found []
     found := found || result.found
     hadError := hadError || result.hadError
     if found && opts.quiet then return exitOk
