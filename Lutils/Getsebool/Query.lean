@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Shared.TextArgs
+import Batteries.Data.Except
+import Lutils.Shared.Cli
 
 namespace Lutils.Getsebool
 
@@ -21,8 +22,13 @@ structure Query where
   root : System.FilePath
   selection : Selection
 
+/-- Prefer the current selinuxfs mount to the legacy mount under the same root. -/
+def Query.directories (query : Query) : List System.FilePath :=
+  [query.root / "sys/fs/selinux/booleans", query.root / "selinux/booleans"]
+
+open scoped TextApplet in
 def parseQuery (args : List String) : Except String Query := do
-  let opts ← TextApplet.parseArgs args ["-a"] ["--sysroot"]
+  let opts ← cli% args ["-a", "--sysroot" : required]
   let root := System.FilePath.mk (opts.get "--sysroot" "/")
   if opts.has "-a" then
     if opts.operands.isEmpty then return ⟨root, .all⟩
@@ -30,6 +36,13 @@ def parseQuery (args : List String) : Except String Query := do
     return ⟨root, .named opts.operands h⟩
   throw "invalid arguments (see --help)"
 
+#guard match parseQuery ["--sysroot=root", "-a"] with
+  | .ok q@{ selection := .all, .. } =>
+    q.directories.map (·.toString) == ["root/sys/fs/selinux/booleans", "root/selinux/booleans"]
+  | _ => false
+#guard (parseQuery ["--sysroot"]).toOption.isNone
+#guard (parseQuery ["ok", "../other"]).toOption.isNone
+#guard (parseQuery ["-a", "ok"]).toOption.isNone
 #guard match parseQuery ["--", "-a", ".hidden", "-a"] with
   | .ok { selection := .named names _, .. } => names == ["-a", ".hidden", "-a"]
   | _ => false
@@ -58,20 +71,36 @@ theorem parseBit_iff (s : String) (b : Bool) :
 private def label (bit : Bool) : String := if bit then "on" else "off"
 
 /-- A pending change is visible exactly when the two selinuxfs bits differ. -/
-def renderState (name raw : String) : Except String String := do
-  let [current, pending] := raw.trimAscii.copy.splitOn " "
-    | throw s!"invalid boolean state for {name}"
-  let active ← parseBit current
-  let next ← parseBit pending
+def renderBits (name : String) (active next : Bool) : String :=
   let extra := if active == next then "" else s!" pending: {label next}"
-  return s!"{name} --> {label active}{extra}"
+  s!"{name} --> {label active}{extra}"
 
-#guard (renderState "a" "1 0\n").toOption == some "a --> on pending: off"
-#guard (renderState "a" "0 1").toOption == some "a --> off pending: on"
-#guard (renderState "a" "1 1").toOption == some "a --> on"
-#guard (renderState "a" "0 0").toOption == some "a --> off"
-#guard (renderState "a" "1 01").toOption.isNone
-#guard (parseQuery ["ok", "../other"]).toOption.isNone
-#guard (parseQuery ["-a", "ok"]).toOption.isNone
+def renderState (name raw : String) : Except String String :=
+  match raw.trimAscii.copy.splitOn " " with
+  | [current, pending] => do
+    let active ← parseBit current
+    renderBits name active <$> parseBit pending
+  | _ => .error s!"invalid boolean state for {name}"
+
+/-- Only two exact bits produce a line, in current-then-pending order. -/
+theorem renderState_iff (name raw line : String) :
+    renderState name raw = .ok line ↔ ∃ active next : Bool,
+      raw.trimAscii.copy.splitOn " " = [if active then "1" else "0", if next then "1" else "0"] ∧
+      line = renderBits name active next := by
+  unfold renderState
+  generalize raw.trimAscii.copy.splitOn " " = fields
+  match fields with
+  | [] | [_] | _ :: _ :: _ :: _ => simp
+  | [current, pending] =>
+    simp only [List.cons.injEq, ← parseBit_iff]
+    cases parseBit current <;> simp [Bind.bind, Except.bind, and_assoc]
+
+#guard renderState "a" "1 0\n" = .ok "a --> on pending: off"
+#guard renderState "a" "0 1" = .ok "a --> off pending: on"
+#guard renderState "a" "1 1" = .ok "a --> on"
+#guard renderState "a" "0 0" = .ok "a --> off"
+#guard renderState "a" "1 01" = .error "invalid SELinux boolean value"
+#guard renderState "a" "2 0" = .error "invalid SELinux boolean value"
+#guard renderState "a" "1  0" = .error "invalid boolean state for a"
 
 end Lutils.Getsebool

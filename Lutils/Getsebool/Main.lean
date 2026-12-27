@@ -7,15 +7,11 @@ namespace Lutils
 
 open Linux
 
-private def booleanDirectory (root : System.FilePath) : IO System.FilePath := do
-  for path in [root / "sys/fs/selinux/booleans", root / "selinux/booleans"] do
-    if ← path.isDir then return path
-  throw (IO.userError "SELinux is disabled")
-
 def runGetsebool : Applet :=
   TextApplet.run "getsebool [--sysroot DIR] (-a | NAME...)" fun args => do
     let query ← IO.ofExcept (Getsebool.parseQuery args)
-    let dir ← booleanDirectory query.root
+    let some dir ← query.directories.findM? (·.isDir)
+      | throw (IO.userError "SELinux is disabled")
     let names ← match query.selection with
       | .all => entries dir.toString
       | .named names _ => pure names
