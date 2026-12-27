@@ -382,7 +382,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `dnsdomainname` | Yes | Behavior cases |
 | BusyBox | `dos2unix` | Yes | Behavior cases |
 | BusyBox | `dpkg` | No | — |
-| BusyBox | `dpkg-deb` | No | — |
+| BusyBox | `dpkg-deb` | Yes | Behavior cases |
 | BusyBox | `du` | Yes | Basic case |
 | BusyBox | `dumpkmap` | No | — |
 | BusyBox | `dumpleases` | Yes | Behavior cases |
