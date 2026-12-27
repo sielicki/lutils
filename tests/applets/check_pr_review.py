@@ -33,3 +33,11 @@ with tempfile.TemporaryDirectory() as work:
     check(work, ["-l", "12", "-h", "Summary", "notes"])
     check(work, ["-h", "x" * 80, "notes"])
     check(work, ["-t", "notes"])
+
+    # The two sides of a daylight-saving transition are one second apart.
+    for seconds in (1710053999, 1710054000):
+        os.utime(path, (seconds, seconds))
+        check(work, ["notes"], tz="EST5EDT,M3.2.0,M11.1.0")
+
+    os.utime(path, (-1, -1))
+    check(work, ["notes"], tz="IST-5:30")

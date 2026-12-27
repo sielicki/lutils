@@ -16,8 +16,8 @@ def runSu : Applet := command
   let [user] := opts.operands | invalid "expected exactly one user"
   if user.isEmpty || user == "-" then invalid "expected a user name"
   match opts.options with
-  | [] => accountShell "shell" user ""
-  | [(_, cmd)] => accountShell "command" user cmd
+  | [] => accountShell (.su user none)
+  | [(_, cmd)] => accountShell (.su user (some cmd))
   | _ => invalid "expected at most one command"
 
 /-- Standalone entry point for `su`. -/

@@ -1,9 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Realpath.Main
+import Lutils.Shared.Filesystem
 
 namespace Lutils
-
-@[extern "lu_readlink"] private opaque readLinkBytes (path : @& String) : IO ByteArray
 
 /-- Print raw link targets by default. Canonicalization uses realpath traversal. -/
 def runReadlink : Applet := fun prog args => do
@@ -32,7 +31,7 @@ def runReadlink : Applet := fun prog args => do
     return ← runRealpath prog (flags ++ (if zero then ["-z"] else []) ++ ["--"] ++ paths)
   let mut status := exitOk
   for path in paths do
-    match ← (readLinkBytes path).toBaseIO with
+    match ← (Filesystem.readLinkBytes path).toBaseIO with
     | .error _ => status := exitFail
     | .ok bytes =>
         try

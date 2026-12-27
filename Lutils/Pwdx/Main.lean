@@ -1,11 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Filesystem
 import Lutils.Shared.Linux
 
 namespace Lutils
 
 open Linux
-
-@[extern "lu_readlink"] private opaque readCwdBytes (path : @& String) : IO ByteArray
 
 /-- `pwdx (PID|/proc/PID)...` prints each process's working directory in operand order. -/
 def runPwdx : Applet := linuxApplet "pwdx (PID|/proc/PID)..." fun args => do
@@ -16,7 +15,7 @@ def runPwdx : Applet := linuxApplet "pwdx (PID|/proc/PID)..." fun args => do
     if pid.toNat?.getD 0 == 0 then
       throw (IO.userError s!"invalid process id: {arg}")
     -- The kernel's target may have a " (deleted)" suffix or contain non-UTF-8 bytes.
-    match ← (readCwdBytes s!"/proc/{pid}/cwd").toBaseIO with
+    match ← (Filesystem.readLinkBytes s!"/proc/{pid}/cwd").toBaseIO with
     | .ok path => writeStdout (s!"{arg}: ".toUTF8 ++ path.push 10)
     | .error e =>
         let reason := match e with

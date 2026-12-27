@@ -1,5 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Find.Listing
 import Lutils.Find.Predicates
+import Lutils.Shared.Accounts
+import Lutils.Shared.Filesystem
 
 namespace Lutils.Find
 
@@ -20,7 +23,7 @@ private def directive (e : Entry) (c : Char) : IO String := do
   | 'T' =>
     let ns := toString e.md.modified.nsec
     return toString e.md.modified.sec ++ "." ++ String.ofList (List.replicate (9 - ns.length) '0') ++ ns ++ "0"
-  | _ => e.field c
+  | _ => return statDirective (← e.stat) c
 
 /-- Validate the format before visiting any paths or starting a child. -/
 def formatTest (fmt : String) : IO Test := do
@@ -65,9 +68,6 @@ def printTest (term : String) : Test := fun e => do
   putStr (e.path.toString ++ term)
   return true
 
-@[extern "lu_find_listing"] private opaque listingFields (path : @& String)
-    (follow : Bool) : IO (Array String)
-@[extern "lu_readlink"] private opaque listingTarget (path : @& String) : IO ByteArray
 
 private def listingName (bytes : ByteArray) : String := Id.run do
   let mut out := ""
@@ -90,24 +90,19 @@ private def listingName (bytes : ByteArray) : String := Id.run do
 /-- GNU find widens columns as larger numbers or longer names appear.
 Keep the display widths local to one expression. -/
 def listingTest : IO Test := do
+  let posix := (← IO.getEnv "POSIXLY_CORRECT").isSome
   let widths ← IO.mkRef #[9, 6, 0, 3, 8, 8, 8, 0]
   return fun e => do
     let name := e.path.toString
-    let fields ← listingFields name (e.follow && e.md.type != .symlink)
-    let mut sizes ← widths.get
-    let mut out := ""
-    for h : i in [:fields.size] do
-      let value := fields[i]
-      let width := max sizes[i]! value.length
-      sizes := sizes.set! i width
-      let spaces := String.ofList (List.replicate (width - value.length) ' ')
-      if i == 4 || i == 5 then out := out ++ value ++ spaces
-      else out := out ++ spaces ++ value
-      out := out.push ' '
+    let st ← e.stat
+    let t ← LocalTime.ofSeconds st.modified.toInt64
+    let fields := listingFields st posix t (← Calendar.now)
+      (← Posix.userName st.uid.toUInt32) (← Posix.groupName st.gid.toUInt32)
+    let (sizes, columns) := listingColumns (← widths.get) fields
     widths.set sizes
-    out := out ++ listingName name.toUTF8
+    let mut out := columns ++ listingName name.toUTF8
     if e.md.type == .symlink then
-      out := out ++ " -> " ++ listingName (← listingTarget name)
+      out := out ++ " -> " ++ listingName (← Filesystem.readLinkBytes name)
     putStr (out ++ "\n")
     return true
 
