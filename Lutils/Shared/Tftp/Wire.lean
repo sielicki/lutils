@@ -75,7 +75,7 @@ def word (hi lo : UInt8) : Word :=
 
 theorem word_roundtrip (w : Word) : word (high w) (low w) = w := by
   apply Fin.ext
-  simp only [word, high, low, UInt8.toNat_ofNat]
+  change w.val / 256 % 256 * 256 + w.val % 256 = w.val
   have := w.isLt
   omega
 
@@ -151,7 +151,6 @@ theorem decode_encode_ack (n : Word) : decode (Packet.ack n).encode = .ok (.ack 
 
 theorem decode_encode_data (n : Word) (bytes : ByteArray) (h : bytes.size ≤ 65464) :
     decode (Packet.data n bytes).encode = .ok (.data n bytes) := by
-  change bytes.data.size ≤ 65464 at h
   simp [decode, Packet.encode, Packet.encodeList, decodeList, word_roundtrip, h]
 
 theorem ack_exact_length (n : Word) (extra : UInt8) (more : List UInt8) :
