@@ -1,7 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Wc utility implementation. -/
 import Lutils.Shared.Common
+import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Locale
+import Lutils.Shared.PathQuote
 import Lutils.Shared.ProofGuard
 import Lutils.Wc.ZeroWidth
 
@@ -477,12 +479,13 @@ private def wcTotalModes : List (String × WcTotalMode) :=
 
 /-- GNU aligns rows using the combined size of regular inputs, even when
 the byte count or the total row is hidden. Pipes need at least seven places. -/
-private def wcNumberWidth (files : List String) (columns : List WcColumn)
+private def wcNumberWidth (files : List (Except String String)) (columns : List WcColumn)
     (mode : WcTotalMode) : IO Nat := do
   if mode == .onlyTotal || (files.length == 1 && columns.length == 1) then return 1
   let mut minimum := 1
   let mut bytes := 0
-  for file in files do
+  for entry in files do
+    let .ok file := entry | continue
     let path : System.FilePath := if file == "-" then "/dev/stdin" else file
     -- Report missing operands once, when reading them.
     let .ok md ← path.metadata.toBaseIO | continue
@@ -490,11 +493,24 @@ private def wcNumberWidth (files : List String) (columns : List WcColumn)
     else minimum := 7
   return max minimum (toString bytes).length
 
-/-- `wc [-clmwL] [--total=WHEN] [FILE]...` -/
-def runWc : Applet := fun prog args => do
+private inductive WcSource where
+  | operands (files : List String)
+  | fileList (path : String)
+  deriving BEq
+
+private inductive WcRequest where
+  | help
+  | version
+  | count (columns : List WcColumn) (mode : WcTotalMode) (source : WcSource)
+  deriving BEq
+
+private def wcParse (prog : String) (unicode : Bool) (args : List String) :
+    Except String WcRequest := do
+  let hint := s!"Try '{prog} --help' for more information."
   let mut rest := args
   let mut selected : List WcColumn := []
   let mut filesRev : List String := []
+  let mut filesFrom : Option String := none
   let mut mode := WcTotalMode.automatic
   while !rest.isEmpty do
     let a :: more := rest | break
@@ -503,47 +519,138 @@ def runWc : Applet := fun prog args => do
     if a == "-" then
       filesRev := a :: filesRev
     else if a.startsWith "--" then
-      if let some code ← handleMetaFlags prog "wc [OPTION]... [FILE]..." [a] then
-        return code
+      if a == "--help" then return .help
+      if a == "--version" then return .version
       let name := (a.splitOn "=").headD a
-      if name.startsWith "--t" && "--total".startsWith name then
+      let option := ["--total", "--files0-from"].find? (fun opt =>
+        name.length > 2 && opt.startsWith name)
+      if let some opt := option then
         let mut value := (a.drop (name.length + 1)).copy
         if name == a then
-          let arg :: tail := rest | do
-            reportError prog "option '--total' requires an argument"
-            IO.eprintln s!"Try '{prog} --help' for more information."
-            return exitFail
+          let arg :: tail := rest | throw s!"option '{opt}' requires an argument\n{hint}"
           value := arg
           rest := tail
+        if opt == "--files0-from" then
+          filesFrom := some value
+          continue
         let choices := wcTotalModes.filter (fun (key, _) => key.startsWith value)
         let [(_, chosen)] := choices | do
           let reason := if choices.isEmpty then "invalid" else "ambiguous"
-          reportError prog s!"{reason} argument '{value}' for '--total'"
-          IO.eprintln "Valid arguments are:"
-          for (key, _) in wcTotalModes do IO.eprintln s!"  - '{key}'"
-          IO.eprintln s!"Try '{prog} --help' for more information."
-          return exitFail
+          let valid := "\n".intercalate (wcTotalModes.map fun (key, _) => s!"  - '{key}'")
+          throw s!"{reason} argument '{value}' for '--total'\nValid arguments are:\n{valid}\n{hint}"
         mode := chosen
         continue
       match wcLongColumn? a with
       | some column => selected := column :: selected
-      | none =>
-          reportError prog s!"invalid option -- '{a}'"
-          return exitFail
+      | none => throw s!"invalid option -- '{a}'"
     else if a.startsWith "-" && a.length > 1 then
       for c in a.toList.drop 1 do
         match wcShortColumn? c with
         | some column => selected := column :: selected
-        | none =>
-            reportError prog s!"invalid option -- '{c}'"
-            return exitFail
+        | none => throw s!"invalid option -- '{c}'"
     else
       filesRev := a :: filesRev
   let files := filesRev.reverse ++ rest
-  let columns :=
+  let columns : List WcColumn :=
     if selected.isEmpty then [.lines, .words, .bytes]
     else ([.lines, .words, .chars, .bytes, .maxLine] : List WcColumn).filter selected.contains
+  let some path := filesFrom | return .count columns mode (.operands files)
+  if let extra :: _ := files then
+    throw s!"extra operand {shellQuotePath extra unicode}\nfile operands cannot be combined with --files0-from\n{hint}"
+  return .count columns mode (.fileList path)
+
+#guard (wcParse "wc" false ["--files0-from=first", "-cl", "--files0-from", "-", "--total=only"]).toOption ==
+  some (.count [.lines, .bytes] .onlyTotal (.fileList "-"))
+#guard (wcParse "wc" false ["--", "--files0-from=x"]).toOption ==
+  some (.count [.lines, .words, .bytes] .automatic (.operands ["--files0-from=x"]))
+#guard (wcParse "wc" false ["--files0-from=-", "--", "-"]).toOption.isNone
+
+private def wcDiagnosticPath (path : String) (unicode : Bool) : String :=
+  if path.isEmpty || path.startsWith "#" || path.startsWith "~" ||
+      path.toList.any (fun c => c.toNat < 33 || (c.toNat ≥ 127 && (!unicode || c.toNat < 160)) ||
+        ":'\"\\$;&|<>*?[](){}!`".contains c) then shellQuotePath path unicode
+  else path
+
+-- Validate each record independently. A bad name still occupies its position
+-- in diagnostics and in the decision to print an automatic total.
+private def wcListedFile (label : String) (index : Nat) (record : DelimitedRecord) :
+    Except String String := do
+  let some name := String.fromUTF8? record.bytes
+    | throw s!"{label}:{index}: invalid UTF-8 file name"
+  if name.isEmpty then throw s!"{label}:{index}: invalid zero-length file name"
+  if label == "-" && name == "-" then
+    throw "when reading file names from standard input, no file name of '-' allowed"
+  return name
+
+#guard (wcListedFile "names" 2 ⟨"-".toUTF8⟩).toOption == some "-"
+#guard (wcListedFile "-" 2 ⟨"-".toUTF8⟩).toOption.isNone
+#guard (wcListedFile "-" 2 ⟨"a\nb".toUTF8⟩).toOption == some "a\nb"
+
+private inductive WcInputs where
+  | known (files : List (Except String String))
+  | stream (label : String) (reader : DelimitedReader)
+
+/-- As in GNU wc, pre-read regular lists up to 10 MiB for column alignment.
+For pipes and larger lists, count each file immediately with unpadded columns. -/
+private def wcInputs (source : WcSource) (unicode : Bool) : IO WcInputs := do
+  match source with
+  | .operands files => return .known ((operandsOrStdin files).map Except.ok)
+  | .fileList path =>
+    let label := wcDiagnosticPath path unicode
+    let file : System.FilePath := if path == "-" then "/dev/stdin" else path
+    let info ← file.metadata.toBaseIO
+    let regular := info.toOption.filter (·.type == .file)
+    let handle ← try
+      if path == "-" then IO.getStdin else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk file .read
+    catch e =>
+      throw (IO.userError s!"cannot open {shellQuotePath path unicode} for reading: {describeError e}")
+    -- A buffered read on a FIFO can block while the producer waits for output.
+    let mut reader : DelimitedReader := { handle, terminator := 0,
+      chunkSize := if regular.isSome then 65536 else 1 }
+    let some md := regular | return .stream label reader
+    if md.byteSize > 10 * 1024 * 1024 then return .stream label reader
+    let mut names : Array (Except String String) := #[]
+    repeat
+      let .ok (next, record) ← reader.next.toBaseIO
+        | throw (IO.userError s!"cannot read file names from {shellQuotePath path unicode}")
+      let some record := record | break
+      names := names.push (wcListedFile label (names.size + 1) record)
+      reader := next
+    return .known names.toList
+
+private def WcInputs.next (input : WcInputs) (index : Nat) :
+    IO (Option (Except String String × WcInputs)) := do
+  match input with
+  | .known [] => return none
+  | .known (name :: rest) => return some (name, .known rest)
+  | .stream label reader =>
+    let (next, some record) ← reader.next | return none
+    return some (wcListedFile label index record, .stream label next)
+
+def WcCounts.accumulate (a b : WcCounts) : WcCounts :=
+  { lines := a.lines + b.lines, words := a.words + b.words, chars := a.chars + b.chars,
+    bytes := a.bytes + b.bytes, maxLine := max a.maxLine b.maxLine }
+
+/-- Totals sum every column except the maximum line width, which takes the maximum. -/
+theorem WcCounts.total_column (rows : List WcCounts) (start : WcCounts) (c : WcColumn) :
+    c.value (rows.foldl WcCounts.accumulate start) =
+      (rows.map c.value).foldl (if c == .maxLine then max else Nat.add) (c.value start) := by
+  induction rows generalizing start with
+  | nil => rfl
+  | cons row rows ih =>
+    rw [List.foldl_cons, ih, List.map_cons, List.foldl_cons]
+    cases c <;> rfl
+
+/-- `wc [-clmwL] [--total=WHEN] [FILE]...` or `wc [OPTION]... --files0-from=F`. -/
+def runWc : Applet := fun prog args => do
   let locale ← wcLocale
+  let (columns, mode, source) ← match wcParse prog (locale == .utf8) args with
+    | .ok .help => return ← helpAndExit prog "wc [OPTION]... [FILE]...\n  or:  wc [OPTION]... --files0-from=F"
+    | .ok .version => return ← versionAndExit prog
+    | .ok (.count cols mode source) => pure (cols, mode, source)
+    | .error msg =>
+      reportError prog msg
+      return exitFail
   let gnuSpaces := (← IO.getEnv "POSIXLY_CORRECT").isNone
   let needsComplex := columns.contains .maxLine ||
     (locale == .utf8 && (columns.contains .chars || columns.contains .words))
@@ -554,17 +661,39 @@ def runWc : Applet := fun prog args => do
     | true, false => .lines
     | false, true => .words
     | false, false => .bytes
-  let allFiles := operandsOrStdin files
-  let width ← wcNumberWidth allFiles columns mode
+  let mut inputs ← try wcInputs source (locale == .utf8) catch e =>
+    reportError prog (describeError e)
+    return exitFail
+  let width ← match inputs with
+    | .known files => wcNumberWidth files columns mode
+    | .stream .. => pure 1
   let printCounts (counts : WcCounts) (name : Option String) : IO Unit := do
     let cells := columns.map fun column => padLeft width ' ' (toString (column.value counts))
     let suffix := match name with
-      | some label => " " ++ label
+      | some label => " " ++ (if label.contains '\n' then shellQuotePath label (locale == .utf8) else label)
       | none => ""
     IO.println (" ".intercalate cells ++ suffix)
   let mut total : WcCounts := {}
   let mut status := exitOk
-  for file in allFiles do
+  let mut visited := 0
+  repeat
+    let result ← try inputs.next (visited + 1) catch e =>
+      if let .stream label _ := inputs then
+        let reason := match e with
+          | .inappropriateType .. => "Is a directory"
+          | _ => describeError e
+        reportError prog s!"{label}: read error: {reason}"
+      status := exitFail
+      break
+    let some (entry, rest) := result | break
+    inputs := rest
+    visited := visited + 1
+    let file ← match entry with
+      | .ok file => pure file
+      | .error msg =>
+        reportError prog msg
+        status := exitFail
+        continue
     try
       let counts ←
         if columns == [.maxLine] then wcWidthFile locale file
@@ -576,25 +705,22 @@ def runWc : Applet := fun prog args => do
       let counts := if locale == .c && columns.contains .chars then
         { counts with chars := counts.bytes }
         else counts
-      total := { lines := total.lines + counts.lines
-                 words := total.words + counts.words
-                 chars := total.chars + counts.chars
-                 bytes := total.bytes + counts.bytes
-                 maxLine := max total.maxLine counts.maxLine }
+      total := total.accumulate counts
       if mode != .onlyTotal then
-        printCounts counts (if files.isEmpty then none else some file)
+        printCounts counts (if source == .operands [] then none else some file)
+        if let .stream .. := inputs then (← IO.getStdout).flush
     catch e =>
-      reportFileError prog file e
+      reportFileError prog (wcDiagnosticPath file (locale == .utf8)) e
       status := exitFail
   if mode == .onlyTotal then
     printCounts total none
-  else if mode == .always || (mode == .automatic && allFiles.length > 1) then
+  else if mode == .always || (mode == .automatic && visited > 1) then
     printCounts total (some "total")
   return status
 
 /-- Standalone entry point for `wc`. -/
 abbrev WcApplet := AppletTag "wc" runWc
 
-#guard_proofs wcNewlineCount_eq_count, wcSpace_exact, wcSpace_unicode
+#guard_proofs wcNewlineCount_eq_count, wcSpace_exact, wcSpace_unicode, WcCounts.total_column
 
 end Lutils
