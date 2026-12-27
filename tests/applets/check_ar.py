@@ -5,13 +5,14 @@ import sys
 import tempfile
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from command_cases.ar import LONG_ARCHIVE, LONG_NAME
+
+
 with tempfile.TemporaryDirectory() as work:
     path = Path(work, "archive.a")
-    names = ["first", "a-long-member-name-with spaces", "last"]
-    for i, name in enumerate(names):
-        Path(work, name).write_bytes(bytes(range(i + 1)) + b"\xff")
-    subprocess.run(["ar", "rc", path, *names], cwd=work, check=True, timeout=10)
-    for args in (["t", path], ["p", path], ["p", path, names[1]]):
+    path.write_bytes(LONG_ARCHIVE)
+    for args in (["t", path], ["p", path], ["p", path, LONG_NAME]):
         expected = subprocess.check_output(["ar", *args], timeout=10)
         result = subprocess.run([sys.argv[1], "ar", *args], capture_output=True, timeout=10)
         assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
