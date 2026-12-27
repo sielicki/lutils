@@ -61,11 +61,11 @@ jobs:
       - name: Cross-compile the generated C for Arm64
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross
           cd out
           tar xzf c_sources.tar.gz
           tar xzf sdk_headers.tar.gz
-          CC=aarch64-linux-gnu-gcc sh c_sources.sh compile
+          CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ sh c_sources.sh compile
           tar czf ../arm64.tar.gz -T objects.list commands lean-version include/lean/config.h include/lean/lean.h
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -164,7 +164,7 @@ jobs:
           name: generated-c
       - uses: cygwin/cygwin-install-action@5a1b0cd107181fa6bb6bf3f90d500f4fb3132f18 # v7
         with:
-          packages: gcc-core findutils
+          packages: gcc-core gcc-g++ findutils
           install-dir: 'D:\cygwin'
       - name: Compile using Cygwin GCC
         shell: pwsh

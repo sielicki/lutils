@@ -70,6 +70,23 @@ lean_packages = repository_rule(
     attrs = {"packages": attr.string_list_dict(mandatory = True)},
 )
 
+def _host_cxx(ctx):
+    # Probe once per toolchain configuration, independent of Lean source edits.
+    # C-only commands and source exports can be built without a host C++ driver.
+    standard = None
+    driver = ctx.path("/usr/bin/c++")
+    if driver.exists:
+        ctx.watch(driver)
+        for dialect in ["c++26", "c++2c", "c++23", "c++2b"]:
+            flag = "-std=" + dialect
+            if ctx.execute([driver, flag, "-x", "c++", "-E", "/dev/null"]).return_code == 0:
+                standard = flag
+                break
+    ctx.file("platform.bzl", "CXX_STANDARD = {}\n".format(repr(standard)))
+    ctx.file("BUILD.bazel", "")
+
+host_cxx = repository_rule(implementation = _host_cxx, configure = True)
+
 def _local_index(ctx):
     sources = ctx.workspace_root.get_child("Lutils")
     ctx.watch_tree(sources)

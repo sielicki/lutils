@@ -26,7 +26,11 @@ esac
 printf 'hello\n' | ./cat
 ```
 
-The POSIX bindings require system headers. The example uses
+The POSIX bindings require system headers. Tar also uses a system C++
+compiler. Bazel selects C++26 (including its draft spelling) when available
+and supports C++23 for older systems. Keep the bindings compatible with
+both versions. Exceptions and RTTI are disabled. The final link uses the
+existing Lean runtime and requires no additional C++ library. The example uses
 `LEAN_CC=/usr/bin/cc` for these files and the SDK’s default linker
 settings for the last step.
 
@@ -34,11 +38,13 @@ settings for the last step.
 
 The file names in each response file are relative to the extracted root.
 To use a cross compiler, compile the corresponding `.c` files once each,
-keeping their relative paths and replacing the suffix with `.o`. Supply
+keeping their relative paths and replacing the suffix with `.o`. For a
+`.cpp.o` entry, remove just `.o` and compile with the target C++ compiler
+using `-fno-exceptions -fno-rtti` and the chosen dialect. Supply
 the target sysroot and the matching Lean include directory. Link each
 response file separately against the target runtime, Lean libraries and
 their dependencies. A host `lean` executable can generate all the C.
-The target only needs a C toolchain and compatible libraries to build it.
+The target needs the corresponding compilers and compatible libraries.
 
 The [portability workflow](../.github/workflows/c-sources.yml) generates
 C on x86-64 Linux. It uses the [compile and link checks](../tests/c_sources.sh)

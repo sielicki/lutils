@@ -13,6 +13,10 @@ lean_distribution = use_repo_rule("//bazel:repositories.bzl", "lean_distribution
 lean_packages = use_repo_rule("//bazel:repositories.bzl", "lean_packages")
 lean_index = use_repo_rule("//bazel:repositories.bzl", "lean_index")
 
+host_cxx = use_repo_rule("//bazel:repositories.bzl", "host_cxx")
+
+host_cxx(name = "host_cxx")
+
 lean_distribution(
     name = "lean",
     version = "4.37.1",
