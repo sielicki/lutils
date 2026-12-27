@@ -512,7 +512,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `lzopcat` | No | — |
 | BusyBox | `makedevs` | No | — |
 | BusyBox | `makemime` | No | — |
-| BusyBox | `man` | No | — |
+| BusyBox | `man` | Yes | Behavior cases |
 | BusyBox | `matchpathcon` | No | — |
 | BusyBox | `md5sum` | Yes | GNU/uutils corpus |
 | BusyBox | `mdev` | No | — |
