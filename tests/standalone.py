@@ -40,6 +40,11 @@ for name in sorted(commands):
     assert (info.st_dev, info.st_ino) not in inodes, name
     inodes.add((info.st_dev, info.st_ino))
 
+# Track the cost of importing proof elaborators through common modules.
+for name in ("true", "cat", "chmod", "wc", "mkdir"):
+    print(f"{name}: {(directory / name).stat().st_size:,} bytes")
+print(f"Total executable bytes: {sum((directory / name).stat().st_size for name in commands):,}")
+
 # Neither argv[0] nor an applet name in argv[1] may redirect the entry point.
 with tempfile.TemporaryDirectory() as tmp:
     alias = Path(tmp) / "true"

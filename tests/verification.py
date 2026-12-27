@@ -101,6 +101,6 @@ def render(theorems, bindings, modules, results):
 
 if __name__ == "__main__":
     claims, externs, sources = inventory(Path("Lutils"))
-    subprocess.run(["bazel", "build", "//:lean_imports", "//bazel:lean"], check=True)
+    subprocess.run(["bazel", "build", "//:lean_imports", "//:proof_checks", "//bazel:lean"], check=True)
     compiler = Path("bazel-bin/bazel/lean").resolve(strict=True)
     print(render(claims, externs, sources, check(compiler, claims)))

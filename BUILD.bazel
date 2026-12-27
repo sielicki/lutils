@@ -15,3 +15,10 @@ lutils_packages()
 applet_tests(APPLETS)
 
 encoding_mutations(MODULES, APPLETS, BINDINGS)
+
+# Check the proof guards without compiling or linking their elaborator.
+filegroup(
+    name = "proof_checks",
+    srcs = [":Lutils.Proofs"],
+    output_group = "lean_imports",
+)

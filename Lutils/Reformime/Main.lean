@@ -1,6 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.BaseEncoding
-import Lutils.Shared.ProofGuard
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -59,8 +58,6 @@ theorem Part.plainName (part : Part) :
     simpa [and_assoc] using part.plain
   exact ⟨by simpa using valid.1, plain.1, plain.2.1, plain.2.2,
     mt (valid.2 '\\') (by decide), mt (valid.2 '\x00') (by decide)⟩
-
-#guard_proofs Part.plainName
 
 private def stripCR (line : String) : String :=
   if line.endsWith "\r" then (line.dropEnd 1).copy else line

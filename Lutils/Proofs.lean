@@ -1,0 +1,45 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Lutils.Chmod.Main
+import Lutils.Getfacl.Main
+import Lutils.Getsebool.Query
+import Lutils.Install.Main
+import Lutils.Join.Main
+import Lutils.Mkfifo.Main
+import Lutils.Reformime.Main
+import Lutils.Shared.Acl.Entries
+import Lutils.Shared.Copy
+import Lutils.Shared.Mode
+import Lutils.Shared.Posix
+import Lutils.Shared.ProofGuard
+import Lutils.Shared.Rpm
+import Lutils.Tar.Member
+import Lutils.Unzip.Main
+import Lutils.Uudecode.Main
+import Lutils.Wc.Main
+import Lutils.Xxd.Main
+
+/- Import the elaborator here so its Lean compiler dependencies stay out of
+the standalone commands. The theorems themselves live beside their code. -/
+open scoped Lutils
+
+#guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
+#guard_proofs Lutils.Getfacl.body_length
+#guard_proofs Lutils.Getsebool.validNames_iff, Lutils.Getsebool.parseQuery_after_terminator, Lutils.Getsebool.parseBit_iff, Lutils.Getsebool.renderState_iff
+#guard_proofs Lutils.Install.permissions_override
+#guard_proofs Lutils.Install.comparable_regular
+#guard_proofs Lutils.Join.selectField_at, Lutils.Join.splitRun_exact
+#guard_proofs Lutils.Mkfifo.permissions_ok
+#guard_proofs Lutils.Reformime.Part.plainName
+#guard_proofs Lutils.Acl.maskBits_iff, Lutils.Acl.readId_writeId
+#guard_proofs Lutils.CopyMode.permissions_changed_owner
+#guard_proofs Lutils.Mode.Action.outside_scope, Lutils.Mode.Action.masked_add
+#guard_proofs Lutils.Mode.Spec.outside_scope
+#guard_proofs Lutils.Posix.parseProcessId_iff, Lutils.Posix.parsePriority_iff, Lutils.Posix.parseSignalNumber_iff
+#guard_proofs Lutils.Posix.Launch.argv_nonempty
+#guard_proofs Lutils.Rpm.Table.entry_bounds
+#guard_proofs Lutils.Tar.permissions_bit, Lutils.Tar.permissions_bound
+#guard_proofs Lutils.Unzip.Member.contents_valid
+#guard_proofs Lutils.Uudecode.decodeGroups_size
+#guard_proofs Lutils.wcNewlineCount_eq_count, Lutils.wcSpace_exact, Lutils.wcSpace_unicode, Lutils.WcCounts.total_column
+#guard_proofs Lutils.Xxd.includeName_chars
+#guard_proofs Lutils.Xxd.first_row_error

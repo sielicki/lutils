@@ -7,7 +7,6 @@ import Lutils.Compression.Zstd
 import Lutils.Shared.Calendar
 import Lutils.Shared.Filesystem
 import Lutils.Shared.LegacySum
-import Lutils.Shared.ProofGuard
 import Lutils.Shared.TextApplet
 import Lutils.Tar.Member
 import Lutils.Unzip.Output
@@ -62,8 +61,6 @@ theorem Member.contents_valid (entry : Member) (data bytes : ByteArray) (start :
       cases h
       exact valid
     · contradiction
-
-#guard_proofs Member.contents_valid
 
 #guard
   let stored : Member := ⟨"a".toUTF8, 0, 0, 0xcbf43926, 9, 9, 0, none⟩

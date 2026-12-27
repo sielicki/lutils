@@ -8,7 +8,6 @@ import Lutils.Shared.Filesystem
 import Lutils.Shared.Path
 import Lutils.Shared.PathQuote
 import Lutils.Shared.Remove
-import Lutils.Shared.ProofGuard
 import Std.Data.HashMap
 
 namespace Lutils
@@ -120,8 +119,6 @@ theorem CopyMode.permissions_changed_owner (mode : CopyMode) (source mask : Nat)
   have uid : (0o1777 : Nat).testBit 11 = false := by decide
   have gid : (0o1777 : Nat).testBit 10 = false := by decide
   simp [CopyMode.permissions, uid, gid]
-
-#guard_proofs CopyMode.permissions_changed_owner
 
 #guard CopyMode.permissions .preserve 0o7755 0o077 false false == 0o1755
 #guard CopyMode.permissions .masked 0o7755 0o077 false true == 0o700
