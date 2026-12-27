@@ -161,6 +161,14 @@ def family_cases() -> list[Case]:
     add("sed", "delete-until-end", ["/^#Preview/,$d"], stdin=b"keep\n#Preview {\n}\n")
     add("sed", "replace-first-only", ["0,/old/s/old/new/"], stdin=b"old\nold\n")
     add("sed", "defer-appends", ["-e", "1a after", "-e", "1d"], stdin=b"remove\nkeep\n")
+    add("sed", "update-first-hash", ["-i", '0,/hash = "[^"]*"/{s||hash = "new"|}', "pkg.nix"],
+        files=[("pkg.nix", b'name = "example";\nhash = "one";\nhash = "two";\n')])
+    add("sed", "platform-range", [r'/linux\.AppImage/,/hash/{s|hash = ".*"|hash = "new"|}'],
+        stdin=b'linux.AppImage\nhash = "linux"\nmac.dmg\nhash = "mac"\n')
+    add("sed", "nested-commands", ["-e", "/enabled/{", "-e", "s/old/new/g; /new/{p;d}", "-e", "}"],
+        stdin=b"enabled old\nold\nenabled alone\n")
+    add("sed", "skip-regex", ["/keep/!{ /other/d; s/a/b/ };s//saved/"],
+        stdin=b"keep\nother\na\n")
     add("sed", "unterminated-last-line", ["s/o/O/g"], stdin=b"foo")
 
     # Tar: compare listing, extraction to stdout, and the resulting file tree.
