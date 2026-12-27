@@ -322,6 +322,20 @@ private def SedScript.load : SedScript → IO String
       | throw (IO.userError s!"{path}: invalid UTF-8 script")
     return text
 
+/-- GNU sed recognizes a leading #n only at byte zero of the first script.
+For file sources this requires a seekable stream. Regular files redirected
+to stdin may already have been partially consumed before the command. -/
+private def sedMagicQuiet (sources : List SedScript) (scripts : List String) : IO Bool := do
+  let source :: _ := sources | return false
+  let script :: _ := scripts | return false
+  unless script.startsWith "#n" do return false
+  match source with
+  | .expression _ => return true
+  | .file file =>
+    let info ← if file == "-" then FileStat.Snapshot.info <$> FileStat.fstat 0
+      else FileStat.read file true
+    return FileStat.typeBits info.mode == 0o100000 && info.size == Int.ofNat script.utf8ByteSize
+
 private structure SedArgs where
   separate : Bool := false
   zero : Bool := false
@@ -496,7 +510,7 @@ def runSed : Applet := TextApplet.run
   let scripts ← opts.scripts.mapM SedScript.load
   let script := "\n".intercalate scripts
   let commands ← IO.ofExcept (parseSed opts.extended script)
-  let silent := opts.silent || script.startsWith "#n"
+  let silent := opts.silent || (← sedMagicQuiet opts.scripts scripts)
   if let some suffix := opts.inplace then
     if opts.files.isEmpty then throw (IO.userError "no input files")
     for file in opts.files do
