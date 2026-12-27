@@ -36,6 +36,17 @@ def copy(command, root, *flags):
     assert (result.returncode, result.stdout, result.stderr) == (0, b"", b""), (flags, result)
 
 
+def compare_copy(case, expected, actual, absent_acl=None):
+    mode, attrs = expected
+    if absent_acl:
+        # GNU cp can leave a named ACL on an overwritten file even though
+        # the source has none. Its mask can grant access to the old user.
+        # Require absence here and compare all remaining metadata with GNU.
+        assert absent_acl not in actual[1], (case, "stale ACL", actual)
+        attrs = {key: value for key, value in attrs.items() if key != absent_acl}
+    assert (mode, attrs) == actual, (case, expected, actual)
+
+
 def file_case(command, flags, overwrite, with_acl):
     with tempfile.TemporaryDirectory() as tmp:
         src, dst = Path(tmp, "src"), Path(tmp, "dst")
@@ -55,12 +66,16 @@ def file_case(command, flags, overwrite, with_acl):
         return snapshot(dst)
 
 
-for flags in (("-a",), ("-p",), ("--preserve=mode",), ("--preserve=all",),
-              ("--preserve=xattr",), ("-a", "--no-preserve=xattr"), ("-a", "--no-preserve=mode")):
-    for overwrite, with_acl in ((False, True), (True, True), (True, False)):
+for flags, preserve_mode in (
+    (("-a",), True), (("-p",), True), (("--preserve=mode",), True), (("--preserve=all",), True),
+    (("--preserve=xattr",), False), (("-a", "--no-preserve=xattr"), True),
+    (("-a", "--no-preserve=mode"), False),
+):
+    for overwrite, with_acl in ((False, True), (True, True), (True, False), (False, False)):
         expected = file_case(["cp"], flags, overwrite, with_acl)
         actual = file_case(LOCAL, flags, overwrite, with_acl)
-        assert expected == actual, (flags, overwrite, with_acl, expected, actual)
+        compare_copy((flags, overwrite, with_acl), expected, actual,
+                     ACCESS if preserve_mode and not with_acl else None)
 
 
 def tree_case(command, with_default):
@@ -81,7 +96,10 @@ def tree_case(command, with_default):
 
 
 for with_default in (True, False):
-    assert tree_case(["cp"], with_default) == tree_case(LOCAL, with_default)
+    expected_dir, expected_leaf = tree_case(["cp"], with_default)
+    actual_dir, actual_leaf = tree_case(LOCAL, with_default)
+    compare_copy(("dir", with_default), expected_dir, actual_dir, None if with_default else DEFAULT)
+    compare_copy(("leaf", with_default), expected_leaf, actual_leaf, ACCESS)
 
 
 # Changing both names at the prompt must not redirect either metadata operation.

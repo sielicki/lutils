@@ -9,6 +9,8 @@ See [the file checks](../tests/applets/check_files.py) and the dedicated
 - `cp` and `mv` accept `-t DIR` or `--target-directory=DIR` with one or more sources. Use `-T` or `--no-target-directory` to name the destination exactly. Add `-v` to report each copy or move.
 - `cp` follows source symlinks by default for ordinary copies and preserves them for recursive copies. Use `-L` to follow links, `-H` to follow only command-line links or `-P` to preserve them. `-l` hard-links regular source files into the output. New files inherit source permissions subject to the umask. Use `--no-preserve=mode` for default creation permissions. `-p` preserves modes, ownership where permitted and timestamps. `-a` also recurses and preserves regular-file hard links. Select attributes with `--preserve=mode,ownership,timestamps,links,xattr`. `--reflink=auto` can clone new files on Linux. Special files are unsupported.
   On Linux, preserving mode includes POSIX access ACLs and directory default ACLs.
+  If the source lacks an ACL, `cp` clears the corresponding destination ACL to avoid
+  granting access through a stale or inherited entry.
   `--preserve=xattr` requires copying `user.*` attributes on regular files and directories.
   `-a` and `--preserve=all` attempt the same attribute copy without failing on user attribute errors.
   The latter warns about errors other than unavailable support. Security labels, file capabilities,
