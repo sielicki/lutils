@@ -40,3 +40,13 @@ jobs:
         run: nix build --no-write-lock-file --print-build-logs .#lean-llvm
       - name: Build and run Lean applets through LLVM
         run: LEAN_LLVM_SDK="$(realpath result)" bash tests/llvm.sh
+      - name: Build every applet and check portable behavior through LLVM
+        run: |
+          export LEAN_LLVM_SDK="$(realpath result)"
+          bazel build --config=llvm --keep_going //:applets --execution_log_json_file=remaining.json
+          # The first step already compiled and linked these targets.
+          jq -es 'all(.[];
+            (.targetLabel | endswith("//:cat") or endswith("//:base64") or endswith("//:true")) | not
+          )' remaining.json
+          python3 tests/standalone.py
+          sh tests/portable.sh
