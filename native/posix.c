@@ -507,7 +507,7 @@ Result lu_du_blocks(Arg path) {
 
 // Keep partial copies private. Never resolve the destination path again after
 // exclusive creation, even for chmod or cleanup after a failed copy.
-Result lu_install_new(Arg src, Arg dest) {
+Result lu_install_new(Arg src, Arg dest, uint32_t mode, uint8_t preserve) {
     int input = open(lean_string_cstr(src), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     if (input < 0) return sys_error();
     int output = -1;
@@ -534,7 +534,15 @@ Result lu_install_new(Arg src, Arg dest) {
             pos += written;
         }
     }
-    if (fchmod(output, 0755)) goto error;
+    if (preserve) {
+#ifdef __APPLE__
+        struct timespec times[2] = {st.st_atimespec, st.st_mtimespec};
+#else
+        struct timespec times[2] = {st.st_atim, st.st_mtim};
+#endif
+        if (futimens(output, times)) goto error;
+    }
+    if (fchmod(output, mode)) goto error;
     close(input);
     return close(output) ? sys_error() : done();
 error:;

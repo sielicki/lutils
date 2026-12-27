@@ -1,9 +1,23 @@
 """Reference checks for installing new files and creating directory trees."""
 
 from command_cases import coreutils
+from corpus import Case
 
 
 CASES = [
+    Case("gnu", "install", "bootstrap-yacc", ("-Dm", "444", "liby.a", "out/lib/liby.a"),
+         files=(("liby.a", b"lib"),)),
+    Case("gnu", "install", "desktop-hook", ("-D", "-m", "444", "-t", "share/apps", "a", "b"),
+         files=(("a", b"a"), ("b", b"b"))),
+    Case("gnu", "install", "alacritty", ("-D", "a.desktop", "-t", "out/apps"),
+         files=(("a.desktop", b"data"),)),
+    Case("gnu", "install", "manual", ("-dm750", "out/share/man/man1", "out/share/man/man5")),
+    Case("gnu", "install", "preserve-mtime", ("-Dpm644", "input", "lib/file"),
+         files=(("input", b"data"),), mtimes_ns=(("input", 1234567890123456789),),
+         check_mtimes=("lib/file",)),
+    Case("gnu", "install", "long-options",
+         ("--mode=u=rw,g=r", "--target-directory=bin", "a"), files=(("a", b"x"),),
+         dirs=("bin",)),
     *coreutils("install", "empty-renamed", ("src/empty", "bin/tool"),
                files=(("src/empty", b""),), dirs=("bin",)),
     *coreutils("install", "copy-buffer-tail", ("payload", "copy"),
