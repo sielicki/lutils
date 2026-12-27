@@ -12,7 +12,8 @@ private def formatNanos (nanos : String) (width : Nat) : String :=
 give exactly the requested precision. -/
 theorem formatNanos_length (nanos : String) (width : Nat) (h : nanos.length = 9) :
     (formatNanos nanos width).length = width := by
-  simp [formatNanos] at h ⊢
+  rw [formatNanos, String.length_append, ← String.length_toList, String.toList_copy_take,
+    List.length_take, String.length_toList, h, String.length_ofList, List.length_replicate]
   omega
 
 def formatDate (seconds : Int) (nanos format : String) : Except String String := do
