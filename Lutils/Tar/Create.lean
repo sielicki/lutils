@@ -3,7 +3,13 @@ import Lutils.Tar.Options
 
 namespace Lutils.Tar
 
-@[extern "lu_tar_attributes"] private opaque attributes (name : @& String) : IO String
+private structure Attributes where
+  mode : Nat
+  uid : Nat
+  gid : Nat
+  mtime : Nat
+
+@[extern "lu_tar_attributes"] private opaque attributes (name : @& String) : IO Attributes
 @[extern "lu_readlink"] private opaque linkBytes (name : @& String) : IO ByteArray
 
 private def zeroes (count : Nat) : ByteArray := ByteArray.mk (Array.replicate count 0)
@@ -53,12 +59,9 @@ private partial def addEntry (opts : Options) (name : String) (archive : ByteArr
     IO ByteArray := do
   let path : System.FilePath := name
   let kind := (← path.symlinkMetadata).type
-  let fields := (← attributes name).splitOn " "
-  let [mode, uid, gid, stamp] := fields.map String.toNat?
-    | throw (IO.userError "invalid file attributes")
-  let some mode := mode | throw (IO.userError "invalid file mode")
+  let ⟨mode, uid, gid, stamp⟩ ← attributes name
   let mode := if opts.writable then mode ||| 146 else mode
-  let mtime := opts.mtime.getD (stamp.getD 0)
+  let mtime := opts.mtime.getD stamp
   let name := if kind == .dir && !name.endsWith "/" then name ++ "/" else name
   if opts.verbose then
     if opts.archive == "-" then IO.eprintln name else IO.println name
@@ -79,8 +82,8 @@ private partial def addEntry (opts : Options) (name : String) (archive : ByteArr
   let transformed ← opts.transform name
   if transformed.isEmpty || transformed.startsWith "/" || (transformed.splitOn "/").contains ".." then
     throw (IO.userError s!"unsafe transformed member name: {transformed}")
-  let h ← header transformed tag link mode (opts.owner.getD (uid.getD 0))
-    (opts.group.getD (gid.getD 0)) contents.size mtime
+  let h ← header transformed tag link mode (opts.owner.getD uid)
+    (opts.group.getD gid) contents.size mtime
   let mut out := archive ++ h ++ contents ++ zeroes ((512 - contents.size % 512) % 512)
   if kind == .dir then
     let children := ((← path.readDir).toList.map (·.fileName)).mergeSort

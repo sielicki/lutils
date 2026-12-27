@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """One elaboration and C compilation per module, one link per executable."""
 
+load("@host_cxx//:platform.bzl", "CXX_STANDARD")
 load("@lean_index//:platform.bzl", "DARWIN")
 
 LeanInfo = provider(fields = ["imports", "objects"])
@@ -32,7 +33,10 @@ def _object(ctx, src, stem, headers = [], system = False):
     if stem.startswith("ScalarArray"):
         args.append("-falign-loops=64")
     env = {}
-    if system:
+    if src.extension == "cpp":
+        args.extend([CXX_STANDARD or "-std=c++23", "-fno-exceptions", "-fno-rtti"])
+        env = {"LEAN_CC": "/usr/bin/c++", "PATH": "/usr/bin:/bin"}
+    elif system:
         # These sources need the host's system headers.
         env = {"LEAN_CC": "/usr/bin/cc", "PATH": "/usr/bin:/bin"}
     _run(ctx, ctx.file._leanc, "LeanObject", args, depset([src] + headers), [obj], env)
@@ -49,8 +53,8 @@ def _native(ctx):
 _native_objects = rule(
     implementation = _native,
     attrs = dict(_TOOLS, **{
-        "srcs": attr.label_list(allow_files = [".c"]),
-        "headers": attr.label_list(allow_files = [".h"]),
+        "srcs": attr.label_list(allow_files = [".c", ".cpp"]),
+        "headers": attr.label_list(allow_files = [".h", ".hpp"]),
         "system": attr.bool(),
     }),
 )
@@ -112,11 +116,12 @@ def _c_sources(ctx, entry, modules, imports):
     sources = depset([entry], transitive = [modules])
     objects = []
     for src in sources.to_list():
-        if src.extension != "c":
+        if src.extension not in ("c", "cpp"):
             continue
         path = src.short_path
         if path.startswith("../"):
             path = path.split("/", 2)[2]
+        # Preserve .cpp in the object name for target compiler selection.
         objects.append(path.removesuffix(".c") + ".o")
     manifest = ctx.actions.declare_file("commands/" + ctx.attr.command + ".rsp")
     ctx.actions.write(manifest, "\n".join(objects) + "\n")
@@ -158,7 +163,7 @@ _lean_binary = rule(
 
 def lutils_binaries(modules, libraries, applets):
     """Generate public command targets and private, shared module targets."""
-    _native_objects(name = "tar_objects", srcs = ["native/tar.c"], system = True)
+    _native_objects(name = "tar_objects", srcs = ["native/tar.c", "native/tar_attributes.cpp"], system = True)
     _native_objects(
         name = "posix_objects",
         srcs = [

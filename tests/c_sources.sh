@@ -16,14 +16,28 @@ case "$mode" in
         # Reverse order puts native/ ahead of ir/ to expose porting errors
         # early. Response files contain one whitespace-free path per line.
         sort -ru "$@" > objects.list
+        if grep -q '\.cpp\.o$' objects.list; then
+            for dialect in c++26 c++2c c++23 c++2b; do
+                if "${CXX:-c++}" "-std=$dialect" -x c++ -E /dev/null >/dev/null 2>&1; then
+                    export CXX_STD="-std=$dialect"
+                    break
+                fi
+            done
+            echo "Compiling C++ with ${CXX:-c++} ${CXX_STD:?C++23 or newer required}"
+        fi
         xargs -P 3 -n 8 sh -ec '
             for obj do
-                "${CC:-cc}" -Iinclude -std=gnu11 -DNDEBUG -Werror=implicit-function-declaration \
-                    -ffunction-sections -fdata-sections \
-                    -c "${obj%.o}.c" -o "$obj" || exit 255
+                case "$obj" in
+                    *.cpp.o)
+                        set -- "${CXX:-c++}" "$CXX_STD" -fno-exceptions -fno-rtti "${obj%.o}" ;;
+                    *)
+                        set -- "${CC:-cc}" -std=gnu11 -Werror=implicit-function-declaration "${obj%.o}.c" ;;
+                esac
+                "$@" -Iinclude -DNDEBUG -ffunction-sections -fdata-sections \
+                    -c -o "$obj" || exit 255
             done
         ' compile < objects.list
-        echo "Compiled $(wc -l < objects.list) C files for $(uname -s) with ${CC:-cc}"
+        echo "Compiled $(wc -l < objects.list) translation units for $(uname -s) with ${CC:-cc}"
         ;;
     link)
         mkdir -p bin

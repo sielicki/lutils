@@ -22,15 +22,6 @@ static Result failure(const char *message) {
 
 static Result sys_error(void) { return failure(strerror(errno)); }
 
-Result lu_tar_attributes(Arg name) {
-    struct stat st;
-    if (lstat(lean_string_cstr(name), &st)) return sys_error();
-    char buf[96];
-    snprintf(buf, sizeof buf, "%u %u %u %lld", st.st_mode & 07777,
-             (unsigned)st.st_uid, (unsigned)st.st_gid, (long long)st.st_mtime);
-    return lean_io_result_mk_ok(lean_mk_string(buf));
-}
-
 // Walk every parent relative to the descriptor already opened. O_NOFOLLOW
 // at the leaf alone would allow a symlink in a parent to escape the tree.
 static int parent_fd(char *path, char **leaf, int create) {
