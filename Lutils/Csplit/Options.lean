@@ -47,8 +47,16 @@ def parseSuffix (format : String) : Except String Suffix := do
   let invalid := if decimal then '#' else '\''
   if flags.contains invalid then throw s!"invalid flags in conversion specification: %{invalid}{conv}"
   let (after, none) := literal "" tail | throw "too many % conversion specifications in suffix"
-  return { before, after, conversion := conv, width, precision, zero := flags.contains '0',
-    left := flags.contains '-', alternate := flags.contains '#' }
+  return {
+    before := before
+    after := after
+    conversion := conv
+    width := width
+    precision := precision
+    zero := flags.contains '0'
+    left := flags.contains '-'
+    alternate := flags.contains '#'
+  }
 
 def Suffix.render (fmt : Suffix) (index : Nat) : String :=
   let base := match fmt.conversion with
@@ -118,10 +126,15 @@ def options (args : List String) : Except String Options := do
   let suffix ← match format with
     | some raw => parseSuffix raw
     | none => pure { width }
-  return { file, pattern, stem, suffix,
-    quiet := ["-s", "-q", "--silent", "--quiet"].any opts.has,
-    elide := opts.has "-z" || opts.has "--elide-empty-files",
-    suppress := opts.has "--suppress-matched" }
+  return {
+    file := file
+    pattern := pattern
+    stem := stem
+    suffix := suffix
+    quiet := ["-s", "-q", "--silent", "--quiet"].any opts.has
+    elide := opts.has "-z" || opts.has "--elide-empty-files"
+    suppress := opts.has "--suppress-matched"
+  }
 
 #guard ((parseSuffix "%%-%#06X.bin").toOption.map (·.render 42)) == some "%-0X002A.bin"
 #guard ((parseSuffix "%-5.3i%%").toOption.map (·.render 7)) == some "007  %"
