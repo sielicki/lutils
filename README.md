@@ -722,7 +722,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `users` | Yes | Basic case |
 | BusyBox | `usleep` | Yes | Behavior cases |
 | BusyBox | `uudecode` | No | — |
-| BusyBox | `uuencode` | No | — |
+| BusyBox | `uuencode` | Yes | Behavior cases |
 | BusyBox | `uuidgen` | Yes | Basic case |
 | BusyBox | `vconfig` | No | — |
 | BusyBox | `vi` | No | — |
