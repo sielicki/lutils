@@ -9,7 +9,10 @@ import tempfile
 
 
 for args in (["{printNR}"], ["{print $-1}"], ["{print $1,}"], ["{print $2"], ["{print $1} {print}"],
-             ["-F", "::", "{print}"], ["{print $0 > file}"], ["{system(\"date\")}"]):
+             ["-F", "::", "{print}"], ["{print $0 > file}"], ["{system(\"date\")}"],
+             ["-v", "9x=value", "BEGIN {print 1}"], ["-v", "x", "BEGIN {print 1}"],
+             ["BEGIN {print 1} END {s +=}"], ['BEGIN {print "unterminated}'],
+             ["NR > {print}"], ["{print 1+}"], ["{print $1} trailing"]):
     with tempfile.TemporaryFile() as records:
         records.write(b"one two\n")
         records.seek(0)
@@ -17,6 +20,16 @@ for args in (["{printNR}"], ["{print $-1}"], ["{print $1,}"], ["{print $2"], ["{
                                 capture_output=True, timeout=5)
         assert result.returncode == 1 and result.stderr and not result.stdout, result
         assert records.tell() == 0, args
+
+
+# BEGIN alone must not try to open input operands or consume stdin.
+with tempfile.TemporaryFile() as records:
+    records.write(b"unused\n")
+    records.seek(0)
+    result = subprocess.run([sys.argv[1], "awk", "BEGIN {print 42}", "-", "missing"],
+                            stdin=records, capture_output=True, timeout=5)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"42\n", b""), result
+    assert records.tell() == 0
 
 
 def first_record(stream, writer, width):
