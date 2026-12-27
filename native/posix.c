@@ -99,6 +99,37 @@ Result lu_sed_find(Arg regex, Arg line, size_t start) {
     return lean_io_result_mk_ok(bounds);
 }
 
+#include <fnmatch.h>
+
+Result lu_find_glob(Arg pattern, Arg path, uint8_t insensitive) {
+    int flags = insensitive ? FNM_CASEFOLD : 0;
+    int rc = fnmatch(lean_string_cstr(pattern), lean_string_cstr(path), flags);
+    if (rc && rc != FNM_NOMATCH) return failure("glob match failed");
+    return lean_io_result_mk_ok(lean_box(!rc));
+}
+
+Result lu_find_compile(Arg pattern, uint8_t insensitive) {
+    regex_t *re = malloc(sizeof *re);
+    if (!re) return failure("out of memory");
+    int rc = regcomp(re, lean_string_cstr(pattern), REG_EXTENDED | (insensitive ? REG_ICASE : 0));
+    if (rc) {
+        char message[256];
+        regerror(rc, re, message, sizeof message);
+        free(re);
+        return failure(message);
+    }
+    return lean_io_result_mk_ok(lean_alloc_external(&sed_regex_class, re));
+}
+
+Result lu_find_match(Arg regex, Arg path) {
+    regmatch_t match;
+    int rc = regexec(lean_get_external_data(regex), lean_string_cstr(path), 1, &match, 0);
+    if (rc && rc != REG_NOMATCH) return failure("regex match failed");
+    // find's -regex matches the entire path, including the starting point.
+    int ok = !rc && match.rm_so == 0 && (size_t)match.rm_eo == lean_string_size(path) - 1;
+    return lean_io_result_mk_ok(lean_box(ok));
+}
+
 #include <sys/stat.h>
 
 // Publish edits by rename, so other links keep pointing to the old file.
@@ -180,6 +211,24 @@ Result lu_identity(Arg field) {
 }
 
 #include <stdint.h>
+
+Result lu_find_access(Arg path, uint8_t mode) {
+    return lean_io_result_mk_ok(lean_box(access(lean_string_cstr(path), mode) == 0));
+}
+
+// Supplement Lean's FS.Metadata with the POSIX fields needed by -perm
+// and -printf. The caller selects lstat for physical and dangling links.
+Result lu_find_field(Arg path, uint8_t follow, uint8_t field) {
+    struct stat st;
+    const char *name = lean_string_cstr(path);
+    if (follow ? stat(name, &st) : lstat(name, &st)) return sys_error();
+    char buf[32];
+    if (field == 'D') snprintf(buf, sizeof buf, "%llu", (unsigned long long)st.st_dev);
+    else if (field == 'i') snprintf(buf, sizeof buf, "%llu", (unsigned long long)st.st_ino);
+    else if (field == 'm') snprintf(buf, sizeof buf, "%o", (unsigned)(st.st_mode & 07777));
+    else return number(st.st_mode & 07777);
+    return text(buf);
+}
 
 static int numeric_id(const char *s, unsigned *value) {
     if (!*s) return 0;

@@ -1,0 +1,124 @@
+import Lutils.Shared.Path
+
+namespace Lutils.Find
+
+open System (FilePath)
+
+structure Entry where
+  root : String
+  path : FilePath
+  md : IO.FS.Metadata
+  follow : Bool
+  depth : Nat
+  prune : IO.Ref Bool
+
+abbrev Test := Entry → IO Bool
+
+def always : Test := fun _ => pure true
+
+/-- Under -L, dangling links are still selectable with -type l. -/
+def targetMetadata (path : FilePath) : IO IO.FS.Metadata := do
+  match ← path.metadata.toBaseIO with
+  | .ok md => return md
+  | .error (.noFileOrDirectory ..) | .error (.inappropriateType _ 20 _) => path.symlinkMetadata
+  | .error e => throw e
+
+@[extern "lu_find_glob"] private opaque glob (pattern path : @& String)
+    (insensitive : Bool) : IO Bool
+
+private opaque RegexImpl : NonemptyType.{0}
+private def Regex := RegexImpl.type
+private instance : Nonempty Regex := RegexImpl.property
+
+@[extern "lu_find_compile"] private opaque compile (pattern : @& String)
+    (insensitive : Bool) : IO Regex
+@[extern "lu_find_match"] private opaque matchPath (regex : @& Regex) (path : @& String) : IO Bool
+@[extern "lu_find_access"] private opaque accessible (path : @& String) (mode : UInt8) : IO Bool
+@[extern "lu_find_field"] private opaque statField (path : @& String) (follow : Bool)
+    (key : UInt8) : IO String
+
+def Entry.field (e : Entry) (c : Char) : IO String :=
+  statField e.path.toString (e.follow && e.md.type != .symlink) c.toNat.toUInt8
+
+/-- The default find dialect escapes grouping and alternation, unlike ERE.
+Keep escaped dots, backslashes, and bracket expressions intact. -/
+private def emacsPattern (raw : String) : String := Id.run do
+  let mut out := ""
+  let mut escaped := false
+  let mut bracket := false
+  for c in raw.toList do
+    if !escaped && c == '\\' then
+      escaped := true
+      continue
+    let group := !bracket && (c == '(' || c == ')' || c == '|')
+    if escaped != group then out := out.push '\\'
+    if !escaped && c == '[' then bracket := true
+    if !escaped && c == ']' then bracket := false
+    escaped := false
+    out := out.push c
+  return if escaped then out.push '\\' else out
+
+def patternTest (op raw : String) (extended : Bool) : IO Test := do
+  let insensitive := op.startsWith "-i"
+  if op.endsWith "regex" then
+    let regex ← compile (if extended then raw else emacsPattern raw) insensitive
+    return fun e => matchPath regex e.path.toString
+  let full := op.endsWith "path" || op.endsWith "wholename"
+  return fun e => glob raw (if full then e.path.toString else baseNameOf e.path.toString) insensitive
+
+def kindTest (raw : String) (alternate : Bool) : IO Test := do
+  let kinds ← (raw.splitOn ",").mapM fun s => do
+    match s with
+    | "f" => pure IO.FS.FileType.file
+    | "d" => pure IO.FS.FileType.dir
+    | "l" => pure IO.FS.FileType.symlink
+    | _ => throw (IO.userError "expected f, d or l")
+  return fun e => do
+    let md ← if !alternate then pure e.md else
+      if e.follow then e.path.symlinkMetadata else targetMetadata e.path
+    return kinds.contains md.type
+
+def emptyTest : Test := fun e => do
+  if e.md.type == .dir then return (← e.path.readDir).isEmpty
+  return e.md.type == .file && e.md.byteSize == 0
+
+def accessTest (op : String) : Test := fun e =>
+  accessible e.path.toString (if op == "-readable" then 4 else if op == "-writable" then 2 else 1)
+
+def permTest (raw : String) : IO Test := do
+  let allBits := raw.startsWith "-"
+  let anyBit := raw.startsWith "/"
+  let mode := if allBits || anyBit then (raw.drop 1).copy else raw
+  if mode.isEmpty then throw (IO.userError "missing mode")
+  let mut mask := 0
+  if let [who, permissions] := mode.splitOn "=" then
+    unless who.toList.all (fun c => "augo".toList.contains c) do
+      throw (IO.userError "invalid permission class")
+    let mut bits := 0
+    for c in permissions.toList do
+      match c with
+      | 'r' => bits := bits ||| 4
+      | 'w' => bits := bits ||| 2
+      | 'x' => bits := bits ||| 1
+      | _ => throw (IO.userError "expected r, w or x")
+    let allClasses := who.isEmpty || who.contains 'a'
+    if allClasses || who.contains 'u' then mask := mask + 64 * bits
+    if allClasses || who.contains 'g' then mask := mask + 8 * bits
+    if allClasses || who.contains 'o' then mask := mask + bits
+  else
+    for c in mode.toList do
+      if c < '0' || c > '7' then throw (IO.userError "expected octal mode")
+      mask := 8 * mask + (c.toNat - '0'.toNat)
+      if mask > 4095 then throw (IO.userError "invalid mode")
+  return fun e => do
+    let some bits := (← e.field 'M').toNat? | throw (IO.userError "invalid file mode")
+    if allBits then return (bits &&& mask) == mask
+    if anyBit then return mask == 0 || (bits &&& mask) != 0
+    return bits == mask
+
+def newerTest (raw : String) (follow : Bool) : IO Test := do
+  let ref : FilePath := raw
+  let md ← if follow then targetMetadata ref else ref.symlinkMetadata
+  return fun e => pure (compare e.md.modified md.modified == .gt)
+
+end Lutils.Find
