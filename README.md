@@ -426,7 +426,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `ftpput` | No | — |
 | BusyBox | `fuser` | No | — |
 | BusyBox | `getenforce` | Yes | Behavior cases |
-| BusyBox | `getfattr` | No | — |
+| BusyBox | `getfattr` | Yes | Behavior cases |
 | BusyBox | `getopt` | Yes | Behavior cases |
 | BusyBox | `getsebool` | Yes | Behavior cases |
 | BusyBox | `getty` | No | — |
