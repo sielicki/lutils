@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+// Cygwin hides the descriptor-relative POSIX APIs in strict C++ modes.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "tar_extract.hpp"
 #include <lean/lean.h>
 
