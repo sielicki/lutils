@@ -44,18 +44,32 @@ def resolve [BEq α] (left base right : α) : Option α :=
   else if right == base || left == right then some left
   else none
 
-theorem resolve_some_iff [BEq α] [LawfulBEq α] (left base right result : α) :
-    resolve left base right = some result ↔
+/-- Resolution selects exactly the one-sided or shared edit. Distinct edits conflict. -/
+theorem resolve_spec [BEq α] [LawfulBEq α] (left base right : α) :
+    let chosen := resolve left base right
+    (∀ result, chosen = some result ↔
       (left = base ∧ right = result) ∨ (right = base ∧ left = result) ∨
-      (left = right ∧ left = result) := by
-  simp only [resolve, Bool.or_eq_true, beq_iff_eq]
-  grind
-
-/-- A line conflicts exactly when the two sides made distinct edits. -/
-theorem resolve_none_iff [BEq α] [LawfulBEq α] (left base right : α) :
-    resolve left base right = none ↔ left ≠ base ∧ right ≠ base ∧ left ≠ right := by
-  simp only [resolve, Bool.or_eq_true, beq_iff_eq]
-  grind
+      (left = right ∧ left = result)) ∧
+    (chosen = none ↔ left ≠ base ∧ right ≠ base ∧ left ≠ right) := by
+  unfold resolve
+  split
+  next unchanged =>
+    have same := eq_of_beq unchanged
+    subst left
+    by_cases rightSame : right = base
+    · subst right; simp
+    · simp [rightSame, Ne.symm rightSame]
+  next changed =>
+    rw [beq_iff_eq] at changed
+    split
+    next agree =>
+      simp only [Bool.or_eq_true, beq_iff_eq] at agree
+      rcases agree with rfl | rfl <;> simp [changed]
+    next disagree =>
+      simp only [Bool.or_eq_true, beq_iff_eq] at disagree
+      have rightChanged : right ≠ base := fun eq => disagree (.inl eq)
+      have distinct : left ≠ right := fun eq => disagree (.inr eq)
+      simp [changed, rightChanged, distinct]
 
 inductive Plan where
   | whole (lines : Array String)
