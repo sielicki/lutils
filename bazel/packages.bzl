@@ -14,7 +14,7 @@ _SUMMARY = "Standalone Unix utilities written in Lean"
 def lutils_c_sources():
     """Package C inputs independently of the build host's objects and libraries."""
     for name, srcs in [
-        ("c_sources", [":command_sources", "@lean//:lean-version"]),
+        ("c_sources", [":command_sources", "@lean//:lean-version", "LICENSE"]),
         ("sdk_headers", ["@lean//:headers"]),
     ]:
         pkg_files(

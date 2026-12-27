@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """One elaboration and C compilation per module, one link per executable."""
 
-LeanInfo = provider(fields = ["imports", "objects", "sources"])
-_NativeInfo = provider(fields = ["sources"])
+LeanInfo = provider(fields = ["imports", "objects"])
 
 _TOOLS = {
     "_lean": attr.label(default = "@lean//:bin/lean", allow_single_file = True, cfg = "exec"),
@@ -42,7 +41,7 @@ def _native(ctx):
                for src in ctx.files.srcs]
     return [
         DefaultInfo(files = depset(objects)),
-        _NativeInfo(sources = depset(ctx.files.srcs + ctx.files.headers)),
+        OutputGroupInfo(c_sources = depset(ctx.files.srcs + ctx.files.headers)),
     ]
 
 _native_objects = rule(
@@ -84,12 +83,12 @@ def _module(ctx):
     imports = [dep.imports for dep in deps]
     outputs, c = _compile(ctx, src, stem, imports, ctx.attr.split, ctx.files.data)
     obj = _object(ctx, c, stem)
-    native_sources = [target[_NativeInfo].sources for target in ctx.attr.native_objects]
+    sources = [t[OutputGroupInfo].c_sources for t in ctx.attr.deps + ctx.attr.native_objects]
     return [
         DefaultInfo(files = depset(outputs + [obj])),
+        OutputGroupInfo(c_sources = depset([c], transitive = sources)),
         LeanInfo(
             imports = depset(outputs, transitive = imports),
-            sources = depset([c], transitive = native_sources + [dep.sources for dep in deps]),
             objects = depset([obj] + ctx.files.native_objects, transitive = [dep.objects for dep in deps]),
         ),
     ]
@@ -99,7 +98,7 @@ _lean_module = rule(
     attrs = dict(_TOOLS, **{
         "src": attr.label(allow_single_file = [".lean"]),
         "deps": attr.label_list(providers = [LeanInfo]),
-        "native_objects": attr.label_list(providers = [_NativeInfo]),
+        "native_objects": attr.label_list(),
         "data": attr.label_list(allow_files = True),
         "split": attr.bool(),
     }),
@@ -141,7 +140,7 @@ def main (args : List String) : IO UInt32 :=
     ] + [obj.path for obj in objects.to_list()], objects, [exe])
     result = [DefaultInfo(executable = exe)]
     if not ctx.attr.variant:
-        result.append(_c_sources(ctx, c, dep.sources))
+        result.append(_c_sources(ctx, c, ctx.attr.module[OutputGroupInfo].c_sources))
     return result
 
 _lean_binary = rule(
