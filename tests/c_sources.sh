@@ -13,20 +13,25 @@ case "$mode" in
         if [ "$#" = 0 ]; then
             set -- commands/*.rsp
         fi
-        sort -u "$@" > objects.list
-        while IFS= read -r obj; do
-            src=${obj%.o}.c
-            "${CC:-cc}" -Iinclude -std=gnu11 -DNDEBUG -fPIC -Werror=implicit-function-declaration \
-                -c "$src" -o "$obj"
-        done < objects.list
+        # Reverse order puts native/ ahead of ir/ to expose porting errors
+        # early. Response files contain one whitespace-free path per line.
+        sort -ru "$@" > objects.list
+        xargs -P 3 -n 8 sh -ec '
+            for obj do
+                "${CC:-cc}" -Iinclude -std=gnu11 -DNDEBUG -Werror=implicit-function-declaration \
+                    -c "${obj%.o}.c" -o "$obj" || exit 255
+            done
+        ' compile < objects.list
         echo "Compiled $(wc -l < objects.list) C files for $(uname -s) with ${CC:-cc}"
         ;;
     link)
-        # leanc supplies the *target* library paths and system link flags.
+        # These two ELF targets use the shared libraries in the target SDK.
+        # Link directly so the target never needs to run a Lean executable.
         mkdir -p bin
         for manifest in commands/*.rsp; do
             name=${manifest##*/}
-            "${LEANC:-leanc}" -leanshared "@$manifest" -o "bin/${name%.rsp}"
+            "${CC:-cc}" "@$manifest" -o "bin/${name%.rsp}" -L"$LEAN_SYSROOT/lib/lean" \
+                -lInit_shared -lleanshared_3 -lleanshared_2 -lleanshared_1 -lleanshared -lm -pthread
         done
         echo "Linked $(ls bin | wc -l) commands on $(uname -sm)"
 
