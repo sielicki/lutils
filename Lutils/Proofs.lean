@@ -14,7 +14,7 @@ import Lutils.Shared.Mode
 import Lutils.Shared.Posix
 import Lutils.Shared.ProofGuard
 import Lutils.Shared.Rpm
-import Lutils.Shared.Tftp.Session
+import Lutils.Shared.Tftp.Reassembly
 import Lutils.Tar.Member
 import Lutils.Unzip.Main
 import Lutils.Uudecode.Main
@@ -84,3 +84,6 @@ open scoped Lutils
 #guard_proofs Lutils.Tftp.duplicate_never_delivered
 #guard_proofs Lutils.Tftp.advance_progress
 #guard_proofs Lutils.Tftp.old_ack_wait
+#guard_proofs Lutils.Tftp.deliver_exact
+#guard_proofs Lutils.Tftp.reassemble_prefix
+#guard_proofs Lutils.Tftp.transfer_roundtrip

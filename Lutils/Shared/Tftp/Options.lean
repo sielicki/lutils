@@ -41,7 +41,7 @@ def accepts (dir : Direction) (key : String) (asked actual : Nat) : Bool :=
   match key with
   | "blksize" => (blockSize asked).isSome && (blockSize actual).isSome && actual ≤ asked
   | "timeout" => (seconds actual).isSome && actual == asked
-  | "tsize" => if dir == .read then asked == 0 else actual == asked
+  | "tsize" => if dir = .read then asked == 0 else actual == asked
   | "windowsize" => 1 ≤ asked && asked ≤ 65535 && actual == 1
   | _ => false
 
