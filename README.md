@@ -6,7 +6,7 @@ executable and a fixed entry point.
 
 ## Build on Linux
 
-Install Bazelisk as `bazel`, a system C compiler and Linux development headers.
+Install Bazelisk as `bazel`, system C and C++ compilers and Linux development headers.
 Bazel downloads the pinned Lean SDK and source dependencies. To build only
 `cat` and the modules it imports, run
 
@@ -23,10 +23,10 @@ The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
 The [Bazel rules](bazel/lean.bzl) invoke `lean` and `leanc` directly.
 They share module outputs across targets and link each executable separately.
 The [module definition](MODULE.bazel) pins the Linux and macOS SDKs and Lean source
-archives. The native helpers use the host C compiler. Remote execution is
-unsupported.
+archives. Native bindings use the host C compiler and, for tar, C++26
+with a C++23 fallback. Remote execution is unsupported.
 
-For another target, run `bazel build //:c_sources` and use its C compiler
+For another target, run `bazel build //:c_sources` and use its compilers
 and Lean runtime. See the [cross-compilation instructions](docs/portability.md)
 for the archive layout and the status of each platform.
 
@@ -377,7 +377,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `dirname` | Yes | GNU suite; uutils cases; GNU/uutils corpus; NetBSD cases |
 | BusyBox | `dmesg` | Yes | Basic case |
 | BusyBox | `dnsd` | No | — |
-| BusyBox | `dnsdomainname` | No | — |
+| BusyBox | `dnsdomainname` | Yes | Behavior cases |
 | BusyBox | `dos2unix` | Yes | Behavior cases |
 | BusyBox | `dpkg` | No | — |
 | BusyBox | `dpkg-deb` | No | — |
@@ -386,7 +386,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `dumpleases` | No | — |
 | BusyBox | `echo` | Yes | uutils cases; GNU/uutils corpus |
 | BusyBox | `ed` | No | — |
-| BusyBox | `egrep` | No | — |
+| BusyBox | `egrep` | Yes | Behavior cases |
 | BusyBox | `eject` | No | — |
 | BusyBox | `env` | Yes | Basic case |
 | BusyBox | `envdir` | No | — |
@@ -479,7 +479,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `killall5` | No | — |
 | BusyBox | `klogd` | No | — |
 | BusyBox | `last` | Yes | Basic case |
-| BusyBox | `less` | No | — |
+| BusyBox | `less` | Yes | Behavior cases |
 | BusyBox | `link` | Yes | GNU/uutils corpus |
 | BusyBox | `linux32` | No | — |
 | BusyBox | `linux64` | No | — |

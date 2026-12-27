@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.UnixTime
 import Lutils.Shared.Substitution
+import Lutils.Shared.Compression
 
 namespace Lutils.Tar
 
@@ -23,7 +24,7 @@ structure Options where
   directory : Option String := none
   stdout : Bool := false
   verbose : Bool := false
-  codec : UInt8 := 0
+  codec : Compression := .raw
   auto : Bool := false
   writable : Bool := false
   mtime : Option Nat := none
@@ -39,24 +40,12 @@ def Options.transform (opts : Options) (original : String) : IO String := do
     if let some result ← sedReplace name t.regex t.replacement t.replaceAll then name := result
   return name
 
-/-- Filter identifiers match native/tar.c. -/
-private def archiveSuffix (name : String) : UInt8 :=
-  if name.endsWith ".gz" || name.endsWith ".tgz" then 1
-  else if name.endsWith ".bz2" || name.endsWith ".tbz2" || name.endsWith ".tbz" then 2
-  else if name.endsWith ".xz" || name.endsWith ".txz" then 3
-  else if name.endsWith ".zst" then 4
-  else 0
-
-def compression (data : ByteArray) : UInt8 :=
-  let magic := (data.extract 0 6).toList
-  if [0x1f, 0x8b].isPrefixOf magic then 1
-  else if [66, 90, 104].isPrefixOf magic then 2
-  else if magic == [0xfd, 55, 122, 88, 90, 0] then 3
-  else if [0x28, 0xb5, 0x2f, 0xfd].isPrefixOf magic then 4
-  else 0
-
-@[extern "lu_tar_filter"] opaque filterBytes (data : @& ByteArray)
-    (codec : UInt8) (encode : Bool) : IO ByteArray
+private def archiveSuffix (name : String) : Compression :=
+  if name.endsWith ".gz" || name.endsWith ".tgz" then .gzip
+  else if name.endsWith ".bz2" || name.endsWith ".tbz2" || name.endsWith ".tbz" then .bzip2
+  else if name.endsWith ".xz" || name.endsWith ".txz" then .xz
+  else if name.endsWith ".zst" then .zstd
+  else .raw
 
 private def shortOption (arg : String) : String :=
   match arg with
@@ -98,7 +87,7 @@ def parse (args : List String) : IO Options := do
       opts := {opts with writable := true}
       continue
     if arg == "--zstd" then
-      opts := {opts with codec := 4}
+      opts := {opts with codec := .zstd}
       continue
     let mut option := arg
     if ["--mtime", "--transform", "--owner", "--group"].contains arg then
@@ -134,9 +123,9 @@ def parse (args : List String) : IO Options := do
           opts := {opts with action := c}
       | 'O' => opts := {opts with stdout := true}
       | 'v' => opts := {opts with verbose := true}
-      | 'z' => opts := {opts with codec := 1}
-      | 'j' => opts := {opts with codec := 2}
-      | 'J' => opts := {opts with codec := 3}
+      | 'z' => opts := {opts with codec := .gzip}
+      | 'j' => opts := {opts with codec := .bzip2}
+      | 'J' => opts := {opts with codec := .xz}
       | 'a' => opts := {opts with auto := true}
       | 'f' | 'C' =>
           let mut value := ""
