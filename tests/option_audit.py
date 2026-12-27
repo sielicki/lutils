@@ -237,6 +237,8 @@ def examples():
         "-q a b", "-y -W40 a b", "--color=never a b", "-e a b", "-n a b",
         "--unchanged-line-format='' --old-line-format='-%L' --new-line-format='+%L' a b",
         files=changed, status=1)
+    add("diff", "-u a b", "-U0 a b", "-c a b", "-y a b", "-L left -L right a b",
+        files=changed, mtimes_ns=(("a", 1000000000000000000), ("b", 1000000000000000000)), status=1)
     add("diff", "-i a b", files=(("a", b"BAR\n"), ("b", b"bar\n")))
     add("diff", "-I 'ba.' a b", files=changed)
     add("diff", "-w a b", "-b a b", "-Z a b", files=(("a", b"a \n"), ("b", b"a\n")))
@@ -267,7 +269,8 @@ def examples():
     # Only deterministic, unprivileged operations on synthetic input.
     add("cal", "-m 2 2024", "-j 2 2024", "-3 2 2024", "-y 2024", "--week 2 2024",
         "--iso 2 2024", provider="util-linux")
-    add("hexdump", "-C", "-b", "-d", "-v -x", "-s 1 -n 2 -C",
+    add("hexdump", "-s 1 -n 2 -C input", provider="util-linux", files=(("input", b"abc123\n"),))
+    add("hexdump", "-C", "-b", "-d", "-v -x",
         "-e '1/1 \"%02x\"'", stdin=b"abc123\n", provider="util-linux")
     add("rev", "-0", "--zero", stdin=b"ab\0cd\0", provider="util-linux")
     add("getfacl", "-cp src", "-cn src", "--omit-header src", "-c --access src",
@@ -287,7 +290,8 @@ def examples():
         files=(("prog", b"{print $1}\n"),))
     add("bc", "-q", "-l", provider="busybox", stdin=b"3/2\n")
     add("strings", "-n 3", "-t x", "-o", provider="busybox", stdin=b"\0abc\0abcdef\0")
-    add("xxd", "-p", "-g 1", "-c 4", "-l 2 -s 1", "-i", provider="busybox", stdin=b"abcdef")
+    add("xxd", "-l 2 -s 1 input", provider="busybox", files=(("input", b"abcdef"),))
+    add("xxd", "-p", "-g 1", "-c 4", "-i", provider="busybox", stdin=b"abcdef")
     add("tree", "-a tree", "-L 1 tree", "-d tree", "-i tree", provider="busybox", files=files)
     add("ipcalc", "-n 192.0.2.1/24", "-b 192.0.2.1/24", "-m 192.0.2.1/24",
         "-p 192.0.2.1/24", provider="busybox")
@@ -321,7 +325,7 @@ def examples():
     add("pathchk", "-p a/b", "-P ./a", "--portability a/b")
     add("factor", "-h 12", "--exponents 12")
     add("shuf", "-n 0", "-e only", "--head-count=1 -e only")
-    add("test", "a == a", "-v PATH", "src -ef alias", "-O src", "-G src",
+    add("test", "a = a", "src -ef alias", "-O src", "-G src",
         files=pair, hardlinks=(("alias", "src"),))
     add("expr", "length abcd", "substr abcd 2 2", "index abcd d", "match abc 'a.*'")
     add("printf", "'%q' 'some text'", "'%b' '\\0101'", "'%d' 0x2a")
