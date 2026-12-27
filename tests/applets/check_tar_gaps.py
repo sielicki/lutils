@@ -123,6 +123,76 @@ with tempfile.TemporaryDirectory() as tmp:
             assert folder.stat().st_mtime == 42
             folder.chmod(0o755)
 
+    # Strip directory headers and hard-link sources, but keep relative symlink text.
+    stripped = root / "stripped"
+    stripped.mkdir()
+    extract(applet, stripped, "-", "--strip-components=1", data=source_archive(tarfile.PAX_FORMAT))
+    item = stripped / ("x" * 132)
+    assert item.read_bytes() == binary and not (stripped / "src").exists()
+    assert (stripped / "hard").samefile(item)
+    assert os.readlink(stripped / "sym") == item.name
+
+    # The original and final paths must both be safe. Stripping must never
+    # replace a file, even if an ancestor is a symlink to an outside tree.
+    for name in ["../escaped", "src/../escaped", "src/alias/escaped", "src/flat"]:
+        extract(applet, work, "-", "--strip=1", data=archive(name), status=1)
+    for rule in ["s,^src/,../,", "s,^src/,/,", "s,^src/,alias/,"]:
+        extract(applet, work, "-", "--transform=" + rule, data=archive("src/escaped"), status=1)
+    assert (work / "flat").read_bytes() == b"keep"
+    assert not (outside / "escaped").exists() and not (work / "escaped").exists()
+    assert not (root / "escaped").exists()
+
+    # A stripped link loses a parent. A hard-link target must refer to the
+    # selected original file, even if another file has the same stripped name.
+    for kind, target in [(tarfile.SYMTYPE, "../outside"), (tarfile.LNKTYPE, "omit/item")]:
+        dest = root / ("links-" + kind.decode())
+        dest.mkdir()
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as out:
+            out.addfile(tarfile.TarInfo("pkg/item"))
+            out.addfile(tarfile.TarInfo("omit/item"))
+            link = tarfile.TarInfo("pkg/link")
+            link.type, link.linkname = kind, target
+            out.addfile(link)
+        extract(applet, dest, "-", "--strip=1", "--exclude=omit", data=buf.getvalue(), status=1)
+        assert (dest / "item").is_file() and not os.path.lexists(dest / "link")
+
+    # Dot aliases share a normalized archive name but can land at different
+    # paths. Hard links must refer to the exact destination after stripping.
+    dots = root / "dots"
+    dots.mkdir()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as out:
+        for name, value in [("pkg/item", b"first"), ("./pkg/item", b"second")]:
+            item = tarfile.TarInfo(name)
+            item.size = len(value)
+            out.addfile(item, io.BytesIO(value))
+        link = tarfile.TarInfo("pkg/hard")
+        link.type, link.linkname = tarfile.LNKTYPE, "pkg/item"
+        out.addfile(link)
+    extract(applet, dots, "-", "--strip=1", data=buf.getvalue())
+    assert (dots / "hard").samefile(dots / "item")
+    assert (dots / "hard").read_bytes() == b"first"
+    assert (dots / "pkg/item").read_bytes() == b"second"
+
+    # A top-level directory must not be a symlink or be traversed by a link.
+    extract(applet, work, "-", "--one-top-level=alias", data=archive("escaped"), status=1)
+    assert not (outside / "escaped").exists()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as out:
+        out.addfile(tarfile.TarInfo("out/item"))
+        link = tarfile.TarInfo("bad")
+        link.type, link.linkname = tarfile.SYMTYPE, "../out/item"
+        out.addfile(link)
+    extract(applet, work, "-", "--one-top-level=out", data=buf.getvalue(), status=1)
+    assert (work / "out/item").exists() and not os.path.lexists(work / "out/bad")
+
+    # File lists are data, never an alternative way to direct filesystem access.
+    for contents in [b"-C ../outside\n", b"", b" \n"]:
+        (work / "members").write_bytes(contents)
+        extract(applet, work, "-", "-Tmembers", data=archive("escaped"), status=1)
+        assert not (outside / "escaped").exists() and not (work / "escaped").exists()
+
     # Normalize descriptor lookups and hard-link sources, preserving symlink text.
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as out:

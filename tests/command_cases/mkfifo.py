@@ -2,9 +2,19 @@
 """FIFO creation and path handling against GNU and uutils."""
 
 from command_cases import coreutils
+from corpus import Case
 
 
 CASES = [
+    Case("gnu", "mkfifo", "mode-octal", ("--mode=640", "pipe")),
+    Case("gnu", "mkfifo", "mode-symbolic", ("-m", "u=rw,g=r", "pipe")),
+    Case("gnu", "mkfifo", "mode-copy", ("-mg=u,o=,a+X", "one", "two")),
+    Case("gnu", "mkfifo", "mode-last", ("one", "-m888", "--mode", "660", "--", "-two")),
+    Case("gnu", "mkfifo", "mode-zero", ("-m=000", "private")),
+    Case("gnu", "mkfifo", "invalid-mode", ("one", "--mode=888", "two")),
+    Case("gnu", "mkfifo", "special-bits", ("-m", "u+s", "pipe")),
+    Case("gnu", "mkfifo", "existing-targets", ("-m666", "kept", "alias", "new"),
+         files=(("kept", b"unchanged"),), modes=(("kept", 0o600),), links=(("alias", "kept"),)),
     *coreutils("mkfifo", "sibling-directories", ("in/pipe", "out/pipe", "pipe"),
                dirs=("in", "out"), files=(("in/keep", b"unchanged"),)),
     *coreutils("mkfifo", "single-dash", ("-",)),

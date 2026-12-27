@@ -2,8 +2,10 @@
 import Lutils.Shared.FileStat
 import Lutils.Shared.Filesystem
 import Lutils.Shared.Glob
+import Lutils.Shared.LocalTime
 import Lutils.Shared.Path
 import Lutils.Shared.Regex
+import Lutils.Shared.UnixTime
 
 namespace Lutils.Find
 
@@ -182,5 +184,59 @@ def newerTest (raw : String) (follow : Bool) : IO Test := do
   let ref : FilePath := raw
   let md ← if follow then targetMetadata ref else ref.symlinkMetadata
   return fun e => pure (compare e.md.modified md.modified == .gt)
+
+/-- Compare both halves of the file identity, with the same link policy as
+-newer. A dangling reference can still match its own link under -L. -/
+def sameFileTest (raw : String) (follow : Bool) : IO Test := do
+  let dereference ← if follow then do
+      pure ((← targetMetadata raw).type != .symlink)
+    else pure false
+  let ref ← FileStat.read raw dereference
+  return fun e => do
+    let st ← e.stat
+    return st.device == ref.device && st.inode == ref.inode
+
+private def wallSeconds (t : LocalTime) : Option Int := do
+  if hm : 1 ≤ t.month ∧ t.month ≤ 12 then
+    if hd : 1 ≤ t.day ∧ t.day ≤ 31 then
+      let date ← Std.Time.PlainDate.ofYearMonthDay? (.ofInt t.year)
+        (.ofNat t.month hm) (.ofNat t.day hd)
+      return date.toEpochDay.toInt * 86400 + t.hour * 3600 + t.minute * 60 + t.second
+    else none
+  else none
+
+/-- Interpret unzoned calendar dates in the local time zone. Recheck the
+offset at the resulting instant to account for daylight-saving transitions. -/
+private def cutoffNanos (raw : String) : IO Int := do
+  let some (.fixed wall) := (UnixTime.parse (raw ++ " UTC")).toOption
+    | return (← UnixTime.resolve raw).toNanos
+  let mut instant := wall.seconds
+  for _ in [:3] do
+    let some localSec := wallSeconds (← LocalTime.ofSeconds instant.toInt64)
+      | throw (IO.userError "invalid local date")
+    if localSec == wall.seconds then return instant * 1000000000 + wall.nanos.val
+    instant := instant + (wall.seconds - localSec)
+  throw (IO.userError "nonexistent local time")
+
+private def modifiedNanos (mtime : IO.FS.SystemTime) : Int :=
+  mtime.sec * 1000000000 + mtime.nsec.toNat
+
+/-- Converting to nanoseconds preserves the strict ordering of normalized
+timestamps, including times before the Unix epoch. -/
+private theorem newerThan_iff (stamp : UnixTime) (t : IO.FS.SystemTime)
+    (valid : t.nsec.toNat < 1000000000) :
+    stamp.toNanos < modifiedNanos t ↔
+      stamp.seconds < t.sec ∨ stamp.seconds = t.sec ∧ stamp.nanos.val < t.nsec.toNat := by
+  unfold modifiedNanos UnixTime.toNanos
+  have bound := stamp.nanos.isLt
+  omega
+
+#guard modifiedNanos ⟨1, 1⟩ == 1000000001
+#guard 1000000001 < modifiedNanos ⟨1, 2⟩
+#guard modifiedNanos ⟨-1, 999999999⟩ == -1
+
+def newerTimeTest (raw : String) : IO Test := do
+  let cutoff ← cutoffNanos raw
+  return fun e => pure (decide (cutoff < modifiedNanos e.md.modified))
 
 end Lutils.Find

@@ -14,6 +14,11 @@ def touch(*args):
     assert result.returncode == 0 and not result.stdout and not result.stderr, result
 
 
+def timestamps(path):
+    info = path.lstat()
+    return info.st_atime_ns, info.st_mtime_ns
+
+
 with tempfile.TemporaryDirectory() as work:
     path = Path(work, "input")
     path.write_bytes(b"keep")
@@ -64,3 +69,33 @@ with tempfile.TemporaryDirectory() as work:
                                 capture_output=True, timeout=10)
         assert result.returncode == 1 and result.stderr and not result.stdout, result
         assert path.stat().st_mtime_ns == before
+
+    stamp = 1600000000123456789
+    date = "@1600000000.123456789"
+    for word in ("atime", "access", "use", "mtime", "modify"):
+        os.utime(path, ns=old)
+        touch("--time=" + word, "-d", date, path)
+        expected = (old[0], stamp) if word in ("mtime", "modify") else (stamp, old[1])
+        assert timestamps(path) == expected, word
+
+    # Read link timestamps before any readlink call can update their atime.
+    link = Path(work, "link")
+    link.symlink_to(path.name)
+    os.utime(path, ns=old)
+    os.utime(link, ns=old, follow_symlinks=False)
+    touch("-h", "--time", "use", "-d", date, link)
+    assert timestamps(link) == (stamp, old[1])
+    assert timestamps(path) == old
+
+    dangling = Path(work, "dangling")
+    dangling.symlink_to("absent")
+    touch("-hr", link, dangling)
+    assert timestamps(dangling) == (stamp, old[1])
+    absent = Path(work, "absent")
+    assert not absent.exists()
+
+    # A missing operand is an error under -h, but later links still get updated.
+    result = subprocess.run([sys.argv[1], "touch", "--no-dereference", "-d", date,
+                             absent, dangling], capture_output=True, timeout=10)
+    assert result.returncode == 1 and b"absent" in result.stderr and not result.stdout, result
+    assert not absent.exists() and timestamps(dangling) == (stamp, stamp)

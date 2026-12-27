@@ -18,4 +18,9 @@ CASES = [
     busybox("unzip", "deflated", ("-p", "b.zip", "sub/name"),
             files=(("b.zip", archive(ZIP_DEFLATED)),)),
     busybox("unzip", "test", ("-tq", "c.zip"), files=(("c.zip", archive(ZIP_DEFLATED)),)),
+    busybox("unzip", "list", ("-l", "z.zip"), files=(("z.zip", archive(ZIP_STORED)),)),
+    busybox("unzip", "list-quiet", ("-ql", "z.zip"), files=(("z.zip", archive(ZIP_DEFLATED)),)),
+    busybox("unzip", "extract-quiet", ("-q", "z.zip"), files=(("z.zip", archive(ZIP_STORED)),)),
+    busybox("unzip", "extract-selected", ("z.zip", "sub/name"),
+            files=(("z.zip", archive(ZIP_DEFLATED)),)),
 ]

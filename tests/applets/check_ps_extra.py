@@ -14,7 +14,11 @@ def parent_pid(pid):
 
 selected = parent_pid(os.getpid())
 assert selected.returncode == 0, selected
-assert selected.stdout == f"{os.getppid()}\n", selected
+reference = subprocess.check_output(
+    ["ps", "-p", str(os.getpid()), "-o", "ppid="], text=True, timeout=15,
+)
+assert selected.stdout == reference, (selected, reference)
+assert selected.stdout.lstrip(" ") == f"{os.getppid()}\n", selected
 assert selected.stderr == "", selected
 
 missing = parent_pid(999999999)

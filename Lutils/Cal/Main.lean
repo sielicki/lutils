@@ -1,7 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-/- Usage: cal [-m | --monday] [[MONTH] YEAR]
-   Display the current UTC month, a given month, or a year of stacked months.
-   Weeks begin on Sunday by default and on Monday with -m or --monday. -/
+/- Gregorian calendars with Sunday or Monday week starts. -/
 import Lutils.Shared.Calendar
 import Lutils.Shared.Cli
 
@@ -10,21 +8,29 @@ namespace Cal
 
 structure Period where
   year : Nat
-  months : List Nat
+  month : Option Nat := none
+  deriving DecidableEq
+
+structure Layout where
+  mondayFirst : Bool := false
+  ordinal : Bool := false
+  weeks : Bool := false
+  three : Bool := false
+  yearly : Bool := false
   deriving DecidableEq
 
 private def checkedPeriod (year : Nat) (month : Option Nat := none) : Except String Period := do
-  if year == 0 || year > 9999 then throw "invalid month or year"
-  match month with
-  | none => return ⟨year, List.range' 1 12⟩
-  | some m =>
-    if m == 0 || m > 12 then throw "invalid month or year"
-    return ⟨year, [m]⟩
+  if year == 0 || year > 9999 || month.any (fun m => m == 0 || m > 12) then
+    throw "invalid month or year"
+  return ⟨year, month⟩
 
 open scoped TextApplet in
-/-- Leave the period unspecified until the caller reads the clock. -/
-def options (args : List String) : Except String (Bool × Option Period) := do
-  let opts ← cli% args ["-m", "--monday"]
+/-- Leave the period unspecified until the caller reads the clock.
+`--iso` selects the proleptic Gregorian calendar already used by this applet.
+The separate `-m` option switches the first weekday and week numbering. -/
+def options (args : List String) : Except String (Layout × Option Period) := do
+  let opts ← cli% args ["-m", "--monday", "-j", "--julian", "-w", "--week",
+                         "-3", "--three", "-y", "--year", "--iso"]
   let period ← match opts.operands with
     | [] => pure none
     | [y] => do some <$> checkedPeriod (← TextApplet.parseNatural y)
@@ -32,7 +38,11 @@ def options (args : List String) : Except String (Bool × Option Period) := do
       let month ← TextApplet.parseNatural m
       some <$> checkedPeriod (← TextApplet.parseNatural y) (some month)
     | _ => throw "expected month and year"
-  return (opts.has "-m" || opts.has "--monday", period)
+  return ({ mondayFirst := opts.has "-m" || opts.has "--monday"
+            ordinal := opts.has "-j" || opts.has "--julian"
+            weeks := opts.has "-w" || opts.has "--week"
+            three := opts.has "-3" || opts.has "--three"
+            yearly := opts.has "-y" || opts.has "--year" }, period)
 
 def current (seconds : Int) : Except String Period :=
   let date := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / 86400))
@@ -77,44 +87,114 @@ theorem Grid.day_eq_some_iff (g : Grid) (slot day : Nat) :
   unfold Grid.day?
   split <;> simp <;> omega
 
-def Grid.row (g : Grid) (week : Nat) : String :=
+/-- Count rows from the week containing January 1. ISO week 1 contains
+January 4, so the first and last rows can belong to a different ISO year. -/
+private def isoWeek (year row : Nat) : Nat :=
+  let jan := (grid true 1 year).weekday
+  let first := (jan + 3) / 7
+  let next := (jan + (monthSizes year).sum + 3) / 7
+  if row < first then
+    -- The preceding year had 53 weeks if January 1 falls on Friday,
+    -- or on Saturday following a leap year.
+    if jan == 4 || (jan == 5 && (monthSizes (year - 1)).sum == 366)
+    then 53 else 52
+  else if row ≥ next then 1
+  else row + 1 - first
+
+theorem january_fourth (year : Nat) :
+    isoWeek year (((grid true 1 year).weekday + 3) / 7) = 1 := by
+  dsimp only [isoWeek]
+  split
+  · omega
+  · split <;> omega
+
+def Grid.row (g : Grid) (week : Nat) (offset : Nat := 0) (digits : Nat := 2) : String :=
   let cells := (List.range 7).map fun column =>
     let day := g.day? (week * 7 + column)
-    padLeft 2 ' ' ((day.map toString).getD "")
+    padLeft digits ' ' ((day.map fun d => toString (offset + d)).getD "")
   " ".intercalate cells
 
-def heading (mondayFirst : Bool) (month year : Nat) : String :=
-  let title := Calendar.monthName month ++ " " ++ padLeft 4 '0' (toString year)
-  let header := if mondayFirst then "Mo Tu We Th Fr Sa Su" else "Su Mo Tu We Th Fr Sa"
-  -- util-linux gives the extra space to the left.
-  let gap := header.length - title.length
-  let centered := TextApplet.spaces ((gap + 1) / 2) ++ title ++ TextApplet.spaces (gap / 2)
-  centered ++ "\n" ++ header ++ "\n"
+private def centered (width : Nat) (title : String) : String :=
+  let gap := width - title.length
+  TextApplet.spaces ((gap + 1) / 2) ++ title ++ TextApplet.spaces (gap / 2)
 
-#guard options ["-m"] = .ok (true, none)
-#guard options ["--monday", "2", "2000"] = .ok (true, some ⟨2000, [2]⟩)
-#guard options ["2024"] = .ok (false, some ⟨2024, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]⟩)
+private def Layout.width (layout : Layout) : Nat :=
+  (if layout.ordinal then 27 else 20) + (if layout.weeks then 3 else 0)
+
+/-- A month index counts from January of year zero. Adjacent months then
+stay consecutive even when a three-month view crosses a year boundary. -/
+private def monthLines (layout : Layout) (index : Nat) : List String :=
+  let year := index / 12
+  let month := index % 12 + 1
+  let title := Calendar.monthName month ++
+    if layout.yearly then "" else " " ++ padLeft 4 '0' (toString year)
+  let days := if layout.mondayFirst then ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    else ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  let digits := if layout.ordinal then 3 else 2
+  let header := (if layout.weeks then "   " else "") ++
+    " ".intercalate (days.map fun d => (d.take digits).copy)
+  let g := grid layout.mondayFirst month year
+  let before := ((monthSizes year).take (month - 1)).sum
+  let firstRow := (before + (grid layout.mondayFirst 1 year).weekday) / 7
+  let weeks := (List.range 6).map fun week =>
+    let cells := g.row week (if layout.ordinal then before else 0) digits
+    if !layout.weeks then cells
+    else if week * 7 ≥ g.weekday + g.days then "   " ++ cells
+    else
+      let row := firstRow + week
+      let number := if layout.mondayFirst then isoWeek year row else row + 1
+      padLeft 2 ' ' (toString number) ++ " " ++ cells
+  centered layout.width title :: header :: weeks
+
+private def threeMonths (layout : Layout) (start : Nat) : String :=
+  let gap := if layout.yearly then "   " else "  "
+  let join := List.zipWith (fun (a b : String) => a ++ gap ++ b)
+  let lines := join (monthLines layout start)
+    (join (monthLines layout (start + 1)) (monthLines layout (start + 2)))
+  "\n".intercalate lines ++ "\n"
+
+def render (layout : Layout) (period : Period) : String :=
+  let jan := period.year * 12
+  let selected := jan + (period.month.getD 1 - 1)
+  if layout.yearly then
+    let heading := centered (3 * layout.width + 6) (padLeft 4 '0' (toString period.year))
+    let rows := if layout.three then threeMonths layout (jan - 1) else
+      String.join ((List.range 4).map fun q => threeMonths layout (jan + 3 * q))
+    heading ++ "\n\n" ++ rows
+  else if layout.three then threeMonths layout (selected - 1)
+  else
+    -- Preserve the stacked month format for a bare year.
+    let months := if period.month.isSome then [selected] else List.range' jan 12
+    String.join (months.map fun m => "\n".intercalate (monthLines layout m) ++ "\n")
+
+#guard options ["-m"] = .ok ({ mondayFirst := true }, none)
+#guard options ["--monday", "2", "2000"] = .ok ({ mondayFirst := true }, some ⟨2000, some 2⟩)
+#guard options ["2024"] = .ok ({}, some ⟨2024, none⟩)
 #guard options ["0"] = .error "invalid month or year"
 #guard options ["13", "2000"] = .error "invalid month or year"
 #guard options ["13", "bad"] = .error "invalid number: 'bad'"
 #guard options ["--", "-m"] = .error "invalid number: '-m'"
 #guard options ["1", "2", "3"] = .error "expected month and year"
-#guard current (-1) = .ok ⟨1969, [12]⟩
+#guard current (-1) = .ok ⟨1969, some 12⟩
 #guard grid false 2 1900 == ⟨4, 28⟩
 #guard (grid true 2 2000).row 4 == "28 29" ++ TextApplet.spaces 15
 #guard (grid false 1 2000).row 5 == "30 31" ++ TextApplet.spaces 15
+#guard isoWeek 2021 0 == 53 && isoWeek 2021 1 == 1
+#guard isoWeek 2024 52 == 1
+#guard (grid false 2 2024).row 4 31 3 == " 56  57  58  59  60" ++ TextApplet.spaces 8
 
 end Cal
 
-def runCal : Applet := TextApplet.run "cal [-m | --monday] [[MONTH] YEAR]" fun args => do
-  let (mondayFirst, requested) ← IO.ofExcept (Cal.options args)
+def runCal : Applet := TextApplet.run "cal [-m] [-j] [-w] [-3] [-y] [--iso] [[MONTH] YEAR]" fun args => do
+  let (layout, requested) ← IO.ofExcept (Cal.options args)
   let period ← match requested with
-    | some period => pure period
     | none => do IO.ofExcept (Cal.current (← Calendar.now))
-  for month in period.months do
-    putStr (Cal.heading mondayFirst month period.year)
-    let grid := Cal.grid mondayFirst month period.year
-    for week in [:6] do putStr (grid.row week ++ "\n")
+    | some period => do
+      if layout.three && !layout.yearly && period.month.isNone then
+        let today ← IO.ofExcept (Cal.current (← Calendar.now))
+        pure { period with month := today.month }
+      else pure period
+  putStr (Cal.render layout period)
   return exitOk
 
 /-- Standalone entry point for `cal`. -/

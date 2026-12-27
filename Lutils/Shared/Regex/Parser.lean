@@ -154,7 +154,8 @@ private def branchEnd : List Char → Bool
 /-- Parse the C-locale byte syntax used by sed, tar and find. The explicit
 stack assigns capture numbers on opening and permits references only after
 closing. In BRE, a caret and dollar are anchors only at branch boundaries. -/
-def parse (pattern : String) (extended insensitive : Bool) : Except String (Expr × Nat) := do
+def parse (pattern : String) (extended insensitive : Bool) (emacs : Bool := false) :
+    Except String (Expr × Nat) := do
   let bytes := pattern.toUTF8.data.toList.takeWhile (· != 0)
   let mut rest := bytes.map fun b => Char.ofNat b.toNat
   let mut frame : Frame := {}
@@ -168,6 +169,10 @@ def parse (pattern : String) (extended insensitive : Bool) : Except String (Expr
     rest := more
     -- These operators are escaped in basic syntax and bare in extended syntax.
     let op := quoted != extended
+    -- GNU tac uses Emacs syntax. Groups and alternation are escaped, + and ?
+    -- are bare, braces are literal, and dot excludes newline.
+    let quantifyOp := if emacs then !quoted && (c == '+' || c == '?')
+      else op && (c == '+' || c == '?' || c == '{')
     if op && c == '(' then
       groups := groups + 1
       stack := (groups, frame) :: stack
@@ -183,7 +188,7 @@ def parse (pattern : String) (extended insensitive : Bool) : Except String (Expr
         frame := frame.push (literal insensitive c)
     else if op && c == '|' then
       frame := { branches := frame.branch :: frame.branches }
-    else if (!quoted && c == '*') || (op && (c == '+' || c == '?' || c == '{')) then
+    else if (!quoted && c == '*') || quantifyOp then
       let (next, tail) ← quantify frame c rest extended
       frame := next
       rest := tail
@@ -198,7 +203,7 @@ def parse (pattern : String) (extended insensitive : Bool) : Except String (Expr
     else if c == '$' && (extended || branchEnd rest) then
       frame := frame.push (.anchor .endLine)
     else if c == '.' then
-      frame := frame.push (.byte (· != 0))
+      frame := frame.push (.byte (· != (if emacs then 10 else 0)))
     else frame := frame.push (literal insensitive c)
   unless stack.isEmpty do throw "Unmatched ( or \\("
   return (frame.finish, groups)

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-/- Byte-oriented POSIX search shared by sed, tar and find. -/
+/- Byte-oriented regular expression search. -/
 import Lutils.Shared.Regex.Parser
 import Std.Data.HashSet
 
@@ -19,6 +19,7 @@ structure Program where
   private code : Array Op
   private entry : Nat
   private insensitive : Bool
+  private multiline : Bool
   private references : List Nat
   captures : Nat
   deriving Inhabited
@@ -57,24 +58,25 @@ private def emit (expr : Expr) (next : Nat) (code : Array Op) : Nat × Array Op 
       else
         (gate, code.modify gate fun _ => .counted lower upper entry next)
 
-def compile (pattern : String) (extended insensitive : Bool) : Except String Program := do
-  let (expr, groups) ← parse pattern extended insensitive
+def compile (pattern : String) (extended insensitive : Bool) (emacs : Bool := false) :
+    Except String Program := do
+  let (expr, groups) ← parse pattern extended insensitive emacs
   let (entry, code) := emit expr 0 #[.accept]
   let mut references : List Nat := []
   for op in code do
     if let .reference slot _ := op then
       unless references.contains slot do references := slot :: (slot + 1) :: references
-  return { code, entry, insensitive, references, captures := min 9 groups }
+  return { code, entry, insensitive, references, multiline := emacs, captures := min 9 groups }
 
 private def wordAt (input : ByteArray) (i : Nat) : Bool :=
   if h : i < input.size then word input[i] else false
 
-private def holds (input : ByteArray) (i : Nat) (kind : Anchor) : Bool :=
+private def holds (input : ByteArray) (i limit : Nat) (multiline : Bool) (kind : Anchor) : Bool :=
   let before := i > 0 && wordAt input (i - 1)
-  let after := wordAt input i
+  let after := i < limit && wordAt input i
   match kind with
-  | .beginLine => i == 0
-  | .endLine => i == input.size
+  | .beginLine => i == 0 || (multiline && input[i - 1]? == some 10)
+  | .endLine => i == limit || (multiline && input[i]? == some 10)
   | .boundary => before != after
   | .nonBoundary => before == after
   | .beginWord => !before && after
@@ -138,14 +140,14 @@ private abbrev StateKey := Nat × List Counter × Nat × List Nat
 /-- Walk byte positions in order. An earlier start has priority over any
 new search at the same position. Follow non-consuming instructions before
 advancing the frontier, and retain all paths that can improve the winner. -/
-private def run (re : Program) (input : ByteArray) (offset : Nat) (anchored : Bool) :
-    Option Hit := Id.run do
+private def run (re : Program) (input : ByteArray) (offset : Nat) (anchored : Bool)
+    (limit : Nat := input.size) : Option Hit := Id.run do
   let missing := input.size + 1
   let initial := Array.replicate (2 * re.captures) missing
   let mut marks := Array.replicate re.code.size 0
   let mut arriving : List Thread := []
   let mut best : Option Hit := none
-  for pos in [offset:input.size + 1] do
+  for pos in [offset:limit + 1] do
     if best.isNone && (!anchored || pos == offset) then
       arriving := { pc := re.entry, start := pos, slots := initial } :: arriving
     let mut pending := arriving.reverse
@@ -172,10 +174,11 @@ private def run (re : Program) (input : ByteArray) (offset : Nat) (anchored : Bo
         let hit : Hit := ⟨t.start, pos, t.slots⟩
         best := some (match best with | none => hit | some old => prefer old hit)
       | .byte test next =>
+        if pos == limit then continue
         if h : pos < input.size then
           if test input[pos] then arriving := { t with pc := next } :: arriving
       | .anchor kind next =>
-        if holds input pos kind then pending := { t with pc := next } :: pending
+        if holds input pos limit re.multiline kind then pending := { t with pc := next } :: pending
       | .save slot next =>
         if h : slot < t.slots.size then
           pending := { t with pc := next, slots := t.slots.set slot pos h } :: pending
@@ -190,6 +193,7 @@ private def run (re : Program) (input : ByteArray) (offset : Nat) (anchored : Bo
         if a == b then
           pending := { t with pc := next } :: pending
         else
+          if pos == limit then continue
           let some expected := input[a + t.progress]? | continue
           let some actual := input[pos]? | continue
           if fold re.insensitive expected != fold re.insensitive actual then continue
@@ -221,6 +225,16 @@ def Program.find (re : Program) (input : ByteArray) (offset : Nat) : Array Nat :
 offsets as `find`. A failed prefix never starts a search further on. -/
 def Program.matchPrefix (re : Program) (input : ByteArray) : Array Nat :=
   bounds input (run re input 0 true)
+
+/-- Match at one absolute byte offset within a prefix. Bounding the search
+preserves the preceding context for anchors without copying the prefix. -/
+def Program.matchEnd? (re : Program) (input : ByteArray) (start limit : Nat) : Option Nat :=
+  (run re input start true (min input.size limit)).map (·.stop)
+
+#guard match compile "^a+$" false false (emacs := true) with
+  | .ok re => re.matchEnd? "x\naaab".toUTF8 2 5 == some 5 &&
+      re.matchEnd? "x\naaab".toUTF8 2 6 == none
+  | .error _ => false
 
 def Program.matches (re : Program) (input : ByteArray) : Bool :=
   (run re input 0 true).any fun hit => hit.stop == input.size

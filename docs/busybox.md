@@ -21,8 +21,13 @@ Check the modes below before substituting one in a script.
 
 ## Archives and compression
 
-Use `-c` with named files. These filters write to standard output and keep
-the inputs. They buffer data in memory. For example, after building
+Use `-c` with named files to write to standard output and keep the inputs.
+Without `-c`, gzip and bzip2 filters write a new file beside each regular,
+single-link input and remove the input on success. Use `-k` to keep it.
+Publishing the result requires hard links and refuses existing destinations.
+Use trusted directories because the final identity check and removal are
+separate operations. The filters buffer data in memory.
+For example, after building
 `//:gzip` and `//:gunzip`, run
 
 ```sh
@@ -36,7 +41,8 @@ bazel-bin/bin/gzip -c README.md | bazel-bin/bin/gunzip -c | cmp - README.md
 | `xz`, `lzma` | Compress XZ or LZMA-alone streams. Use `-d` to decode or `-t` to test them. |
 | `unxz`, `unlzma` | Decode XZ or LZMA-alone streams. |
 | `zcat`, `bzcat`, `xzcat`, `lzcat` | Decode the corresponding format to standard output without an explicit `-c`. |
-| `ar`, `cpio`, `unzip` | List or print ar members with `t` and `p`, list or stream newc members with `-t` and `-i --to-stdout`, or read ZIP archives with `-p` and `-t`. No extraction to disk. |
+| `ar`, `cpio` | List or print ar members with `t` and `p`, or list or stream newc members with `-t` and `-i --to-stdout`. No extraction to disk. |
+| `unzip` | List with `-l`, print with `-p`, or verify with `-t`. A named ZIP archive extracts into the current directory by default. Use `-q` for quiet extraction. Only regular files and directories are supported. Extraction refuses existing files, symlinks and unsafe member paths. |
 | `rpm2cpio` | Stream a compressed RPM payload after checking header bounds and cpio magic. This does not verify package signatures. |
 
 The [Lean codecs](../Lutils/Compression/) operate on byte arrays. They
@@ -50,7 +56,8 @@ larger files than other implementations.
 
 | Commands | Supported uses |
 | --- | --- |
-| `tree`, `which`, `getopt` | Walk directories, search PATH, or parse short options. |
+| `tree`, `which` | Walk directories or search PATH. |
+| `getopt` | Parse short options and `-l` long options. Use `name:` for required arguments or `name::` for optional ones. Long names accept letters, digits, hyphens, underscores and dots. |
 | `fsync`, `readahead`, `fallocate` | Flush files, request read-ahead, or allocate a byte range. Allocation preserves existing contents. |
 | `getfattr`, `setfattr`, `lsattr` | Inspect extended attributes, set or remove text values under `user.*`, or list Linux inode flags. |
 | `envdir`, `envuidgid` | Start a command with variables from files or with UID and GID environment variables. The latter keeps the caller's credentials. |
