@@ -1,17 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Usage: getfacl [-a|--access] [-c|--omit-header] [-p|--absolute-names] [--] FILE... -/
-import Lutils.Shared.Posix
+import Lutils.Shared.Acl
 
 namespace Lutils
 
 open Posix
-
-private structure AclHeader where
-  owner : String
-  group : String
-  flags : String
-
-@[extern "lu_getfacl_header"] private opaque aclHeader (path : @& String) : IO AclHeader
 
 private def aclDisplayName (path : String) : String :=
   let name := if path.startsWith "./" then (path.drop 1).toString else path
@@ -37,13 +30,13 @@ def runGetfacl : Applet := command "getfacl [-acp] [--] FILE..." fun args => do
       | _ => invalid s!"unsupported option '{option}'"
   let warned ← IO.mkRef false
   forPaths (files ++ rest) fun path => do
-    let acl ← accessAcl path ""
+    let acl ← Acl.text path false false
     if !absolute && path.startsWith "/" && !(← warned.get) then
       IO.eprintln "getfacl: Removing leading '/' from absolute path names"
       warned.set true
     if !compact then
       let name := if absolute then path else aclDisplayName path
-      let header ← aclHeader path
+      let header ← Acl.header path
       IO.println s!"# file: {name}"
       IO.println s!"# owner: {header.owner}"
       IO.println s!"# group: {header.group}"
