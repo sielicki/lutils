@@ -30,8 +30,10 @@ CASES = [
     *coreutils("split", "extra-suffix", ("-l2", "--additional-suffix=.txt"), stdin=LINES),
     *coreutils("split", "custom-width", ("-a3", "-b2", "-", "p-"), stdin=b"a\0bc\xff"),
     *coreutils("split", "hex-lines", ("-x", "-l1"), stdin=b"data\n" * 17),
-    Case("gnu", "split", "hex-start", ("--hex-suffixes=e", "-b1K", "--suffix-length=3"),
-         stdin=b"x" * 2050),
+    # GNU 9.12 misreads initial a-f digits. Start at 9 and count through f to 10.
+    # check_split.py covers a letter in the starting value directly.
+    Case("gnu", "split", "hex-start", ("--hex-suffixes=9", "-b1K", "--suffix-length=3"),
+         stdin=b"x" * (7 * 1024 + 2)),
     Case("gnu", "split", "grow-suffix", ("-d", "-b1"), stdin=bytes(range(92))),
     Case("gnu", "split", "record-separator", ("-t", ":", "-l1"), stdin=b"abc::d\ne:f"),
     Case("gnu", "split", "zero-separator", (r"--separator=\0", "-l2"), stdin=b"a\0\0b\nc\0d"),

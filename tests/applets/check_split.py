@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Output collisions must preserve existing files, including symlink targets."""
+"""Check exclusive output creation and hexadecimal starts with letter digits."""
 
 from pathlib import Path
 import subprocess
@@ -21,3 +21,13 @@ with tempfile.TemporaryDirectory() as work:
         assert (root / "part-01.bin").is_symlink()
         assert (root / "keep").read_bytes() == b"untouched"
         (root / "part-00.bin").unlink()
+
+    data = b"a" * 1024 + b"b" * 1024 + b"cd"
+    result = subprocess.run(
+        [binary, "split", "--hex-suffixes=e", "-b1K", "--suffix-length=3"],
+        input=data, capture_output=True, cwd=root, check=True, timeout=10,
+    )
+    assert not result.stdout and not result.stderr
+    assert {p.name: p.read_bytes() for p in root.glob("x*")} == {
+        "x00e": data[:1024], "x00f": data[1024:2048], "x010": data[2048:],
+    }
