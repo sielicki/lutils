@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Shared copy operations. -/
+import Lutils.Shared.Backup
 import Lutils.Shared.Common
 import Lutils.Shared.CopyFile
 import Lutils.Shared.CopyXattr
@@ -128,15 +129,23 @@ theorem CopyMode.permissions_changed_owner (mode : CopyMode) (source mask : Nat)
 #guard CopyMode.permissions .defaults 0o700 0o022 true true == 0o755
 
 /-- The hard-link table spans all operands in a single cp invocation. -/
+abbrev CopyHardLinks := Std.HashMap String (FilePath × CopyFile.Stat)
+
 structure CopyAttributes where
   mode : CopyMode := .masked
   linkSource : Bool := false
   owner : Bool := false
   timestamps : Bool := false
   xattrs : CopyXattrs := .skip
-  hardLinks : Option (IO.Ref (Std.HashMap String FilePath)) := none
+  hardLinks : Option (IO.Ref CopyHardLinks) := none
   cloneAuto : Bool := false
   verbose : Bool := false
+  force : Bool := false
+  removeDestination : Bool := false
+  backup : Backup := .off
+
+private def CopyAttributes.replaceEntry (attrs : CopyAttributes) : Bool :=
+  attrs.removeDestination || attrs.backup.enabled
 
 private def sameCopyOwner (src dst : CopyFile.Stat) : Bool :=
   src.uid == dst.uid && src.gid == dst.gid
@@ -147,9 +156,9 @@ private def applyCopyMode (src dst : CopyFile.Stat) (fd : UInt32) (mode : CopyMo
   CopyFile.setMode fd bits.toUInt32
 
 private def finishCopy (prog : String) (dest : FilePath) (src : CopyFile.Stat)
-    (input fd : UInt32) (created : Bool) (attrs : CopyAttributes) : IO Unit := do
+    (input fd : UInt32) (created : Bool) (attrs : CopyAttributes) : IO CopyFile.Stat := do
   let mut dst ← CopyFile.stat fd
-  unless dst.regular || dst.directory do return
+  unless dst.regular || dst.directory do return dst
   attrs.xattrs.copy prog dest.toString input fd
   if attrs.owner && !sameCopyOwner src dst then
     src.applyOwner (.inl fd)
@@ -161,56 +170,168 @@ private def finishCopy (prog : String) (dest : FilePath) (src : CopyFile.Stat)
     if attrs.mode == .preserve then CopyXattrs.copyAcls input fd dst.directory
     applyCopyMode src dst fd attrs.mode
   if attrs.timestamps then src.applyTimes (.inl fd)
+  return dst
 
 @[extern "lu_cp_symlink"] private opaque createCopyLink
     (target : @& ByteArray) (path : @& String) : IO Bool
 @[extern "lu_mv_same_file"] private opaque sameLinkEntry
     (src dst : @& String) (followSource : Bool) : IO Bool
 
-private def reportCopy (prog : String) (src dst : FilePath) (dir : Bool := false) : IO Unit := do
+private def reportCopy (prog : String) (src dst : FilePath) (dir : Bool := false)
+    (saved : Option FilePath := none) (removed : Bool := false) : IO Unit := do
   let unicode ← unicodeLocale
   let target := shellQuotePath dst.toString unicode
   if prog == "mv" && dir then
     IO.println s!"created directory {target}"
   else
+    if removed then IO.println s!"removed {target}"
     let action := if prog == "mv" then "copied " else ""
-    IO.println s!"{action}{shellQuotePath src.toString unicode} -> {target}"
+    let suffix := match saved with
+      | none => ""
+      | some path => s!" (backup: {shellQuotePath path.toString unicode})"
+    IO.println s!"{action}{shellQuotePath src.toString unicode} -> {target}{suffix}"
+
+private def sameIdentity (a b : CopyFile.Stat) : Bool :=
+  a.device == b.device && a.inode == b.inode
+
+private def checkEntry (path : FilePath) (expected : CopyFile.Stat)
+    (follow : Bool := false) : IO Unit := do
+  unless sameIdentity expected (← CopyFile.statPath path.toString follow) do
+    throw (IO.userError s!"'{path}' changed during copy")
+
+private def discardEntry (path : FilePath) (expected : CopyFile.Stat) : IO Unit := do
+  if let .ok found ← (CopyFile.statPath path.toString false).toBaseIO then
+    if sameIdentity expected found then IO.FS.removeFile path
+
+private abbrev CreateEntry := FilePath → IO (Option CopyFile.Stat)
+
+/-- Stage a complete replacement before moving the old entry. Refuse a
+destination swap during an interactive prompt or while writing the copy. -/
+private def replaceCopyEntry (src dst : FilePath) (source expected : CopyFile.Stat)
+    (backup : Backup) (create : CreateEntry) : IO (Option FilePath × CopyFile.Stat) := do
+  if expected.directory then throw (IO.userError "Is a directory")
+  checkEntry src source source.regular
+  checkEntry dst expected
+  let suffix := hexEncode (← IO.getRandomBytes 16)
+  let tmp := dst.parent.getD "." / s!".lutils-cp-{suffix}"
+  let some staged ← create tmp | throw (IO.userError "File exists")
+  try
+    checkEntry src source source.regular
+    checkEntry dst expected
+    checkEntry tmp staged
+    let saved ← backup.moveAside src dst
+    if backup.enabled then
+      if saved.isNone then throw (IO.userError "destination changed during copy")
+      try
+        checkEntry tmp staged
+        IO.FS.renameIfNew tmp dst
+      catch e =>
+        Backup.restore saved dst
+        throw e
+    else IO.FS.rename tmp dst
+    return (saved, staged)
+  catch e =>
+    discardEntry tmp staged
+    throw e
 
 private def copyLinkEntry (prog : String) (src dst : FilePath) (source : IO.FS.Metadata)
-    (policy : CopyPolicy) (update verbose : Bool) (create : FilePath → IO Bool) : IO UInt32 := do
-  if ← create dst then
-    if verbose then reportCopy prog src dst
+    (policy : CopyPolicy) (update : Bool) (attrs : CopyAttributes)
+    (create : CreateEntry) : IO UInt32 := do
+  let original ← CopyFile.statPath src.toString (source.type == .file)
+  if (← create dst).isSome then
+    if attrs.verbose then reportCopy prog src dst
     return exitOk
   if policy == .noClobber then return exitOk
   let dest ← dst.symlinkMetadata
   -- Never replace the source entry or its regular-file referent.
-  if ← sameLinkEntry src.toString dst.toString (source.type == .file || dest.type != .symlink) then
+  if (← sameLinkEntry src.toString dst.toString false) ||
+      (← sameLinkEntry src.toString dst.toString true) then
     reportError prog s!"'{src}' and '{dst}' are the same file"
     return exitFail
   if update && compare source.modified dest.modified != .gt then return exitOk
+  let expected ← CopyFile.statPath dst.toString false
   if !(← confirmIf (policy == .interactive) s!"{prog}: overwrite '{dst}'? ") then
     return exitFail
-  -- Stage the replacement beside dst. Never unlink dst or write through it.
-  let suffix := hexEncode (← IO.getRandomBytes 16)
-  let tmp := dst.parent.getD "." / s!".lutils-cp-{suffix}"
-  unless ← create tmp do throw (IO.userError "File exists")
-  try
-    IO.FS.rename tmp dst
-  catch e =>
-    IO.FS.removeFile tmp
-    throw e
-  if verbose then reportCopy prog src dst
+  let (saved, _) ← replaceCopyEntry src dst original expected attrs.backup create
+  if attrs.verbose then reportCopy prog src dst false saved
   return exitOk
 
 /-- Archive aliases link to a prior destination. Only -l links to the source. -/
-private def linkToPrior (prior dst : FilePath) : IO Bool := do
+private def linkToPrior (prior : FilePath) (expected : CopyFile.Stat) (dst : FilePath) :
+    IO (Option CopyFile.Stat) := do
+  checkEntry prior expected
   try
     IO.FS.hardLink prior dst
-    return true
   catch e =>
     if let .alreadyExists .. := e then
-      return ← sameLinkEntry prior.toString dst.toString false
+      return if ← sameLinkEntry prior.toString dst.toString false then some expected else none
     throw e
+  checkEntry dst expected
+  return some expected
+
+/-- Distinct names in the same directory can be hard links. Compare the
+parent directories too, so a directory symlink cannot disguise a self-copy. -/
+private def sameCopyName (src dst : FilePath) : IO Bool := do
+  if baseNameOf src.toString != baseNameOf dst.toString then return false
+  let a ← CopyFile.statPath (src.parent.getD ".").toString true
+  let b ← CopyFile.statPath (dst.parent.getD ".").toString true
+  return sameIdentity a b
+
+/-- Only explicit entry replacement may split a hard link. Never remove the
+source name itself or its referent when the source was a symbolic link. -/
+private def canReplace (replace sameName sameFile sourceLink : Bool) (links : Nat) : Bool :=
+  !sameName && (!sameFile || (replace && !sourceLink && links > 1))
+
+private theorem canReplace_preserves_source (replace sameName sameFile sourceLink : Bool)
+    (links : Nat) (h : canReplace replace sameName sameFile sourceLink links = true) :
+    sameName = false ∧ (sameFile = true → replace = true ∧ sourceLink = false ∧ links > 1) := by
+  cases sameFile
+  · simpa [canReplace] using h
+  · simpa [canReplace, and_assoc] using h
+
+#guard canReplace true false true false 2
+#guard !canReplace false false true false 2
+#guard !canReplace true true true false 2
+#guard !canReplace true false true true 2
+
+private def writeCopy (prog : String) (dst : FilePath) (attrs : CopyAttributes)
+    (source : CopyFile.Stat) (input output : UInt32) (created : Bool) : IO CopyFile.Stat := do
+  let cloned ← if attrs.cloneAuto && created then CopyFile.tryClone input output else pure false
+  unless cloned do CopyFile.transfer input output
+  finishCopy prog dst source input output created attrs
+
+private inductive CopyResult where
+  | stop (code : UInt32)
+  | copied (target : CopyFile.Stat) (backup : Option FilePath) (removed : Bool)
+
+/-- A failed open with -f may replace a regular target. In particular it
+must not turn a dangling symlink into a new file at either path. -/
+private def replaceRegular (prog : String) (src dst : FilePath) (policy : CopyPolicy)
+    (update : Bool) (attrs : CopyAttributes) (source : CopyFile.Stat)
+    (input : UInt32) : IO CopyResult := do
+  let expected ← CopyFile.statPath dst.toString false
+  let target ← if attrs.replaceEntry then pure expected else CopyFile.statPath dst.toString true
+  if !attrs.replaceEntry && !target.regular then throw (IO.userError "expected a regular file")
+  let sameFile := sameIdentity source target
+  let sourceLink := (← src.symlinkMetadata).type == .symlink
+  unless canReplace attrs.replaceEntry (← sameCopyName src dst) sameFile sourceLink source.links do
+    reportError prog s!"'{src}' and '{dst}' are the same file"
+    return .stop exitFail
+  if update && (sameFile || inspectCopyTarget source target true == .current) then return .stop exitOk
+  if !(← confirmIf (policy == .interactive) s!"{prog}: overwrite '{dst}'? ") then
+    return .stop exitFail
+  let (saved, staged) ← replaceCopyEntry src dst source expected attrs.backup fun tmp => do
+    let some fd ← CopyFile.create tmp.toString | return none
+    let identity ← (CopyFile.stat fd).toBaseIO
+    try
+      let written ← Descriptor.withFd fd (checkClose := true) fun output => do
+        if let .error e := identity then throw e
+        writeCopy prog dst attrs source input output true
+      return some written
+    catch e =>
+      if let .ok original := identity then discardEntry tmp original
+      throw e
+  return .copied staged saved saved.isNone
 
 /-- Create new files exclusively. On a collision, open without truncating and
 check the handles we will actually use, including for recursive copies. -/
@@ -221,35 +342,59 @@ private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
     let key := if attrs.hardLinks.isSome && source.links > 1 then
       s!"{source.device}:{source.inode}" else ""
     if let some table := attrs.hardLinks then
-      if let some prior := (← table.get)[key]? then
-        return ← copyLinkEntry prog src dst (← src.metadata) policy update attrs.verbose (linkToPrior prior)
+      if let some (prior, expected) := (← table.get)[key]? then
+        -- A later operand may have replaced a previously copied destination.
+        -- Never link this source to the new occupant of that name.
+        if let .ok current ← (CopyFile.statPath prior.toString false).toBaseIO then
+          if sameIdentity expected current then
+            return ← copyLinkEntry prog src dst (← src.metadata) policy update attrs
+              (linkToPrior prior expected)
     let opened ← CopyFile.create dst.toString
     if opened.isNone && policy == .noClobber then return exitOk
-    let fd ← match opened with
-      | some fd => pure fd
-      | none => CopyFile.openExisting dst.toString
+    let mut dest := opened
+    if opened.isNone && !attrs.replaceEntry then
+      match ← (CopyFile.openExisting dst.toString).toBaseIO with
+      | .ok fd => dest := some fd
+      | .error e =>
+          if update then
+            let target ← CopyFile.statPath dst.toString true
+            if inspectCopyTarget source target true == .current then return exitOk
+          unless attrs.force do throw e
     -- A cross-device move may delete its source once we report success.
-    let earlyExit : Option UInt32 ← Descriptor.withFd fd (checkClose := true) fun output => do
-      if opened.isNone then
-        let target := inspectCopyTarget (← CopyFile.stat input) (← CopyFile.stat output) update
-        if target == .sameFile then
-          reportError prog s!"'{src}' and '{dst}' are the same file"
-          return some exitFail
-        if target == .current then return some exitOk
-        if !(← confirmIf (policy == .interactive) s!"{prog}: overwrite '{dst}'? ") then
-          return some exitFail
-        if target == .regular then CopyFile.truncate output
-      let cloned ← if attrs.cloneAuto && opened.isSome then CopyFile.tryClone input output else pure false
-      unless cloned do CopyFile.transfer input output
-      finishCopy prog dst source input output opened.isSome attrs
-      return none
-    if let some status := earlyExit then return status
-    if attrs.verbose then reportCopy prog src dst
-    if !key.isEmpty then
-      if let some table := attrs.hardLinks then
-        let dest ← IO.FS.realPath dst
-        table.modify (·.insert key dest)
-    return exitOk
+    let result : CopyResult ← match dest with
+      | none => replaceRegular prog src dst policy update attrs source input
+      | some fd => Descriptor.withFd fd (checkClose := true) fun output => do
+          if opened.isNone then
+            let destination ← CopyFile.stat output
+            let target := inspectCopyTarget (← CopyFile.stat input) destination update
+            if target == .sameFile then
+              reportError prog s!"'{src}' and '{dst}' are the same file"
+              return .stop exitFail
+            if target == .current then return .stop exitOk
+            if policy == .interactive then
+              unless ← confirmIf true s!"{prog}: overwrite '{dst}'? " do return .stop exitFail
+              -- Keep both original descriptors across renames, but never
+              -- truncate a file newly installed at the input name.
+              if let .ok now ← (CopyFile.statPath src.toString true).toBaseIO then
+                if sameIdentity now destination then throw (IO.userError "source changed during copy")
+            if target == .regular then
+              if let some table := attrs.hardLinks then
+                -- An in-place overwrite keeps its inode but changes the data.
+                table.modify fun entries => entries.filter fun _ prior =>
+                  !sameIdentity prior.2 destination
+              CopyFile.truncate output
+          let written ← writeCopy prog dst attrs source input output opened.isSome
+          return .copied written none false
+    match result with
+    | .stop code => return code
+    | .copied written saved removed =>
+        if attrs.verbose then reportCopy prog src dst false saved removed
+        if !key.isEmpty then
+          if let some table := attrs.hardLinks then
+            let dest ← IO.FS.realPath dst
+            checkEntry dest written
+            table.modify (·.insert key (dest, written))
+        return exitOk
 
 private def copyDirectory (prog : String) (src dst : FilePath) (follow created : Bool)
     (attrs : CopyAttributes) (children : IO UInt32) : IO UInt32 := do
@@ -272,7 +417,7 @@ private def copyDirectory (prog : String) (src dst : FilePath) (follow created :
     let source ← CopyFile.stat input
     Descriptor.withFd (← CopyFile.openDirectory dst.toString) fun output => do
       let status ← children
-      finishCopy prog dst source input output created attrs
+      discard <| finishCopy prog dst source input output created attrs
       return status
 
 partial def copyRecursive (prog : String) (src dst : FilePath)
@@ -290,16 +435,22 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
         if md.type == .symlink && links != .reject then
           let source ← CopyFile.statPath src.toString false
           let target := (← Filesystem.readLinkBytes src.toString).push 0
-          return ← copyLinkEntry prog src dst md policy update attrs.verbose fun path => do
-            unless ← createCopyLink target path.toString do return false
-            if attrs.owner then source.applyOwner (.inr path.toString)
-            if attrs.timestamps then source.applyTimes (.inr path.toString)
-            return true
+          return ← copyLinkEntry prog src dst md policy update attrs fun path => do
+            unless ← createCopyLink target path.toString do return none
+            let staged ← CopyFile.statPath path.toString false
+            try
+              if attrs.owner then source.applyOwner (.inr path.toString)
+              if attrs.timestamps then source.applyTimes (.inr path.toString)
+              return some staged
+            catch e =>
+              discardEntry path staged
+              throw e
         if md.type == .file && attrs.linkSource then
           -- A source link shares metadata. Applying copy attributes here would
           -- change the caller's original file.
           let prior ← if follow then IO.FS.realPath src else pure src
-          return ← copyLinkEntry prog src dst md policy update attrs.verbose (linkToPrior prior)
+          let expected ← CopyFile.statPath prior.toString false
+          return ← copyLinkEntry prog src dst md policy update attrs (linkToPrior prior expected)
         if md.type == .dir && !recursive then
           reportError prog s!"-r not specified; omitting directory '{src}'"
           return exitFail
@@ -314,8 +465,10 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
           match classifyCopyTarget source (← prospectiveRealPath dst) md.type with
           | some .sameFile =>
               if policy == .noClobber && md.type == .file then return exitOk
-              reportError prog s!"'{src}' and '{dst}' are the same file"
-              return exitFail
+              -- Explicit replacement checks the entry, not its referent.
+              unless md.type == .file && attrs.replaceEntry do
+                reportError prog s!"'{src}' and '{dst}' are the same file"
+                return exitFail
           | some .insideSource =>
               reportError prog s!"cannot copy '{src}' into itself, '{dst}'"
               return exitFail
