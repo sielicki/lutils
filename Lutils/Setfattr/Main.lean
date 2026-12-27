@@ -1,10 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.TextApplet
+import Lutils.Shared.Xattr
 
 namespace Lutils
-
-@[extern "lu_setfattr"] private opaque changeAttribute
-    (path key : @& String) (value : @& Option String) (noFollow : Bool) : IO Unit
 
 def runSetfattr : Applet :=
   TextApplet.run "setfattr [-h] (-n NAME [-v VALUE] | -x NAME) FILE..." fun args => do
@@ -17,10 +15,10 @@ def runSetfattr : Applet :=
     let key := opts.get (if removing then "-x" else "-n") ""
     unless key.startsWith "user." && key != "user." do
       throw (IO.userError "expected a user.* attribute name")
-    let value := if removing then none else some (opts.get "-v" "")
+    let value := if removing then none else some (opts.get "-v" "").toUTF8
     let mut code := exitOk
     for path in opts.operands do
-      try changeAttribute path key value (opts.has "-h")
+      try Xattr.write path key value (opts.has "-h")
       catch e =>
         reportFileError "setfattr" path e
         code := exitFail

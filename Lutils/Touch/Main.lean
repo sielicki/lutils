@@ -68,13 +68,22 @@ def options (args : List String) : Except String Options := do
   if compact && !reference.isEmpty then throw "multiple time sources"
   if opts.operands.isEmpty then throw "missing operand"
   let skip := opts.has "-c" || opts.has "--no-create"
-  return ⟨opts.operands, reference, date, skip, opts.has "-a", opts.has "-m"⟩
+  let access := opts.has "-a"
+  let modify := opts.has "-m"
+  -- With neither selector, update both times.
+  return ⟨opts.operands, reference, date, skip, access || !modify, modify || !access⟩
 
 #guard (compactTimestamp "202402291230.59").toOption == some "2024-02-29T12:30:59Z"
 #guard (compactTimestamp "202402291230.1").toOption.isNone
 #guard ((options ["-amrfile", "--", "-target"]).toOption.map
   (fun o => (o.access, o.modify, o.reference, o.files))) == some (true, true, "file", ["-target"])
 #guard (options ["-t", "202402291230", "-r", "ref", "out"]).toOption.isNone
+#guard ((options ["file"]).toOption.map (fun o => (o.access, o.modify))) == some (true, true)
+#guard ((options ["-m", "file"]).toOption.map (fun o => (o.access, o.modify))) == some (false, true)
+
+/-- The syscall's nanosecond field receives the full normalized fraction. -/
+theorem nanos_exact (stamp : UnixTime) : stamp.nanos.val.toUInt32.toNat = stamp.nanos.val :=
+  Nat.mod_eq_of_lt (show stamp.nanos.val < 2 ^ 32 by omega)
 
 private def touchTimes (reference date : String) : IO (UnixTime × UnixTime) := do
   let relative := date.startsWith "+" || date.startsWith "-" || date.startsWith "now "

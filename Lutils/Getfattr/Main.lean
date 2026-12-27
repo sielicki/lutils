@@ -1,23 +1,20 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.TextApplet
+import Lutils.Shared.Xattr
 
 namespace Lutils
-
--- The kernel returns a NUL-delimited name list when no name is requested.
-@[extern "lu_getfattr"] private opaque readAttributes
-    (path : @& String) (name : @& Option String) (noFollow : Bool) : IO ByteArray
 
 private def showAttributes (path : String) (key : Option String) (noFollow : Bool) : IO Unit := do
   let names ← match key with
     | some name => pure [name]
     | none => do
-      let data ← readAttributes path none noFollow
+      let data ← Xattr.read path none noFollow
       let some text := String.fromUTF8? data | throw (IO.userError "invalid attribute name")
       pure ((text.splitOn "\x00").filter (· != ""))
   if names.isEmpty then return
   IO.println s!"# file: {path}"
   for name in names do
-    let value ← readAttributes path (some name) noFollow
+    let value ← Xattr.read path (some name) noFollow
     -- BusyBox prints the value as a bounded C string, with no encoding.
     let mut size := 0
     for byte in value do

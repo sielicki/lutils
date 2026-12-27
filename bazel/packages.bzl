@@ -92,7 +92,6 @@ def lutils_packages():
         description = _SUMMARY,
         section = "utils",
         depends = ["libc6"],
-        recommends = ["libacl1", "libarchive13t64 | libarchive13"],
         tags = ["manual"],
         visibility = ["//visibility:public"],
     )

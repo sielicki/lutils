@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Shared recursive remove support. -/
+import Batteries.Data.Except
 import Lutils.Shared.Common
+import Lutils.Shared.FileStat
 import Lutils.Shared.Path
 
 namespace Lutils
@@ -27,7 +29,29 @@ def reportRemoved (verbose isDir : Bool) (path : FilePath) : IO Unit := do
   if verbose then
     IO.println (if isDir then s!"removed directory '{path}'" else s!"removed '{path}'")
 
-@[extern "lu_rm_check_directory"] private opaque checkDirectory (path : @& String) : IO Unit
+/-- Reject a swapped symlink before checking for a bind mount of the root. -/
+def checkRemovalDirectory (root dir : FileStat) : Except String Unit :=
+  if FileStat.typeBits dir.mode ≠ 0o040000 then .error "Not a directory"
+  else if (dir.device, dir.inode) = (root.device, root.inode) then
+    .error "refusing to remove the root directory"
+  else .ok ()
+
+theorem checkRemovalDirectory_iff (root dir : FileStat) :
+    checkRemovalDirectory root dir = .ok () ↔
+      FileStat.typeBits dir.mode = 0o040000 ∧
+      (dir.device, dir.inode) ≠ (root.device, root.inode) := by
+  unfold checkRemovalDirectory
+  split
+  · simp_all
+  · split <;> simp_all
+
+#guard
+  let root : FileStat := ⟨1, 2, 0o040755, 2, 0, 0, 0, 0, 0, none⟩
+  checkRemovalDirectory root { root with mode := 0o120777 } = .error "Not a directory" ∧
+  checkRemovalDirectory root { root with mode := 0o040700 } =
+    .error "refusing to remove the root directory" ∧
+  checkRemovalDirectory root { root with device := 2 } = .ok () ∧
+  checkRemovalDirectory root { root with inode := 3 } = .ok ()
 
 partial def removeRecursive (prog : String) (force interactive verbose : Bool)
     (path : FilePath) : IO UInt32 := do
@@ -42,8 +66,10 @@ partial def removeRecursive (prog : String) (force interactive verbose : Bool)
         if md.type == .dir then
           if !(← confirmIf interactive s!"{prog}: descend into directory '{path}'? ") then
             return exitOk
-          -- A bind mount of the root can occur anywhere in the tree.
-          checkDirectory (stripTrailingSlashes path.toString)
+          -- Recheck after confirmation, without following a replacement symlink.
+          let root ← FileStat.read "/" true
+          let dir ← FileStat.read (stripTrailingSlashes path.toString) false
+          IO.ofExcept (checkRemovalDirectory root dir)
           let mut status := exitOk
           for entry in ← path.readDir do
             let code ← removeRecursive prog force interactive verbose entry.path

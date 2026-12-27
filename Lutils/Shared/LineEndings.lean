@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.ByteFold
+import Lutils.Shared.Filesystem
 import Lutils.Shared.TextApplet
 
 namespace Lutils.LineEndings
@@ -85,16 +86,13 @@ private def converter (format : Format) : ByteStreamTransducer Unit Unit :=
 #guard (options .dos ["-u", "file"]).toOption == some (.unix, ["file"])
 #guard (options .unix ["-u", "-d"]).toOption.isNone
 
-@[extern "lu_sed_replace_file"] private opaque replaceFile (input : @& IO.FS.Handle)
-    (name backup : @& String) (contents : @& ByteArray) : IO Unit
-
 private def edit (format : Format) (path : System.FilePath) : IO Unit := do
   let target ← IO.FS.realPath path
   if (← target.metadata).type != .file then throw (IO.userError "expected a regular file")
   let file ← IO.FS.Handle.mk target .read
   let data ← (IO.FS.Stream.ofHandle file).readBinToEnd
   -- Rename a converted copy over the resolved target only after a complete write.
-  replaceFile file target.toString "" (convert format data)
+  Filesystem.replaceFile file target.toString "" (convert format data)
 
 def command (defaultFormat : Format) : Applet := fun prog args =>
   TextApplet.run (prog ++ " [-u|-d] [FILE]...") (fun args => do

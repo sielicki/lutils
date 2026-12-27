@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- chmod utility. -/
 import Batteries.Data.Except
+import Lutils.Shared.Filesystem
 import Lutils.Shared.Mode
 import Lutils.Shared.Posix
 import Lutils.Shared.Walk
@@ -67,14 +68,11 @@ end Chmod
 
 open Posix
 
-@[extern "lu_permission_bits"] private opaque permissionBits (path : @& String) : IO UInt32
-@[extern "lu_current_umask"] private opaque currentMask : IO UInt32
-
 def runChmod : Applet := command "chmod [-R] MODE FILE..." fun args => do
   let ⟨recursive, paths, spec⟩ ← IO.ofExcept (Chmod.parse args)
-  let mask := (← currentMask).toNat
+  let mask := (← Filesystem.currentMask).toNat
   let apply := fun (path : System.FilePath) (dir : Bool) => do
-    let old := (← permissionBits path.toString).toNat
+    let old := (← Filesystem.fileMode path.toString).toNat &&& 0o7777
     let bits := spec.apply old mask dir
     setMode path.toString bits.toUInt32
   for path in paths do

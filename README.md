@@ -7,7 +7,6 @@ executable and a fixed entry point.
 ## Build on Linux
 
 Install Bazelisk as `bazel`, system C and C++ compilers and Linux development headers.
-Install zlib development headers for gzip decoding, including compressed tar files.
 Bazel downloads the pinned Lean SDK and source dependencies. To build only
 `cat` and the modules it imports, run
 

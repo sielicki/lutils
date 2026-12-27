@@ -36,6 +36,12 @@ with tempfile.TemporaryDirectory() as work:
     assert info.st_atime_ns > old[0] and info.st_mtime_ns > old[1]
     assert path.read_bytes() == b"keep"
 
+    # Explicit pre-epoch times still leave the unselected field untouched.
+    os.utime(path, ns=old)
+    touch("-a", "-d", "@-1.25", path)
+    info = path.stat()
+    assert (info.st_atime_ns, info.st_mtime_ns) == (-1250000000, old[1])
+
     touch("-m", missing)
     assert missing.read_bytes() == b""
 

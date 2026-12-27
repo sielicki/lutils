@@ -2,11 +2,9 @@
 #pragma once
 
 #include "fd.hpp"
-#include <cstdlib>
-#include <cstring>
 #include <fcntl.h>
 #include <limits>
-#include <memory>
+#include <string_view>
 #include <sys/stat.h>
 
 namespace lutils::tar {
@@ -17,33 +15,30 @@ struct Modified { std::uint64_t seconds; };
 
 struct Parent {
     OwnedFd directory;
-    std::unique_ptr<char, decltype(&std::free)> storage;
     const char *leaf;
 };
 
-// O_NOFOLLOW at the leaf alone would still allow a symlink in a parent
-// to redirect extraction. Keep the leaf and its backing storage together.
-[[nodiscard]] inline Result<Parent> parent_of(const char *name, bool create) noexcept {
-    std::unique_ptr<char, decltype(&std::free)> storage(::strdup(name), &std::free);
-    if (!storage) return failure();
+// Borrow NUL-terminated components for this call. O_NOFOLLOW at the leaf
+// alone would still allow a symlink in a parent to redirect extraction.
+[[nodiscard]] inline Result<Parent> parent_of(const auto &parts, bool create) noexcept {
     constexpr int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
     auto dir = OwnedFd::adopt(::open(".", flags));
     if (!dir) return failure(dir.error().code);
-    auto part = storage.get();
-    for (;;) {
-        auto end = std::strchr(part, '/');
-        if (end) *end = '\0';
-        if (!*part || !std::strcmp(part, ".") || !std::strcmp(part, "..")) return failure(EINVAL);
-        if (!end) return Parent{std::move(*dir), std::move(storage), part};
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        std::string_view part = parts[i];
+        // Fail closed if a caller violates the single-component contract.
+        if (part.empty() || part == "." || part == ".." || part.contains('/') || part.contains('\0'))
+            return failure(EINVAL);
+        if (i + 1 == parts.size()) return Parent{std::move(*dir), part.data()};
         auto fd = dir->borrow().value;
-        if (create && ::mkdirat(fd, part, 0777) && errno != EEXIST) return failure();
-        dir = OwnedFd::adopt(::openat(fd, part, flags));
+        if (create && ::mkdirat(fd, part.data(), 0777) && errno != EEXIST) return failure();
+        dir = OwnedFd::adopt(::openat(fd, part.data(), flags));
         if (!dir) return failure(dir.error().code);
-        part = end + 1;
     }
+    return failure(EINVAL);
 }
 
-[[nodiscard]] inline Result<bool> hard_link(const char *target, BorrowedFd dir,
+[[nodiscard]] inline Result<bool> hard_link(const auto &target, BorrowedFd dir,
                                             const char *leaf) noexcept {
     auto from = parent_of(target, false);
     if (!from) return failure(from.error().code);
@@ -61,7 +56,8 @@ constexpr mode_t permissions(FileMode mode, mode_t mask) noexcept {
 
 // Only a newly created directory must be finalized after its children.
 // Lean validates link targets against the set of extracted archive members.
-[[nodiscard]] inline Result<bool> extract(Operation op, const char *name, const char *target,
+[[nodiscard]] inline Result<bool> extract(Operation op, const auto &name, const auto &source,
+                                          std::string_view target,
                                           std::span<const std::uint8_t> data,
                                           FileMode mode, Modified stamp) noexcept {
     if (op > Operation::finish_directory) return failure(EINVAL);
@@ -74,9 +70,10 @@ constexpr mode_t permissions(FileMode mode, mode_t mask) noexcept {
     int flags = O_NOFOLLOW | O_CLOEXEC;
     switch (op) {
     case Operation::hard_link:
-        return hard_link(target, dir, leaf);
+        return hard_link(source, dir, leaf);
     case Operation::symlink:
-        if (::symlinkat(target, dir.value, leaf)) return failure();
+        if (target.contains('\0')) return failure(EINVAL);
+        if (::symlinkat(target.data(), dir.value, leaf)) return failure();
         return false;
     case Operation::directory:
         if (!::mkdirat(dir.value, leaf, 0700)) return true;

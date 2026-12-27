@@ -1,17 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Cli
+import Lutils.Shared.CopyFile
 import Lutils.Shared.Destination
+import Lutils.Shared.Filesystem
 import Lutils.Shared.Mode
 import Lutils.Shared.Posix
 
 namespace Lutils
 
 open System (FilePath)
-
-@[extern "lu_install_new"] private opaque copyInstallNew (src dest : @& String)
-    (mode : UInt32) (timestampsFrom : @& String) : IO Unit
-@[extern "lu_mkdir_mode"] private opaque installDirMode (path : @& String)
-    (mode : UInt32) (parents : Bool) : IO Unit
 
 namespace Install
 
@@ -132,7 +129,7 @@ private def installDirectory (path : FilePath) (mode : UInt32) (verbose : Bool) 
       throw (IO.userError "refusing to change mode through a symlink")
     Posix.setMode dir.toString mode
   else
-    installDirMode dir.toString mode false
+    Filesystem.createDirMode dir.toString mode false
     if verbose then IO.println s!"install: creating directory '{dir}'"
 
 private def installOne (prog : String) (mode : UInt32) (preserve verbose : Bool)
@@ -144,11 +141,11 @@ private def installOne (prog : String) (mode : UInt32) (preserve verbose : Bool)
       -- restrictive initial mode even if strip rewrites its input by rename.
       IO.FS.withTempDir fun dir => do
         let staged := dir / "object"
-        copyInstallNew src.toString staged.toString 0o600 ""
+        CopyFile.install src.toString staged.toString 0o600 ""
         let child ← IO.Process.spawn { cmd, args := #[staged.toString] }
         if (← child.wait) != 0 then throw (IO.userError "strip failed")
-        copyInstallNew staged.toString path.toString mode times
-    else copyInstallNew src.toString path.toString mode times
+        CopyFile.install staged.toString path.toString mode times
+    else CopyFile.install src.toString path.toString mode times
     if verbose then IO.println s!"'{src}' -> '{path}'"
     return exitOk
   catch e =>
