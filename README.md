@@ -317,7 +317,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `arch` | Yes | Basic case |
 | BusyBox | `arp` | No | — |
 | BusyBox | `arping` | No | — |
-| BusyBox | `ascii` | No | — |
+| BusyBox | `ascii` | Yes | Behavior cases |
 | BusyBox | `ash` | No | — |
 | BusyBox | `awk` | No | — |
 | BusyBox | `base32` | Yes | GNU/uutils corpus |
