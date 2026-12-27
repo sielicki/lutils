@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Alphabet
 import Lutils.Shared.Common
-import Std.Tactic.BVDecide
+import Lutils.Shared.ProofGuard
 
 namespace Lutils.BaseEncoding
 
@@ -43,12 +44,28 @@ structure Alphabet (width : Nat) where
 
 private def alphabet (codec : Codec) : Alphabet codec.width :=
   match codec with
-  | .base64 => ⟨Vector.mk "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toUTF8.data (by decide)⟩
-  | .base64url => ⟨Vector.mk "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toUTF8.data (by decide)⟩
-  | .base32 => ⟨Vector.mk "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".toUTF8.data (by decide)⟩
-  | .base32hex => ⟨Vector.mk "0123456789ABCDEFGHIJKLMNOPQRSTUV".toUTF8.data (by decide)⟩
-  | .base16 => ⟨Vector.mk "0123456789ABCDEF".toUTF8.data (by decide)⟩
-  | .base2msbf | .base2lsbf => ⟨Vector.mk "01".toUTF8.data (by decide)⟩
+  | .base64 => ⟨alphabet% "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"⟩
+  | .base64url => ⟨alphabet% "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"⟩
+  | .base32 => ⟨alphabet% "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"⟩
+  | .base32hex => ⟨alphabet% "0123456789ABCDEFGHIJKLMNOPQRSTUV"⟩
+  | .base16 => ⟨alphabet% "0123456789ABCDEF"⟩
+  | .base2msbf | .base2lsbf => ⟨alphabet% "01"⟩
+
+/-- The decoder can distinguish every digit of each power-of-two alphabet. -/
+theorem alphabet_nodup (codec : Codec) : (alphabet codec).symbols.toList.Nodup := by
+  cases codec <;> decide
+
+/-- error: duplicate encoding digit 'A' -/
+#guard_msgs in
+example : Vector UInt8 2 := alphabet% "AA"
+
+/-- error: expected visible ASCII digits in encoding alphabet -/
+#guard_msgs in
+example : Vector UInt8 2 := alphabet% "é"
+
+/-- error: alphabet has 2 digits, expected Vector UInt8 3 -/
+#guard_msgs in
+example : Vector UInt8 3 := alphabet% "01"
 
 @[inline] private def putDigit (alphabet : Alphabet width) (value : Nat) (h : value < 2 ^ width)
     (out : ByteArray) : ByteArray :=
@@ -89,15 +106,24 @@ private def encodeBits (codec : Codec) (input : ByteArray) : ByteArray := Id.run
 @[inline] private def pack64 (a b c : UInt8) : UInt32 :=
   (a.toUInt32 <<< 16) ||| (b.toUInt32 <<< 8) ||| c.toUInt32
 
+-- Compare an output bit with its source. The byte bound discharges all
+-- tests for overlap with the other lanes, for both 32- and 64-bit words.
+local macro "unpack_byte" : tactic =>
+  `(tactic| (
+    apply UInt8.eq_of_toBitVec_eq
+    apply BitVec.eq_of_getLsbD_eq_iff.mpr
+    intro i hi
+    simp (disch := omega) [BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
+      BitVec.getLsbD_of_ge] <;> grind))
+
 /-- Packing a complete Base64 input block preserves all three bytes. -/
 theorem pack64_roundtrip (a b c : UInt8) :
     ((pack64 a b c >>> 16).toUInt8,
       (pack64 a b c >>> 8).toUInt8,
       (pack64 a b c).toUInt8) = (a, b, c) := by
-  simp only [Prod.mk.injEq]
-  constructor
-  · unfold pack64; bv_decide
-  · constructor <;> (unfold pack64; bv_decide)
+  simp only [Prod.mk.injEq, pack64]
+  repeat' constructor
+  all_goals unpack_byte
 
 private def encode64 (symbols : Alphabet 6) (input : ByteArray) : ByteArray := Id.run do
   let blocks := (input.size + 2) / 3
@@ -145,14 +171,11 @@ theorem pack32_roundtrip (a b c d e : UInt8) :
       (pack32 a b c d e >>> 16).toUInt8,
       (pack32 a b c d e >>> 8).toUInt8,
       (pack32 a b c d e).toUInt8) = (a, b, c, d, e) := by
-  simp only [Prod.mk.injEq]
-  constructor
-  · unfold pack32; bv_decide
-  · constructor
-    · unfold pack32; bv_decide
-    · constructor
-      · unfold pack32; bv_decide
-      · constructor <;> (unfold pack32; bv_decide)
+  simp only [Prod.mk.injEq, pack32]
+  repeat' constructor
+  all_goals unpack_byte
+
+#guard_proofs alphabet_nodup, pack64_roundtrip, pack32_roundtrip
 
 private def encode32 (symbols : Alphabet 5) (input : ByteArray) : ByteArray := Id.run do
   let blocks := (input.size + 4) / 5
@@ -458,6 +481,19 @@ private def finishBitsDecode (codec : Codec) (state : BitsDecodeState) : DecodeR
     !(codec == .base16 && state.bits != 0) && !paddingBad
   ⟨bytes, valid⟩
 
+/-- A chunk retains the requested complete blocks and only the partial block
+after them. The encoder keeps zero full blocks and the decoder keeps one. -/
+theorem blockTail_size (input : ByteArray) (block keep : Nat) (h : keep ≤ input.size / block) :
+    (input.extract ((input.size / block - keep) * block) input.size).size =
+      keep * block + input.size % block := by
+  rw [ByteArray.size_extract, Nat.min_self]
+  have total : (input.size / block - keep) * block + keep * block + input.size % block =
+      input.size := by
+    rw [← Nat.add_mul, Nat.sub_add_cancel h, Nat.add_comm, Nat.mul_comm, Nat.mod_add_div]
+  omega
+
+#guard_proofs blockTail_size
+
 /-- Fast blocks retain their last quantum; a general state takes over if a
 chunk contains characters that require recovery or padding validation. -/
 structure FastDecodeWindow (codec : Codec) where
@@ -486,10 +522,10 @@ def decodeStreamChunk (codec : Codec) (ignoreGarbage : Bool)
         (BitsDecodeState.initial codec) input
       (DecodeStreamState.general next, output)
     let groups := input.size / codec.quantum
-    if groups ≤ 1 then
-      if h : input.size < 2 * codec.quantum then
-        (.fast ⟨input, h⟩, ByteArray.empty)
-      else recover ()
+    if small : groups ≤ 1 then
+      have bound : input.size < 2 * codec.quantum :=
+        (Nat.div_lt_iff_lt_mul codec.quantum_pos).mp (Nat.lt_succ_of_le small)
+      (.fast ⟨input, bound⟩, ByteArray.empty)
     else
       let endOffset := (groups - 1) * codec.quantum
       let completeBlocks := input.extract 0 endOffset
@@ -505,11 +541,25 @@ def decodeStreamChunk (codec : Codec) (ignoreGarbage : Bool)
       | some output =>
         if output.size == fullBytes then
           let remainder := input.extract endOffset input.size
-          if h : remainder.size < 2 * codec.quantum then
-            (.fast ⟨remainder, h⟩, output)
-          else recover ()
+          have bound : remainder.size < 2 * codec.quantum := by
+            have full : 1 ≤ groups := by omega
+            have tail : remainder.size = 1 * codec.quantum + input.size % codec.quantum :=
+              blockTail_size input codec.quantum 1 full
+            have := Nat.mod_lt input.size codec.quantum_pos
+            omega
+          (.fast ⟨remainder, bound⟩, output)
         else recover ()
       | none => recover ()
+
+-- A full quantum plus a partial one stays buffered. The next byte unlocks
+-- precisely the first quantum and leaves the padded suffix for validation.
+#guard
+  let (first, a) := decodeStreamChunk .base64 false (.fast (FastDecodeWindow.empty .base64))
+    "YWJjZA=".toUTF8
+  let (next, b) := decodeStreamChunk .base64 false first "=".toUTF8
+  a.isEmpty && b == "abc".toUTF8 && (match next with
+    | .fast pending => pending.bytes == "ZA==".toUTF8
+    | .general _ => false)
 
 /-- Finish validation after the last input chunk. -/
 def finishDecodeStream (codec : Codec) (ignoreGarbage : Bool)
@@ -568,12 +618,10 @@ def encodeStreamChunk (codec : Codec) (columns : Nat)
   let (rawColumn, output) := wrapStreamChunk columns state.column encoded
   let column := if columns == 0 then 0 else rawColumn % columns
   have pendingBound : pending.size < codec.inputQuantum := by
-    have hq := codec.inputQuantum_pos
-    simp only [pending, ByteArray.size_extract, Nat.min_self]
-    rw [show input.size - complete = input.size % codec.inputQuantum by
-      simpa [complete, Nat.mul_comm] using
-        (Nat.mod_eq_sub input.size codec.inputQuantum).symm]
-    exact Nat.mod_lt _ hq
+    have tail : pending.size = input.size % codec.inputQuantum := by
+      simpa [pending, complete] using blockTail_size input codec.inputQuantum 0 (Nat.zero_le _)
+    rw [tail]
+    exact Nat.mod_lt _ codec.inputQuantum_pos
   have columnBound : columns = 0 ∨ column < columns := by
     simp only [column]
     by_cases h : columns = 0
@@ -628,10 +676,10 @@ inductive Format where
   deriving BEq, DecidableEq
 
 private def base58Alphabet : Vector UInt8 58 :=
-  Vector.mk "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".toUTF8.data (by decide)
+  alphabet% "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 private def z85Alphabet : Vector UInt8 85 :=
-  Vector.mk "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#".toUTF8.data (by decide)
+  alphabet% "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#"
 
 private def base58Digits (number : Nat) : List UInt8 :=
   if number == 0 then [] else go number []

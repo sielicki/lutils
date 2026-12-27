@@ -67,6 +67,37 @@ def cutSelected (ranges : List CutRange) (i : Nat) : Bool :=
 theorem cutSelected_single (n : Nat) : cutSelected [(n, some n)] n = true := by
   simp [cutSelected]
 
+/-- Select bytes, characters or fields in input order, numbering each record from one. -/
+def cutUnits (ranges : List CutRange) (complement : Bool) (units : List α) : List α :=
+  (units.zipIdx 1).filterMap fun (unit, i) =>
+    if cutSelected ranges i ≠ complement then some unit else none
+
+/-- Overlapping or reordered ranges cannot duplicate or reorder input positions. -/
+theorem cutUnits_sublist (ranges : List CutRange) (complement : Bool) (units : List α) :
+    (cutUnits ranges complement units).Sublist units := by
+  unfold cutUnits
+  generalize 1 = start
+  induction units generalizing start with
+  | nil => exact .slnil
+  | cons x xs ih =>
+    simp only [List.zipIdx_cons, List.filterMap_cons]
+    by_cases h : cutSelected ranges start ≠ complement
+    · rw [ite_eq_left h]
+      exact .cons_cons x (ih (start + 1))
+    · rw [ite_eq_right h]
+      exact .cons x (ih (start + 1))
+
+theorem cutUnits_length_add_complement (ranges : List CutRange) (units : List α) :
+    (cutUnits ranges false units).length + (cutUnits ranges true units).length = units.length := by
+  unfold cutUnits
+  generalize 1 = start
+  induction units generalizing start with
+  | nil => rfl
+  | cons x xs ih =>
+    specialize ih (start + 1)
+    simp only [List.zipIdx_cons, List.filterMap_cons]
+    cases cutSelected ranges start <;> simp at ih ⊢ <;> omega
+
 private def splitByteRecords (data : ByteArray) (delim : UInt8) : List ByteArray := Id.run do
   let mut records : List ByteArray := []
   let mut current := ByteArray.empty
@@ -111,27 +142,30 @@ private structure CutOptions where
 
 private def processRecord (opts : CutOptions) (record : ByteArray) :
     Option ByteArray :=
-  let picked (i : Nat) : Bool :=
-    if opts.complement then !cutSelected opts.ranges i else cutSelected opts.ranges i
   match opts.mode with
   | some .fields =>
       if opts.delimiter.all (fun d => !record.toList.contains d) then
         if opts.onlyDelimited then none else some record
       else
         let parts := splitBytesOn record (opts.delimiter.getD 9)
-        let chosen := parts.zipIdx.filterMap fun (part, i) =>
-          if picked (i + 1) then some part else none
         let joiner := opts.outputDelimiter.getD (ByteArray.mk #[opts.delimiter.getD 9])
-        some (chosen.zipIdx.foldl (fun acc (part, i) =>
-          if i == 0 then part else acc ++ joiner ++ part) ByteArray.empty)
+        match cutUnits opts.ranges opts.complement parts with
+        | [] => some ByteArray.empty
+        | first :: rest => some (rest.foldl (fun acc part => acc ++ joiner ++ part) first)
   | some .bytes =>
-      let units := record.toList.map (fun b => ByteArray.mk #[b])
-      some (units.zipIdx.foldl (fun acc (unit, i) =>
-        if picked (i + 1) then acc ++ unit else acc) ByteArray.empty)
+      some (ByteArray.mk (cutUnits opts.ranges opts.complement record.toList).toArray)
   | _ =>
-      let units := charUnits record
-      some (units.zipIdx.foldl (fun acc (unit, i) =>
-        if picked (i + 1) then acc ++ unit else acc) ByteArray.empty)
+      let chosen := cutUnits opts.ranges opts.complement (charUnits record)
+      some (chosen.foldl (· ++ ·) ByteArray.empty)
+
+#guard (parseCutList false "5-,2-3,3").toOption.bind (fun ranges =>
+  processRecord { mode := some .bytes, ranges } (ByteArray.mk #[0, 255, 97, 98, 99])) ==
+  some (ByteArray.mk #[255, 97, 99])
+#guard processRecord { mode := some .chars, ranges := [(2, some 3)], complement := true }
+  "aé中b".toUTF8 == some "ab".toUTF8
+#guard processRecord
+  { mode := some .fields, ranges := [(4, none), (2, some 3)], outputDelimiter := some "|".toUTF8 }
+  "a\t\tc\t".toUTF8 == some "|c|".toUTF8
 
 /-- `cut OPTION... [FILE]...`: print selected bytes, characters, or fields. -/
 def runCut : Applet := fun prog args => do

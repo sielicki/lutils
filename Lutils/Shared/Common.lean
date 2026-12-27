@@ -148,8 +148,26 @@ structure ByteChunkSize where
   value : USize
   positive : 0 < value
 
-def ByteChunkSize.fourMiB : ByteChunkSize :=
-  ⟨4 * 1024 * 1024, by native_decide⟩
+namespace ByteChunkSize
+
+/-- A size that fits both 32-bit and 64-bit targets, independent of the build host. -/
+def ofBytes (n : Nat) (positive : 0 < n) (fits : n < 2 ^ 32) : ByteChunkSize where
+  value := USize.ofNat32 n fits
+  positive := by simpa only [USize.lt_iff_toNat_lt, USize.toNat_zero, USize.toNat_ofNat32] using positive
+
+theorem ofBytes_toNat (n : Nat) (positive : 0 < n) (fits : n < 2 ^ 32) :
+    (ofBytes n positive fits).value.toNat = n :=
+  USize.toNat_ofNat32 (h := fits)
+
+def eightKiB : ByteChunkSize := ofBytes (8 * 1024) (by decide) (by decide)
+def sixtyFourKiB : ByteChunkSize := ofBytes (64 * 1024) (by decide) (by decide)
+def fourMiB : ByteChunkSize := ofBytes (4 * 1024 * 1024) (by decide) (by decide)
+
+example : eightKiB.value.toNat = 8192 := rfl
+example : sixtyFourKiB.value.toNat = 65536 := rfl
+example : fourMiB.value.toNat = 4194304 := rfl
+
+end ByteChunkSize
 
 /-- Open an operand as a bounded byte source. -/
 def operandChunkReader (path : String) (chunkSize : ByteChunkSize) : IO (IO ByteArray) := do

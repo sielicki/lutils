@@ -5,15 +5,24 @@ namespace Lutils
 
 open Std.Time
 
-def formatDate (seconds : Int) (nanos format : String) : IO String := do
+private def formatNanos (nanos : String) (width : Nat) : String :=
+  (nanos.take width).copy ++ String.ofList (List.replicate (width - 9) '0')
+
+/-- Starting with nine nanosecond digits, both truncation and zero extension
+give exactly the requested precision. -/
+theorem formatNanos_length (nanos : String) (width : Nat) (h : nanos.length = 9) :
+    (formatNanos nanos width).length = width := by
+  rw [formatNanos, String.length_append, ← String.length_toList, String.toList_copy_take,
+    List.length_take, String.length_toList, h, String.length_ofList, List.length_replicate]
+  omega
+
+def formatDate (seconds : Int) (nanos format : String) : Except String String := do
   let day := seconds / 86400
   let date := PlainDate.ofEpochDay (.ofInt day)
   let year := padLeft 4 '0' (toString date.year.toInt)
   let month := padLeft 2 '0' (toString date.month.val)
   let dom := padLeft 2 '0' (toString date.day.val)
-  let hour := padLeft 2 '0' (toString (seconds / 3600 % 24))
-  let minute := padLeft 2 '0' (toString (seconds / 60 % 60))
-  let second := padLeft 2 '0' (toString (seconds % 60))
+  let clock := Calendar.clock seconds
   let weekdays := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
   let mut percent := false
   let mut digits := ""
@@ -26,31 +35,49 @@ def formatDate (seconds : Int) (nanos format : String) : IO String := do
       digits := digits.push c
       continue
     percent := false
-    if !digits.isEmpty && c != 'N' then throw (IO.userError "unsupported field width")
+    if !digits.isEmpty && c != 'N' then throw "unsupported field width"
     let value ← match c with
       | '%' => pure "%"
       | 'N' =>
           let width := digits.toNat?.getD 9
-          if width > 1024 then throw (IO.userError "field width out of range")
-          pure ((nanos.take width).copy ++ String.ofList (List.replicate (width - 9) '0'))
+          if width > 1024 then throw "field width out of range"
+          pure (formatNanos nanos width)
       | 'Y' => pure year
       | 'm' => pure month
       | 'd' => pure dom
-      | 'H' => pure hour
-      | 'M' => pure minute
-      | 'S' => pure second
+      | 'H' => pure (padLeft 2 '0' (toString clock.hour.val))
+      | 'M' => pure (padLeft 2 '0' (toString clock.minute.val))
+      | 'S' => pure (padLeft 2 '0' (toString clock.second.val))
       | 's' => pure (toString seconds)
       | 'F' => pure (year ++ "-" ++ month ++ "-" ++ dom)
-      | 'T' => pure (hour ++ ":" ++ minute ++ ":" ++ second)
+      | 'T' => pure clock.render
       | 'Z' => pure "UTC"
       | 'z' => pure "+0000"
       | 'a' => pure <| (weekdays[((day + 4) % 7).toNat]?).getD ""
       | 'b' => pure ((Calendar.monthName date.month.val.toNat).take 3).copy
       | 'e' => pure (padLeft 2 ' ' (toString date.day.val))
-      | _ => throw (IO.userError s!"unsupported format: %{c}")
+      | _ => throw s!"unsupported format: %{c}"
     digits := ""
     out := out ++ value
   if percent then out := out.push '%'
   return out
+
+/-- Format errors depend only on the directives. Check a built-in format
+at the epoch during expansion and emit the original literal. -/
+scoped macro "dateFormat% " fmt:str : term =>
+  match formatDate 0 "000000000" fmt.getString with
+  | .ok _ => `($fmt:str)
+  | .error msg => Lean.Macro.throwErrorAt fmt msg
+
+/-- error: field width out of range -/
+#guard_msgs in
+example := dateFormat% "%T.%1025N"
+
+#guard (formatDate (-1) "999000000" "%F %T.%3N").toOption == some "1969-12-31 23:59:59.999"
+#guard (formatDate 0 "" "%a %b %e %T %Z %Y").toOption == some "Thu Jan  1 00:00:00 UTC 1970"
+#guard (formatDate 951782400 "" "%F %H:%M:%S").toOption == some "2000-02-29 00:00:00"
+#guard (formatDate 0 "123456789" "%% %12N").toOption == some "% 123456789000"
+#guard (formatDate 0 "" "%1025N").toOption.isNone
+#guard (formatDate 0 "" "%2H").toOption.isNone
 
 end Lutils

@@ -16,11 +16,14 @@ def CatNumbering.enableAll : CatNumbering → CatNumbering
   | mode => mode
 
 private structure CatOptions where
-  numbering : CatNumbering
-  squeeze : Bool
-  showEnds : Bool
-  showTabs : Bool
-  showNonprinting : Bool
+  numbering : CatNumbering := .none
+  squeeze : Bool := false
+  showEnds : Bool := false
+  showTabs : Bool := false
+  showNonprinting : Bool := false
+
+private def CatOptions.plain (opts : CatOptions) : Bool :=
+  opts.numbering == .none && !opts.squeeze && !opts.showEnds && !opts.showTabs && !opts.showNonprinting
 
 private structure CatState where
   lineNo : Nat := 1
@@ -105,45 +108,75 @@ private def catLongFlag (arg : String) : Except String Char := do
   if name != arg then throw s!"option '{full}' doesn't allow an argument"
   return flag
 
-/-- Concatenate byte streams with optional formatting. -/
-def runCat : Applet := fun prog args => do
+private def CatOptions.flag (opts : CatOptions) : Char → Except String CatOptions
+  | 'n' => .ok { opts with numbering := opts.numbering.enableAll }
+  | 'b' => .ok { opts with numbering := .nonblank }
+  | 's' => .ok { opts with squeeze := true }
+  | 'E' => .ok { opts with showEnds := true }
+  | 'T' => .ok { opts with showTabs := true }
+  | 'A' => .ok { opts with showEnds := true, showTabs := true, showNonprinting := true }
+  | 'e' => .ok { opts with showEnds := true, showNonprinting := true }
+  | 't' => .ok { opts with showTabs := true, showNonprinting := true }
+  | 'u' => .ok opts  -- accepted and ignored, as in GNU
+  | 'v' => .ok { opts with showNonprinting := true }
+  | c => .error s!"invalid option -- '{c}'"
+
+/-- Expanding -A anywhere in a group preserves both the options and the first error. -/
+private theorem CatOptions.showAll_eq (opts : CatOptions) (before after : List Char) :
+    (before ++ 'A' :: after).foldlM CatOptions.flag opts =
+      (before ++ 'v' :: 'E' :: 'T' :: after).foldlM CatOptions.flag opts := by
+  induction before generalizing opts with
+  | nil => rfl
+  | cons _ _ ih => simp only [List.cons_append, List.foldlM_cons, ih]
+
+private inductive CatAction where
+  | help
+  | version
+  | copy (opts : CatOptions) (files : List String)
+
+/-- Process meta options in order so an earlier invalid flag still wins. -/
+private def parseCat (args : List String) : Except String CatAction := do
   let (before, positional) := splitDoubleDash args
-  let mut numbering := CatNumbering.none
-  let mut squeeze := false
-  let mut showEnds := false
-  let mut showTabs := false
-  let mut showNonprinting := false
+  let mut opts : CatOptions := {}
   let mut filesRev : List String := []
-  for a in before do
-    if a == "-" || !a.startsWith "-" then
-      filesRev := a :: filesRev
+  for arg in before do
+    if arg == "-" || !arg.startsWith "-" then
+      filesRev := arg :: filesRev
+    else if arg.startsWith "--" then
+      match ← catLongFlag arg with
+      | 'h' => return .help
+      | 'V' => return .version
+      | flag => opts ← opts.flag flag
     else
-      let mut flags := a.toList.drop 1
-      if a.startsWith "--" then
-        match catLongFlag a with
-        | .error message => return ← catUsageError prog message
-        | .ok 'h' => return ← helpAndExit prog "cat [OPTION]... [FILE]..."
-        | .ok 'V' => return ← versionAndExit prog
-        | .ok flag => flags := [flag]
-      for c in flags do
-        match c with
-        | 'n' => numbering := numbering.enableAll
-        | 'b' => numbering := .nonblank
-        | 's' => squeeze := true
-        | 'E' => showEnds := true
-        | 'T' => showTabs := true
-        | 'A' => do showEnds := true; showTabs := true; showNonprinting := true
-        | 'e' => do showEnds := true; showNonprinting := true
-        | 't' => do showTabs := true; showNonprinting := true
-        | 'u' => pure ()  -- accepted and ignored, as in GNU
-        | 'v' => showNonprinting := true
-        | _ => return ← catUsageError prog s!"invalid option -- '{c}'"
-  let files := filesRev.reverse ++ positional
-  let plain := numbering == .none && !squeeze && !showEnds && !showTabs && !showNonprinting
-  let opts : CatOptions := ⟨numbering, squeeze, showEnds, showTabs, showNonprinting⟩
+      opts ← arg.toList.tail.foldlM CatOptions.flag opts
+  return .copy opts (filesRev.reverse ++ positional)
+
+#guard match parseCat ["first", "--number-n", "-", "-nsE", "--", "--help"] with
+  | .ok (.copy opts files) =>
+    let (state, first) := catChunk opts {} "a\r".toUTF8
+    let (state, middle) := catChunk opts state "\n\n".toUTF8
+    let (_, last) := catChunk opts state "\nb".toUTF8
+    files == ["first", "-", "--help"] && first == "     1\ta".toUTF8 &&
+      middle == "^M$\n$\n".toUTF8 && last == "     2\tb".toUTF8
+  | _ => false
+#guard match parseCat ["-u", "--", "-A"] with
+  | .ok (.copy opts files) => opts.plain && files == ["-A"]
+  | _ => false
+#guard match parseCat ["-n", "-b", "--number"] with
+  | .ok (.copy opts _) => opts.numbering == .nonblank
+  | _ => false
+#guard match parseCat ["-nh", "--version"] with
+  | .error msg => msg == "invalid option -- 'h'"
+  | _ => false
+#guard match parseCat ["--he", "--bogus"] with
+  | .ok .help => true
+  | _ => false
+
+private def catFiles (prog : String) (opts : CatOptions) (files : List String) : IO UInt32 := do
+  let plain := opts.plain
   let mut status := exitOk
   let mut state : CatState := {}
-  let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
+  let chunk : ByteChunkSize := .sixtyFourKiB
   for file in operandsOrStdin files do
     try
       let input ← catOpen file
@@ -168,6 +201,14 @@ def runCat : Applet := fun prog args => do
       reportError prog (describeError e)
       return exitFail
   return status
+
+/-- Concatenate byte streams with optional formatting. -/
+def runCat : Applet := fun prog args =>
+  match parseCat args with
+  | .ok .help => helpAndExit prog "cat [OPTION]... [FILE]..."
+  | .ok .version => versionAndExit prog
+  | .ok (.copy opts files) => catFiles prog opts files
+  | .error message => catUsageError prog message
 
 /-- Standalone entry point for `cat`. -/
 abbrev CatApplet := AppletTag "cat" runCat
