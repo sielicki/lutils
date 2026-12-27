@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check diff3 merge labels and the fallback to operand names."""
 
 from pathlib import Path

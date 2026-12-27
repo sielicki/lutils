@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare bounded dd transfers and the files they create."""
 
 from command_cases import coreutils

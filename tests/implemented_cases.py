@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Deeper reference-backed cases for implemented applets.
 
 Each invocation runs in a fresh temporary directory. In particular, the

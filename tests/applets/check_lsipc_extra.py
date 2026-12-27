@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check lsipc heading suppression without creating any IPC objects."""
 from pathlib import Path
 import subprocess

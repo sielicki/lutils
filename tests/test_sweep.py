@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Regression checks for differential sampling, classification and CI gating."""
 
 from contextlib import redirect_stdout

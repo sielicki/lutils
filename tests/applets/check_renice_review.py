@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare renice diagnostics and priority reports using only safe targets."""
 import os
 import subprocess

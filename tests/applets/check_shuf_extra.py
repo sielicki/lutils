@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check shuf record boundaries without relying on the order of the sample."""
 
 from collections import Counter

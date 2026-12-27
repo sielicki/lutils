@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check name-only sysctl lookups on Linux."""
 import subprocess
 import sys

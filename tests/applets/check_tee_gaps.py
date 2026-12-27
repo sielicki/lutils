@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare tee's handling of failed writes and flushes with GNU tee."""
 
 from pathlib import Path

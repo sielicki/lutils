@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check newgrp's distinction between malformed and missing group names."""
 from pathlib import Path
 import shutil

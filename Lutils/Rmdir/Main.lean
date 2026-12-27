@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Rmdir utility implementation. -/
 import Lutils.Shared.Common
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check slabtop's slabinfo sort keys and option diagnostics."""
 
 from pathlib import Path

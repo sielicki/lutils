@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Synthetic nixpkgs hook inputs shared by GNU and the standalone applets."""
 
 import io

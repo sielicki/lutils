@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare mktemp template diagnostics with GNU in both corpus locales."""
 
 import os

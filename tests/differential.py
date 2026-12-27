@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Seeded differential mutation of safe utility inputs against GNU and uutils."""
 
 import argparse

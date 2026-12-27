@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check util-linux's fixed 20-column, six-week month layout byte for byte."""
 
 import subprocess

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- printf utility implementation. -/
 import Lutils.Echo.Main
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check w option diagnostics and repeated header flags."""
 import subprocess
 import sys

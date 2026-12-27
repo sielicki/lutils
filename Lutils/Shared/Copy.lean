@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Shared copy operations. -/
 import Lutils.Shared.Common
 import Lutils.Shared.Path

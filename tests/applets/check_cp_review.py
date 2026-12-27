@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise cp's existing-file decisions on isolated trees with hard links."""
 
 import os

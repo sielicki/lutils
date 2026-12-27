@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare default and exact overwrite lengths with GNU shred on scratch files."""
 
 from pathlib import Path

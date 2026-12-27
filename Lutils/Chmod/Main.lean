@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- chmod utility. -/
 import Lutils.Shared.Mode
 import Lutils.Shared.Walk

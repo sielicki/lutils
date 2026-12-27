@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check users option parsing with private, dash-prefixed login databases."""
 
 from pathlib import Path

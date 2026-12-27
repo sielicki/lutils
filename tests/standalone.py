@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check that each registered command has its own unprivileged entry point."""
 
 import os

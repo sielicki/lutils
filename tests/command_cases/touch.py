@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare resulting paths and bytes. Only compare fixed timestamps."""
 
 from command_cases import coreutils

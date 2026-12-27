@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 load("@lean_index//:graph.bzl", "APPLETS", "MODULES")
 load("@lean_packages//:graph.bzl", LIBRARIES = "MODULES")
 load("//bazel:lean.bzl", "lutils_binaries")

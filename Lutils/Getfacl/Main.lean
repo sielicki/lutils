@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: getfacl [-a|--access] [-c|--omit-header] [-p|--absolute-names] [--] FILE... -/
 import Lutils.Shared.Posix
 

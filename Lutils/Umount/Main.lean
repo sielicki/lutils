@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: umount [--fake] [--] MOUNTPOINT
    --fake validates the arguments and skips the unmount system call. -/
 import Lutils.Shared.Posix

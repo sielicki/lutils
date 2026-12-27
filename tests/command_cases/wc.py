@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Keep a word open across a four MiB read."""
 
 from command_cases import coreutils

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Validate the operand of skill -p and its default signal."""
 import signal
 import subprocess

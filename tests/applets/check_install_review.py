@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check private creation and final permissions for install in a scratch directory."""
 
 from pathlib import Path

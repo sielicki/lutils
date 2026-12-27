@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare each stage of nixpkgs' inode-deduplicating strip pipeline."""
 
 import subprocess

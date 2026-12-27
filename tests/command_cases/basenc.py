@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise Base64 alphabet selection and streaming boundaries."""
 
 from command_cases import coreutils

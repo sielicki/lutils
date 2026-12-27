@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check su command parsing without invoking a privileged su binary."""
 
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare GNU who counts using only private login databases."""
 
 import struct

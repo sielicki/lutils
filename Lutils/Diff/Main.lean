@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: diff [-i|--ignore-case] [-b] [-q|--brief] [-ur] [--label NAME]... FILE1 FILE2 -/
 import Lutils.Shared.Calendar
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check split across read boundaries and fail early on an output collision."""
 
 from pathlib import Path

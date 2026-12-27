@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Linux
 import Lutils.Shared.LinuxMemory
 

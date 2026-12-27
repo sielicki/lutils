@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Pin widths and avoid interactive merge mode."""
 
 from corpus import Case

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check pidof exclusions using two processes with a unique kernel name."""
 import os
 from pathlib import Path

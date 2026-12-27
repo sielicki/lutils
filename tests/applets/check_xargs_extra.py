@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare xargs long options with GNU findutils on the Linux runner."""
 
 import subprocess

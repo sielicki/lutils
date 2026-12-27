@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Compare two sorted byte streams, preserving their records exactly. -/
 import Lutils.Shared.DelimitedReader
 

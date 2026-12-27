@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Compare common operations using the system utilities on this host.
 set -eu
 export LC_ALL=C

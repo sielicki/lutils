@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check both procps boot time options against the kernel's UTC timestamp."""
 
 from datetime import datetime, timezone

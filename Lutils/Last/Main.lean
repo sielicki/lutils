@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- last [-f FILE | --file FILE] [-n COUNT | --limit COUNT] prints the newest
    logins first. A count of zero leaves the output unlimited. -/
 import Lutils.Shared.Posix

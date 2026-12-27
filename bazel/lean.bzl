@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """One elaboration and C compilation per module, one link per executable."""
 
 load("@lean_index//:platform.bzl", "DARWIN")
@@ -103,7 +104,8 @@ def _binary(ctx):
     dep = ctx.attr.module[LeanInfo]
     stem = "Entry" + ctx.attr.tag + ctx.attr.variant
     src = ctx.actions.declare_file("entry/" + stem + ".lean")
-    ctx.actions.write(src, """import {module}
+    ctx.actions.write(src, """-- SPDX-License-Identifier: Apache-2.0
+import {module}
 open Lutils
 def main (args : List String) : IO UInt32 :=
   AppletSpec.run (α := {tag}) (AppletSpec.name (α := {tag})) args

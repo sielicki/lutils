@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare cat's self-copy guard and subsequent operands with GNU cat."""
 
 from pathlib import Path

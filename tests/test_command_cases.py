@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """New reference suites must preserve baseline cases and unique failure labels."""
 
 from pathlib import Path

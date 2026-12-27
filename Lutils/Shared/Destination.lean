@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Common operand and target directory handling for cp, mv and ln. -/
 import Lutils.Shared.Path
 

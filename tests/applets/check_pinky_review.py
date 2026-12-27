@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare short pinky with GNU without printing real session data."""
 import os
 import subprocess

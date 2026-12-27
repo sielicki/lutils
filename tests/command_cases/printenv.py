@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The reference runner sets LC_ALL, LANGUAGE and TZ for every process."""
 
 from command_cases import coreutils

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check access ACL options, displayed paths and per-file separators."""
 
 from pathlib import Path

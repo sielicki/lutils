@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check renice long options against a disposable child process."""
 import os
 import subprocess

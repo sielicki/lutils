@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise file and process applets in a disposable working directory."""
 
 import io

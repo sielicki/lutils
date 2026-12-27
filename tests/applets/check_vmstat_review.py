@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare vmstat summary rows with procps, allowing for live counters."""
 
 import subprocess

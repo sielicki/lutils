@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Sha2
 import Lutils.Shared.Sha512
 import Lutils.Shared.Sha1

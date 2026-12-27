@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- sync [[-d | --data] [--] FILE...] -/
 import Lutils.Shared.Posix
 import Lutils.Shared.PathQuote

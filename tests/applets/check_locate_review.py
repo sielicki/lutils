@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check database selection and errors for locate's private NUL index."""
 
 import os

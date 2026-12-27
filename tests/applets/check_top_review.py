@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare top sort overrides and unknown fields with procps."""
 import os
 import subprocess

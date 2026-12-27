@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare extended substitutions and capture expansion with GNU sed."""
 
 import subprocess

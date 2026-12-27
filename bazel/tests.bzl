@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Run the reference corpus one executable at a time in the pinned Nix shell."""
 
 # Only reuse results for commands whose cases depend on fixed inputs.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check shred's long options and file safeguards in a temporary directory."""
 
 from pathlib import Path

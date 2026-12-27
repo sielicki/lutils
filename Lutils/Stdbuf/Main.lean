@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 Usage: stdbuf [-i MODE] [-o MODE] [-e MODE] [--] COMMAND [ARG]...
 Choose at least one stream. MODE is 0 for unbuffered, L for line-buffered

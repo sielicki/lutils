@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Fetch a native Lean SDK and index the Lean module graph in Starlark."""
 
 load(":index.bzl", "write_index")

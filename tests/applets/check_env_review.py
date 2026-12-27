@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare env's unset handling and command boundary with GNU env."""
 
 from pathlib import Path

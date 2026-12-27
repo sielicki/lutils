@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """CI must run expected mismatches and reject new or stale ones."""
 
 from contextlib import redirect_stdout

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Regression checks for reproducible encoding comparisons and saved replays."""
 
 from contextlib import redirect_stdout

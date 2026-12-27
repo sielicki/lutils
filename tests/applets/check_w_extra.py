@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check w's header options with a foreground process even on headless CI."""
 import fcntl
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise blockdev sector counts without access to real disks."""
 
 import os

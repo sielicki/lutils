@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise more with a pipe for stdout so no interactive pager is used."""
 
 from corpus import Case

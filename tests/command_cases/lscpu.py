@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Online and present CPU tables."""
 
 from corpus import Case

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check libc stdout while a child is still running and waiting for input."""
 
 import os
