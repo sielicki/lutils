@@ -407,7 +407,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `fgconsole` | No | — |
 | BusyBox | `fgrep` | Yes | Behavior cases |
 | BusyBox | `find` | Yes | GNU corpus; Behavior cases |
-| BusyBox | `findfs` | No | — |
+| BusyBox | `findfs` | Yes | Behavior cases |
 | BusyBox | `flash_eraseall` | No | — |
 | BusyBox | `flash_lock` | No | — |
 | BusyBox | `flash_unlock` | No | — |
