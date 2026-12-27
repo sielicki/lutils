@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: Apache-2.0
+name: C portability
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/c-sources.yml'
+      - 'BUILD.bazel'
+      - 'MODULE.bazel*'
+      - 'bazel/**'
+      - 'native/**'
+      - 'tests/c_sources.sh'
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c-sources-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          disk-cache: standalone
+          cache-save: false
+      - name: Export C without compiling host objects
+        run: |
+          bazel build //:c_sources //:sdk_headers --execution_log_json_file=actions.json
+          jq -es 'all(.[]; .mnemonic != "LeanObject" and .mnemonic != "LeanLink")' actions.json
+          mkdir out
+          cp bazel-bin/{c_sources,sdk_headers}.tar.gz out/
+          cp tests/c_sources.sh out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-c
+          path: out/
+          retention-days: 1
+          compression-level: 0
+
+  cross:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated-c
+          path: out
+      - name: Cross-compile the generated C for Arm64
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          cd out
+          tar xzf c_sources.tar.gz
+          tar xzf sdk_headers.tar.gz
+          CC=aarch64-linux-gnu-gcc sh c_sources.sh compile
+          tar czf ../arm64.tar.gz -T objects.list commands lean-version include/lean/config.h include/lean/lean.h
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-objects
+          path: arm64.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  arm64:
+    needs: cross
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          cache-save: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arm64-objects
+      - name: Link with the target SDK and run on Arm64
+        run: |
+          stamp=$(bazel cquery @lean//:sdk.sha256 --output=files)
+          sdk="$(bazel info output_base)/${stamp%/*}"
+          export LEAN_SYSROOT="$sdk" LD_LIBRARY_PATH="$sdk/lib/lean"
+          mkdir out
+          cd out
+          tar xzf ../arm64.tar.gz
+          cmp include/lean/config.h "$sdk/include/lean/config.h"
+          cmp include/lean/lean.h "$sdk/include/lean/lean.h"
+          sh ../tests/c_sources.sh link
+
+  freebsd:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated-c
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: '15.1'
+          copyback: false
+          run: |
+            set -eu
+            tar xzf c_sources.tar.gz
+            mkdir -p /usr/local/etc/pkg/repos
+            cat > /usr/local/etc/pkg/repos/latest.conf <<'EOF'
+            latest: {
+              url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest",
+              mirror_type: "srv",
+              signature_type: "fingerprints",
+              fingerprints: "/usr/share/keys/pkg",
+              enabled: yes
+            }
+            EOF
+            export ASSUME_ALWAYS_YES=yes
+            pkg install -y -r latest "lean4-$(cat lean-version)"
+            ln -s /usr/local/include include
+            export LEAN_SYSROOT=/usr/local LD_LIBRARY_PATH=/usr/local/lib/lean:/usr/local/lib
+            leanc --print-ldflags
+            sh c_sources.sh compile
+            sh c_sources.sh link
+
+  netbsd:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated-c
+      - uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
+        with:
+          release: '11.0-microvm'
+          sync: tar
+          copyback: false
+          run: |
+            set -eu
+            tar xzf c_sources.tar.gz
+            tar xzf sdk_headers.tar.gz
+            sh c_sources.sh compile
+
+  cygwin:
+    needs: generate
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: generated-c
+      - uses: cygwin/cygwin-install-action@5a1b0cd107181fa6bb6bf3f90d500f4fb3132f18 # v7
+        with:
+          packages: gcc-core findutils
+          install-dir: 'D:\cygwin'
+      - name: Compile using Cygwin GCC
+        shell: pwsh
+        run: >
+          & D:\cygwin\bin\bash.exe --noprofile --norc -eo pipefail -c
+          'export PATH=/usr/bin:/bin;
+          gcc -dumpmachine | grep -x x86_64-pc-cygwin;
+          tar xzf c_sources.tar.gz;
+          tar xzf sdk_headers.tar.gz;
+          CC=gcc sh c_sources.sh compile'

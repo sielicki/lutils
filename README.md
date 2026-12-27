@@ -23,8 +23,12 @@ The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
 The [Bazel rules](bazel/lean.bzl) invoke `lean` and `leanc` directly.
 They share module outputs across targets and link each executable separately.
 The [module definition](MODULE.bazel) pins the Linux and macOS SDKs and Lean source
-archives. The native helpers use the host C compiler. Remote execution and
-cross-compilation are unsupported.
+archives. The native helpers use the host C compiler. Remote execution is
+unsupported.
+
+For another target, run `bazel build //:c_sources` and use its C compiler
+and Lean runtime. See the [cross-compilation instructions](docs/portability.md)
+for the archive layout and the status of each platform.
 
 `nix develop` supplies GNU coreutils, uutils coreutils, Python, and Perl for
 comparison and conformance testing. The [nixpkgs hook tests](tests/README.md#nixpkgs-hook-comparisons)
