@@ -44,6 +44,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert path.stat().st_mode & 0o777 == 0o755
     for flags, expr, data in [
         ("-i", "s/(/x/", b"original\n"),
+        ("-i", "/original/{s/original/edited/", b"original\n"),
+        ("-i", "s//edited/", b"original\n"),
         ("-i", "s/foo/bar/", b"foo\xff\n"),
         ("-i/missing", "s/foo/bar/", b"foo\n"),
     ]:
