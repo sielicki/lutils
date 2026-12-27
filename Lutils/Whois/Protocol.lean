@@ -82,18 +82,25 @@ def parseReply (bytes : ByteArray) : Reply := Id.run do
   return ⟨record, body⟩
 
 def nextServer (current : Server) (visited : List String) (record : Record) :
-    Except String (Option String) := do
+    Except String (Option String) :=
   match record with
   | .referral host =>
-    if host == current.host.toLower then return none
-    if host ∈ visited then throw s!"referral loop at {host}"
-    return some host
-  | _ => return none
+    if host == current.host.toLower then .ok none
+    else if host ∈ visited then .error s!"referral loop at {host}"
+    else .ok (some host)
+  | _ => .ok none
 
 theorem nextServer_fresh {current : Server} {visited : List String} {r : Record} {host : String}
     (h : nextServer current visited r = .ok (some host)) : host ∉ visited := by
-  cases r <;> simp [nextServer] at h
-  split at h <;> simp_all <;> split at h <;> simp_all
+  cases r with
+  | missing | found => simp [nextServer] at h
+  | referral target =>
+    by_cases self : target = current.host.toLower
+    · simp [nextServer, self] at h
+    by_cases seen : target ∈ visited
+    · simp [nextServer, self, seen] at h
+    have eq : target = host := by simpa [nextServer, self, seen] using h
+    exact eq ▸ seen
 
 #guard (parse ["example.test"]).toOption.any fun c =>
   c.server.host == "whois.iana.org" && c.server.port == 43 && !c.intermediate
