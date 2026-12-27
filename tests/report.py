@@ -18,10 +18,10 @@ import subprocess
 import sys
 
 from conformance import GNU_SCRIPTS, run_gnu
-from corpus import Case, cases, duration_error, validate_coverage
+from corpus import Case, cases, duration_error, expected_result, validate_coverage
 from family_cases import family_cases
 from implemented_cases import implemented_cases
-from reference import describe_difference, execute, fixture_snapshot, reference_command
+from reference import describe_difference, execute, reference_command
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent
@@ -36,15 +36,11 @@ def check_case(case: Case, binary: Path) -> bool:
         if not source.is_file() or case.marker not in source.read_text():
             raise RuntimeError(f"{case.family}/{case.util}/{case.name}: "
                                "upstream source marker missing")
-    reference_elapsed: list[float] = []
-    if case.expected is None:
-        expected = execute(reference_command(case.reference or case.family, case.util),
-                           case, elapsed_out=reference_elapsed)
-    else:
-        expected = (0, case.expected, b"", fixture_snapshot(case))
-    if reference_elapsed and (problem := duration_error(case, reference_elapsed[0])):
+    try:
+        expected = expected_result(case)
+    except (OSError, RuntimeError) as exc:
         raise RuntimeError(f"{case.family}/{case.util}/{case.name}: "
-                           f"invalid reference: {problem}")
+                           f"invalid reference: {exc}") from exc
     try:
         actual_elapsed: list[float] = []
         actual = execute([str(binary), case.util], case, elapsed_out=actual_elapsed)
