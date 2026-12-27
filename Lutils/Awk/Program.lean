@@ -157,17 +157,22 @@ theorem render_spec (value : Item → ByteArray) (first : Item) (rest : List Ite
 private def count (n : Nat) : Value := .number { value := n, scale := 0 }
 
 private def upperByte (b : UInt8) : UInt8 :=
-  if 97 ≤ b ∧ b ≤ 122 then b - 32 else b
+  if 97 ≤ b.toNat ∧ b.toNat ≤ 122 then (b.toNat - 32).toUInt8 else b
 
 def upper (bytes : ByteArray) : ByteArray := ⟨bytes.data.map upperByte⟩
 
 /-- Reapplying ASCII case conversion cannot change a converted record. -/
 theorem upper_idempotent (bytes : ByteArray) : upper (upper bytes) = upper bytes := by
   have twice (b : UInt8) : upperByte (upperByte b) = upperByte b := by
-    have outside : ¬ (97 ≤ upperByte b ∧ upperByte b ≤ 122) := by
+    have outside : ¬ (97 ≤ (upperByte b).toNat ∧ (upperByte b).toNat ≤ 122) := by
       unfold upperByte
-      split <;> omega
-    rw [upperByte (upperByte b), if_neg outside]
+      split
+      · have fits : (b.toNat - 32).toUInt8.toNat = b.toNat - 32 :=
+          Nat.mod_eq_of_lt (show b.toNat - 32 < 2 ^ 8 by omega)
+        rw [fits]
+        omega
+      · assumption
+    rw [upperByte, if_neg outside]
   apply ByteArray.ext
   simp only [upper, Array.map_map, show upperByte ∘ upperByte = upperByte from funext twice]
 
