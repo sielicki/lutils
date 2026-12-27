@@ -7,6 +7,8 @@ from command_cases import coreutils
 CASES = [
     *coreutils("date", "epoch-milliseconds", ("-u", "-d", "@1672531200", "+%s%3N")),
     *coreutils("date", "fractional", ("-d", "@-0.25", "+%s %3N %6N %N")),
+    *coreutils("date", "borrow-nanosecond", ("-d", "@-0.000000001", "+%s %N")),
+    *coreutils("date", "leap-offset", ("-u", "-d", "2000-02-29T23:59:59.75-0130", "+%F %T.%N")),
     *coreutils("date", "docker-created", ("-Iseconds", "-d", "1970-01-01T00:00:01Z")),
     *coreutils("date", "iso-offset", ("-Iseconds", "-d", "2024-03-01T00:00:00+01:00")),
     *coreutils("date", "default-single-digit-day", ("-u", "-d", "@946782245")),
