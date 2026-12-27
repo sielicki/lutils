@@ -64,8 +64,8 @@ theorem parseArgs_cons_flag (flag : String) (args flags values : List String)
       parseArgs.go flags values (record acc) rest = record <$> parseArgs.go flags values acc rest := by
     fun_induction parseArgs.go flags values acc rest <;>
       rw [parseArgs.go.eq_def] <;>
-      simp_all only [record, ↓reduceIte, List.cons_append, Except.map_ok, Except.map_error,
-        ← Option.eq_none_iff_forall_ne_some]
+      simp_all +zetaDelta only [Bool.false_eq_true, ↓reduceIte, List.cons_append,
+        Except.map_ok, Except.map_error, ← Option.eq_none_iff_forall_ne_some]
   unfold parseArgs
   rw [parseArgs.go.eq_def]
   simp [hterm, hflag]
