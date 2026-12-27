@@ -18,12 +18,37 @@ def runCp : Applet := fun prog args => do
   let mut links : Option CopyLinks := none
   let mut update := false
   let mut policy := CopyPolicy.overwrite
+  let hardLinks ← IO.mkRef ({} : Std.HashMap String System.FilePath)
+  let mut attrs : CopyAttributes := {}
   for flag in opts.flags do
+    if flag.startsWith "--preserve=" || flag.startsWith "--no-preserve=" then
+      let enabled := flag.startsWith "--preserve="
+      let names := (flag.dropWhile (· != '=')).drop 1
+      for name in names.copy.splitOn "," do
+        match name with
+        | "mode" => attrs := { attrs with mode := enabled }
+        | "ownership" => attrs := { attrs with owner := enabled }
+        | "timestamps" => attrs := { attrs with timestamps := enabled }
+        | "links" => attrs := { attrs with hardLinks := if enabled then some hardLinks else none }
+        | "all" =>
+            attrs := { attrs with mode := enabled, owner := enabled, timestamps := enabled,
+                       hardLinks := if enabled then some hardLinks else none }
+        | _ =>
+            reportError prog s!"unsupported attribute '{name}'"
+            return exitFail
+      continue
     match flag with
     | "-r" | "-R" | "--recursive" => recursive := true
     | "-a" | "--archive" =>
         recursive := true
         links := some .preserve
+        attrs := { attrs with mode := true, owner := true, timestamps := true, hardLinks := some hardLinks }
+    | "-p" | "--preserve" => attrs := { attrs with mode := true, owner := true, timestamps := true }
+    | "-d" =>
+        links := some .preserve
+        attrs := { attrs with hardLinks := some hardLinks }
+    | "--reflink=auto" => attrs := { attrs with cloneAuto := true }
+    | "--reflink=never" => attrs := { attrs with cloneAuto := false }
     | "-L" | "--dereference" => links := some .follow
     | "-P" | "--no-dereference" => links := some .preserve
     | "-i" | "--interactive" => policy := .interactive
@@ -35,7 +60,7 @@ def runCp : Applet := fun prog args => do
         return exitFail
   let mode := links.getD (if recursive then .preserve else .follow)
   opts.forSources prog fun src target =>
-    copyRecursive prog src target policy update mode recursive
+    copyRecursive prog src target policy update mode recursive attrs
 
 /-- Multicall registration for `cp`. -/
 abbrev CpApplet := AppletTag "cp" runCp
