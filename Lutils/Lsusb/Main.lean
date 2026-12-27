@@ -12,9 +12,9 @@ private def usbRoot? : List String → Option String
 
 /-- Only a single, separate sysroot argument can override the default. -/
 private theorem usbRoot_iff (args : List String) (root : String) :
-    usbRoot? args = some root ↔ (args = [] ∧ root = "/") ∨ args = ["--sysroot", root] := by
+    usbRoot? args = some root ↔ (args = [] ∧ "/" = root) ∨ args = ["--sysroot", root] := by
   match args with
-  | [] => simp [usbRoot?, eq_comm]
+  | [] => simp [usbRoot?]
   | [flag, _] => by_cases h : flag = "--sysroot" <;> simp [usbRoot?, h]
   | [_] | _ :: _ :: _ :: _ => simp [usbRoot?]
 
