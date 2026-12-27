@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+// Expose Cygwin's POSIX open flags and ftruncate in strict C++ modes.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "../ffi.hpp"
 #include <fcntl.h>
 
