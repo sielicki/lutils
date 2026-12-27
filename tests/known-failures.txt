@@ -23,3 +23,5 @@ uutils/mkdir/parent-is-file [C] stderr
 uutils/wc/unicode-character-count [C] stdout
 uutils/wc/unicode-display-width [C] stdout
 uutils/wc/unicode-word-separator [C] stdout
+uutils/split/empty-file-ignores-stdin [C.UTF-8] filesystem
+uutils/split/empty-file-ignores-stdin [C] filesystem
