@@ -518,7 +518,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `mdev` | No | — |
 | BusyBox | `mesg` | Yes | Basic case |
 | BusyBox | `microcom` | No | — |
-| BusyBox | `mim` | No | — |
+| BusyBox | `mim` | Yes | Behavior cases |
 | BusyBox | `minips` | Yes | Behavior cases |
 | BusyBox | `mkdir` | Yes | GNU/uutils corpus |
 | BusyBox | `mkdosfs` | No | — |
