@@ -41,3 +41,12 @@ with tempfile.TemporaryDirectory() as tmp:
     ln("--", "-s", "hard")
     assert not (root / "hard").is_symlink()
     assert (root / "hard").samefile(root / "-s")
+
+    # A failed replacement must leave the original data and directory intact.
+    ln("-sf", "input", "input", status=1)
+    ln("-f", "missing", "input", status=1)
+    ln("-r", "input", "bad", status=1)
+    ln("-sfT", "input", "links", status=1)
+    assert source.read_bytes() == b"keep" and not source.is_symlink()
+    assert not (root / "bad").exists()
+    assert list((root / "links").iterdir()) == [alias]

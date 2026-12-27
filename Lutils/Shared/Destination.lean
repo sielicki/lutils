@@ -1,4 +1,4 @@
-/- Common operand and target directory handling for cp and mv. -/
+/- Common operand and target directory handling for cp, mv and ln. -/
 import Lutils.Shared.Path
 
 namespace Lutils

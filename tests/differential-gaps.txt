@@ -31,14 +31,6 @@ fold/wide-spaces [C.UTF-8] status,stdout,stderr
 fold/wide-spaces [C] status,stderr
 head/verbose-nul [C.UTF-8] status,stderr
 head/verbose-nul [C] status,stderr
-ln/logical-dangling-link [C.UTF-8] stderr
-ln/logical-dangling-link [C] stderr
-ln/logical-live-link [C.UTF-8] status,stderr,filesystem
-ln/logical-live-link [C] status,stderr,filesystem
-ln/physical-dangling-link [C.UTF-8] status,stderr,filesystem
-ln/physical-dangling-link [C] status,stderr,filesystem
-ln/physical-live-link [C.UTF-8] status,stderr,filesystem
-ln/physical-live-link [C] status,stderr,filesystem
 readlink/canonical-chain-missing-leaf [C.UTF-8] status,stdout,stderr
 readlink/canonical-chain-missing-leaf [C] status,stdout,stderr
 readlink/canonical-chain-missing-parent [C.UTF-8] stderr
