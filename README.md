@@ -347,7 +347,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `chpasswd` | No | — |
 | BusyBox | `chpst` | No | — |
 | BusyBox | `chroot` | Yes | Basic case |
-| BusyBox | `chrt` | No | — |
+| BusyBox | `chrt` | Yes | Behavior cases |
 | BusyBox | `chvt` | No | — |
 | BusyBox | `cksum` | Yes | GNU/uutils corpus |
 | BusyBox | `clear` | Yes | Behavior cases |
