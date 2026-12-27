@@ -12,7 +12,8 @@ tar --sort=name --owner=0 --group=0 --mtime=@0 -C "$work" -czf "$assets/lutils-$
 # runner can package both target architectures without emulation.
 mkdir "$work/out"
 docker run --rm -v "$assets:/archives:ro" -v "$work/recipes/arch:/recipe:ro" \
-    -v "$work/out:/out" archlinux:base-devel bash -euc '
+    -v "$work/out:/out" \
+    archlinux:base-devel@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36 bash -euc '
     useradd -m builder
     for arch in x86_64 aarch64; do
         build=/home/builder/$arch

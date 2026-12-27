@@ -13,17 +13,6 @@ on:
       - 'tests/packages.sh'
       - 'tests/linux_tar.sh'
       - 'packaging/compress.sh'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/packages.yml'
-      - 'BUILD.bazel'
-      - 'LICENSE'
-      - 'MODULE.bazel*'
-      - 'bazel/**'
-      - 'tests/packages.sh'
-      - 'tests/linux_tar.sh'
-      - 'packaging/compress.sh'
 
 permissions:
   contents: read
