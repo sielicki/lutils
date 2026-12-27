@@ -28,7 +28,7 @@ private def logMessage (path tag : String) (priority : Nat) (mirror : Bool)
     (message : String) : IO Unit := do
   let text := tag ++ ": " ++ message
   if mirror then IO.eprintln text
-  let stamp ← formatDate (← Calendar.now) "" "%b %e %T"
+  let stamp ← IO.ofExcept (formatDate (← Calendar.now) "" "%b %e %T")
   sendLog path (s!"<{priority}>{stamp} {text}").toUTF8
 
 def runLogger : Applet :=

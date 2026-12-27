@@ -4,19 +4,25 @@ import Lutils.Shared.DateFormat
 
 namespace Lutils
 
-def runDate : Applet := TextApplet.run "date [-u] [-Iseconds] [-d DATE] [+FORMAT]" fun args => do
-  let opts ← TextApplet.parse args ["-u", "--utc", "-Iseconds", "--iso-8601=seconds"] ["-d", "--date"]
-  let value := opts.get "-d" (opts.get "--date" "now")
-  let stamp ← UnixTime.resolve value
-  let seconds := stamp.seconds
-  let nanos := padLeft 9 '0' (toString stamp.nanos.val)
+private def dateOptions (args : List String) : Except String (UnixTime.Source × String) := do
+  let opts ← TextApplet.parseArgs args ["-u", "--utc", "-Iseconds", "--iso-8601=seconds"] ["-d", "--date"]
+  let source ← UnixTime.parse (opts.get "-d" (opts.get "--date" "now"))
   let iso := opts.has "-Iseconds" || opts.has "--iso-8601=seconds"
-  if iso && !opts.operands.isEmpty then throw (IO.userError "multiple output formats")
+  if iso && !opts.operands.isEmpty then throw "multiple output formats"
   let format ← match opts.operands with
     | [] => pure (if iso then "%FT%T+00:00" else "%a %b %e %T %Z %Y")
-    | [f] => if f.startsWith "+" then pure (f.drop 1).copy else throw (IO.userError "expected +FORMAT")
-    | _ => throw (IO.userError "extra operand")
-  putStr ((← formatDate seconds nanos format) ++ "\n")
+    | [f] => if f.startsWith "+" then pure (f.drop 1).copy else throw "expected +FORMAT"
+    | _ => throw "extra operand"
+  return (source, format)
+
+#guard (dateOptions ["-Iseconds", "+%T"]).toOption.isNone
+#guard (dateOptions ["-d", "@0", "+%F"]).toOption.map Prod.snd == some "%F"
+
+def runDate : Applet := TextApplet.run "date [-u] [-Iseconds] [-d DATE] [+FORMAT]" fun args => do
+  let (source, format) ← IO.ofExcept (dateOptions args)
+  let stamp ← source.resolve
+  let nanos := padLeft 9 '0' (toString stamp.nanos.val)
+  IO.println (← IO.ofExcept (formatDate stamp.seconds nanos format))
   return exitOk
 
 /-- Standalone entry point for `date`. -/
