@@ -1,0 +1,93 @@
+import Lutils.Tar.Options
+
+namespace Lutils.Tar
+
+@[extern "lu_tar_attributes"] private opaque attributes (name : @& String) : IO String
+@[extern "lu_readlink"] private opaque linkBytes (name : @& String) : IO ByteArray
+
+private def zeroes (count : Nat) : ByteArray := ByteArray.mk (Array.replicate count 0)
+
+private def padded (value : ByteArray) (width : Nat) : IO ByteArray := do
+  if value.size > width then throw (IO.userError "name too long for USTAR header")
+  return value ++ zeroes (width - value.size)
+
+private def octal (value width : Nat) : IO ByteArray := do
+  let mut n := value
+  let mut out : List UInt8 := [0]
+  for _ in [:width - 1] do
+    out := (48 + n % 8).toUInt8 :: out
+    n := n / 8
+  if n != 0 then throw (IO.userError "number too large for USTAR header")
+  return ByteArray.mk out.toArray
+
+private def splitName (name : String) : String × String := Id.run do
+  if name.utf8ByteSize ≤ 100 then return ("", name)
+  let mut leaf := ""
+  let mut first := true
+  let mut rest := (name.splitOn "/").reverse
+  while !rest.isEmpty do
+    let next := rest.headD ""
+    rest := rest.tail
+    leaf := if first then next else next ++ "/" ++ leaf
+    first := false
+    let parent := "/".intercalate rest.reverse
+    if !leaf.isEmpty && !parent.isEmpty && parent.utf8ByteSize ≤ 155 then return (parent, leaf)
+  return ("", name)
+
+private def header (name : String) (kind : UInt8) (target : ByteArray)
+    (mode uid gid size mtime : Nat) : IO ByteArray := do
+  let (parent, leaf) := splitName name
+  let mut bytes ← padded leaf.toUTF8 100
+  for number in [mode, uid, gid] do bytes := bytes ++ (← octal number 8)
+  bytes := bytes ++ (← octal size 12) ++ (← octal mtime 12)
+  bytes := (bytes ++ "        ".toUTF8).push kind
+  bytes := bytes ++ (← padded target 100) ++ "ustar\x0000".toUTF8
+  bytes := bytes ++ zeroes 64 ++ (← octal 0 8) ++ (← octal 0 8)
+  bytes := bytes ++ (← padded parent.toUTF8 155) ++ zeroes 12
+  let checksum := bytes.toList.foldl (fun sum b => sum + b.toNat) 0
+  let field := (← octal checksum 7).push 32
+  return field.copySlice 0 bytes 148 8 false
+
+private partial def addEntry (opts : Options) (name : String) (archive : ByteArray) :
+    IO ByteArray := do
+  let path : System.FilePath := name
+  let kind := (← path.symlinkMetadata).type
+  let fields := (← attributes name).splitOn " "
+  let [mode, uid, gid, stamp] := fields.map String.toNat?
+    | throw (IO.userError "invalid file attributes")
+  let some mode := mode | throw (IO.userError "invalid file mode")
+  let mode := if opts.writable then mode ||| 146 else mode
+  let mtime := opts.mtime.getD (stamp.getD 0)
+  let name := if kind == .dir && !name.endsWith "/" then name ++ "/" else name
+  if opts.verbose then
+    if opts.archive == "-" then IO.eprintln name else IO.println name
+  let mut contents := ByteArray.empty
+  let mut link := ByteArray.empty
+  let mut tag : UInt8 := 48
+  match kind with
+  | .dir => tag := 53
+  | .file => contents ← IO.FS.readBinFile path
+  | .symlink =>
+      tag := 50
+      link ← linkBytes path.toString
+  | _ => throw (IO.userError s!"unsupported file type: {name}")
+  let h ← header name tag link mode (uid.getD 0) (gid.getD 0) contents.size mtime
+  let mut out := archive ++ h ++ contents ++ zeroes ((512 - contents.size % 512) % 512)
+  if kind == .dir then
+    let children := ((← path.readDir).toList.map (·.fileName)).mergeSort
+    for child in children do out ← addEntry opts (name ++ child) out
+  return out
+
+def create (opts : Options) : IO ByteArray := do
+  if opts.names.isEmpty then throw (IO.userError "refusing to create an empty archive")
+  let mut data := ByteArray.empty
+  for name in opts.names do
+    if name.startsWith "/" || (name.splitOn "/").contains ".." then
+      throw (IO.userError s!"expected a relative member path: {name}")
+    data ← addEntry opts name data
+  data := data ++ zeroes 1024
+  data := data ++ zeroes ((10240 - data.size % 10240) % 10240)
+  if opts.codec == 0 then return data
+  filterBytes data opts.codec true
+
+end Lutils.Tar

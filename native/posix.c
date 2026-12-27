@@ -511,7 +511,7 @@ Result lu_du_blocks(Arg path) {
 
 // Keep partial copies private. Never resolve the destination path again after
 // exclusive creation, even for chmod or cleanup after a failed copy.
-Result lu_install_new(Arg src, Arg dest) {
+Result lu_install_new(Arg src, Arg dest, uint32_t mode, uint8_t preserve) {
     int input = open(lean_string_cstr(src), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     if (input < 0) return sys_error();
     int output = -1;
@@ -538,7 +538,15 @@ Result lu_install_new(Arg src, Arg dest) {
             pos += written;
         }
     }
-    if (fchmod(output, 0755)) goto error;
+    if (preserve) {
+#ifdef __APPLE__
+        struct timespec times[2] = {st.st_atimespec, st.st_mtimespec};
+#else
+        struct timespec times[2] = {st.st_atim, st.st_mtim};
+#endif
+        if (futimens(output, times)) goto error;
+    }
+    if (fchmod(output, mode)) goto error;
     close(input);
     return close(output) ? sys_error() : done();
 error:;
@@ -546,34 +554,6 @@ error:;
     close(input);
     if (output >= 0) close(output);
     return result;
-}
-
-// Lean has checked the single-component name. Keep incomplete files private
-// and never look up the destination again, even on failure.
-Result lu_tar_extract(Arg path, Arg contents, uint32_t mode) {
-    int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC;
-    int fd = open(lean_string_cstr(path), flags, 0000);
-    if (fd < 0) return sys_error();
-
-    const uint8_t *bytes = lean_sarray_cptr(contents);
-    size_t left = lean_sarray_size(contents);
-    while (left) {
-        ssize_t n = write(fd, bytes, left);
-        if (n < 0 && errno == EINTR) continue;
-        if (!n) errno = EIO;
-        if (n <= 0) goto error;
-        bytes += n;
-        left -= n;
-    }
-    // The applet runs serially. Briefly tighten the mask to read its value.
-    mode_t mask = umask(0777);
-    umask(mask);
-    if (fchmod(fd, mode & 0777 & ~mask)) goto error;
-    return close(fd) ? sys_error() : done();
-error:;
-    Result error = sys_error();
-    close(fd);
-    return error;
 }
 
 Result lu_group_name(uint32_t gid) {
@@ -743,7 +723,7 @@ static int parse_timestamp(const char *s, struct timespec *out) {
         return out->tv_sec == sec;
     }
     struct tm tm = {0};
-    const char *p = strptime(s, "%Y-%m-%d", &tm);
+    const char *p = strptime(s, strchr(s, '/') ? "%m/%d/%Y" : "%Y-%m-%d", &tm);
     if (!p) return 0;
     if (*p == 'T' || *p == ' ') {
         p = strptime(p + 1, "%H:%M:%S", &tm);
@@ -752,7 +732,8 @@ static int parse_timestamp(const char *s, struct timespec *out) {
     if (!parse_fraction(&p, &out->tv_nsec)) return 0;
     while (*p == ' ') p++;
     int offset = 0;
-    if (*p == 'Z') p++;
+    if (!strcmp(p, "UTC")) p += 3;
+    else if (*p == 'Z') p++;
     else if (*p == '-' || *p == '+') {
         int sign = *p++ == '-' ? -1 : 1;
         if (!isdigit((unsigned char)p[0]) || !isdigit((unsigned char)p[1])) return 0;
@@ -782,14 +763,60 @@ Result lu_date_parts(Arg value) {
     return text(buf);
 }
 
-Result lu_touch(Arg path, uint8_t no_create, uint8_t access, uint8_t modify) {
+// Relative dates apply to each timestamp independently with -r.
+static int shift_time(struct timespec *ts, const char *s) {
+    if (!strncmp(s, "now ", 4)) s += 4;
+    int sign = *s == '-' ? -1 : 1;
+    if (*s == '-' || *s == '+') s++;
+    if (!isdigit((unsigned char)*s)) return 0;
+    int n = 0;
+    while (isdigit((unsigned char)*s)) {
+        n = 10 * n + *s++ - '0';
+        if (n > 100000) return 0;
+    }
+    if (*s++ != ' ') return 0;
+    struct tm tm;
+    if (!gmtime_r(&ts->tv_sec, &tm)) return 0;
+    if (!strcmp(s, "year") || !strcmp(s, "years")) tm.tm_year += sign * n;
+    else if (!strcmp(s, "hour") || !strcmp(s, "hours")) tm.tm_hour += sign * n;
+    else if (!strcmp(s, "day") || !strcmp(s, "days")) tm.tm_mday += sign * n;
+    else return 0;
+    errno = 0;
+    ts->tv_sec = timegm(&tm);
+    return !errno;
+}
+
+Result lu_touch(Arg path, Arg reference, Arg date, uint8_t no_create,
+                uint8_t access, uint8_t modify) {
     const char *name = lean_string_cstr(path);
-    const struct timespec selected[2] = {
-        {0, access ? UTIME_NOW : UTIME_OMIT},
-        {0, modify ? UTIME_NOW : UTIME_OMIT}
-    };
-    // Both flags or neither means update both timestamps.
-    const struct timespec *times = access == modify ? NULL : selected;
+    const char *ref = lean_string_cstr(reference), *when = lean_string_cstr(date);
+    struct timespec selected[2] = {{0, UTIME_NOW}, {0, UTIME_NOW}};
+    if (*ref) {
+        struct stat st;
+        if (stat(ref, &st)) return sys_error();
+#ifdef __APPLE__
+        selected[0] = st.st_atimespec;
+        selected[1] = st.st_mtimespec;
+#else
+        selected[0] = st.st_atim;
+        selected[1] = st.st_mtim;
+#endif
+    }
+    if (*when) {
+        if (*when == '+' || *when == '-' || !strncmp(when, "now ", 4)) {
+            if (!*ref) {
+                if (clock_gettime(CLOCK_REALTIME, &selected[0])) return sys_error();
+                selected[1] = selected[0];
+            }
+            if (!shift_time(&selected[0], when) || !shift_time(&selected[1], when))
+                return failure("invalid relative timestamp");
+        } else {
+            if (!parse_timestamp(when, &selected[0])) return failure("invalid timestamp");
+            selected[1] = selected[0];
+        }
+    }
+    if (access != modify) selected[access ? 1 : 0].tv_nsec = UTIME_OMIT;
+    const struct timespec *times = access == modify && !*ref && !*when ? NULL : selected;
     if (utimensat(AT_FDCWD, name, times, 0) == 0) return done();
     if (errno != ENOENT) return sys_error();
     if (no_create) return done();

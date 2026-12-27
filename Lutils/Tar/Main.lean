@@ -1,9 +1,7 @@
-import Lutils.Shared.Common
+import Lutils.Tar.Create
+import Std.Data.HashMap
 
 namespace Lutils
-
-@[extern "lu_tar_extract"] private opaque writeTarFile (name : @& String)
-    (contents : @& ByteArray) (mode : UInt32) : IO Unit
 
 private def tarText (header : ByteArray) (start width : Nat) : IO String := do
   let bytes := (header.extract start (start + width)).toList.takeWhile (· != 0)
@@ -52,60 +50,153 @@ private def tarDisplayName (name : String) : String := Id.run do
       else out := out.push c
   return out
 
-private def extractTarFile (header : ByteArray) (name : String) (contents : ByteArray) : IO Unit := do
-  -- Require a single component, a completely empty USTAR prefix, and only
-  -- zero padding after the name. tarText stops at the first NUL.
-  if name.isEmpty || name == "." || name == ".." || name.contains '/' || name.contains '\\' ||
-      name.toList.any (fun c => c.toNat < 32 || (127 ≤ c.toNat && c.toNat < 160)) ||
-      (header.extract 345 500).toList.any (· != 0) ||
-      (header.extract name.utf8ByteSize 100).toList.any (· != 0) then
-    throw (IO.userError "unsafe tar member name")
-  let permissions ← tarOctal (← tarText header 100 8)
-  try
-    writeTarFile name contents permissions.toUInt32
-  catch e =>
-    throw (IO.userError s!"{name}: {describeError e}")
+@[extern "lu_tar_member"] private opaque tarMember (name target : @& String)
+    (contents : @& ByteArray) (mode : UInt32) (mtime : UInt64) (kind : UInt8) : IO Bool
 
-/-- List entries, stream regular files to stdout, or extract new regular
-files with single-component names in the current directory. -/
+private def checkTarName (name : String) : IO Unit := do
+  if name.isEmpty || name.startsWith "/" || name.contains '\\' ||
+      name.toList.any (fun c => c.toNat < 32 || (127 ≤ c.toNat && c.toNat < 160)) then
+    throw (IO.userError "unsafe tar member name")
+
+private def tarPath (name : String) : IO String := do
+  checkTarName name
+  let parts := name.splitOn "/"
+  if parts.contains ".." then throw (IO.userError "unsafe parent traversal")
+  return "/".intercalate (parts.filter (fun part => part != "." && !part.isEmpty))
+
+/-- Resolve only leading '..' segments against the link's parent, before any
+potential symlink component. Only links to actual archive members are created. -/
+private def tarLinkTarget (name target : String) : IO String := do
+  checkTarName target
+  let mut base := (name.splitOn "/").dropLast
+  let mut rest := (target.splitOn "/").filter (fun part => part != "." && !part.isEmpty)
+  while rest.head? == some ".." do
+    if base.isEmpty then throw (IO.userError "link escapes archive directory")
+    base := base.dropLast
+    rest := rest.tail
+  if rest.contains ".." then throw (IO.userError "unsafe link target")
+  return "/".intercalate (base ++ rest)
+
+private def checkedTarText (header : ByteArray) (start width : Nat) : IO String := do
+  let name ← tarText header start width
+  if (header.extract (start + name.utf8ByteSize) (start + width)).toList.any (· != 0) then
+    throw (IO.userError "nonzero data after tar name")
+  return name
+
+private structure TarOverrides where
+  name : Option String := none
+  target : Option String := none
+
+/-- PAX lengths count bytes, including the length prefix and newline. -/
+private def tarPax (data : ByteArray) : IO TarOverrides := do
+  let mut overrides : TarOverrides := {}
+  let mut pos := 0
+  while pos < data.size do
+    let digits := ((data.extract pos (pos + 24)).toList.takeWhile (· != 32)).toArray
+    let some size := (String.fromUTF8? (ByteArray.mk digits)).bind String.toNat?
+      | throw (IO.userError "invalid PAX length")
+    if size ≤ digits.size + 2 || pos + size > data.size || data[pos + size - 1]! != 10 then
+      throw (IO.userError "truncated PAX entry")
+    let some record := String.fromUTF8? (data.extract (pos + digits.size + 1) (pos + size - 1))
+      | throw (IO.userError "invalid UTF-8 PAX entry")
+    if record.startsWith "path=" then overrides := {overrides with name := some (record.drop 5).copy}
+    if record.startsWith "linkpath=" then overrides := {overrides with target := some (record.drop 9).copy}
+    if record.startsWith "GNU.sparse." || record.startsWith "size=" then
+      throw (IO.userError "unsupported PAX layout")
+    pos := pos + size
+  return overrides
+
+private def readTar (opts : Tar.Options) (data : ByteArray) : IO Unit := do
+  let listing := opts.action == 't'
+  let extract := !listing && !opts.stdout
+  let mut offset := 0
+  let mut missing := opts.names
+  let mut overrides : TarOverrides := {}
+  let mut dirs : List (String × UInt32 × UInt64) := []
+  let mut links : Array (String × String × UInt8) := #[]
+  let mut extracted : Std.HashMap String UInt8 := {}
+  repeat
+    if offset + 512 > data.size then throw (IO.userError "truncated tar header")
+    let header := data.extract offset (offset + 512)
+    if header.toList.all (· == 0) then break
+    checkTarHeader header
+    let length ← tarOctal (← tarText header 124 12)
+    let tag := header[156]!
+    offset := offset + 512
+    let start := offset
+    offset := offset + ((length + 511) / 512) * 512
+    if offset > data.size then throw (IO.userError "truncated tar member")
+    if tag == 120 || tag == 103 then
+      let pax ← tarPax (data.extract start (start + length))
+      if tag == 120 then overrides := pax
+      continue
+    if tag == 76 || tag == 75 then
+      let value ← checkedTarText data start length
+      if tag == 76 then overrides := {overrides with name := some value}
+      else overrides := {overrides with target := some value}
+      continue
+    let leaf ← checkedTarText header 0 100
+    let parent ← if (← tarText header 257 6) == "ustar" then checkedTarText header 345 155 else pure ""
+    let name := overrides.name.getD (if parent.isEmpty then leaf else parent ++ "/" ++ leaf)
+    let target := overrides.target
+    overrides := {}
+    unless [0, 48, 49, 50, 53].contains tag do
+      throw (IO.userError "unsupported tar member type")
+    unless opts.names.isEmpty || opts.names.any (tarMemberMatches name) do continue
+    missing := missing.filter (fun operand => !tarMemberMatches name operand)
+    if listing then
+      IO.println (tarDisplayName name)
+      continue
+    if !extract then
+      if tag == 0 || tag == 48 then writeStdout (data.extract start (start + length))
+      continue
+    if opts.verbose then IO.println (tarDisplayName name)
+    let path ← tarPath name
+    if path.isEmpty then
+      if tag == 53 then continue
+      throw (IO.userError "empty member name")
+    if tag == 49 || tag == 50 then
+      let value := target.getD (← checkedTarText header 157 100)
+      links := links.push (path, value, tag - 48)
+      continue
+    let mode := (← tarOctal (← tarText header 100 8)).toUInt32
+    let stamp := (← tarOctal (← tarText header 136 12)).toUInt64
+    if tag == 53 then
+      if ← tarMember path "" ByteArray.empty mode stamp 5 then
+        dirs := (path, mode, stamp) :: dirs
+    else
+      discard <| tarMember path "" (data.extract start (start + length)) mode stamp 0
+    extracted := extracted.insert path tag
+  if let first :: _ := missing then throw (IO.userError s!"{first}: not in archive")
+  -- No archive-provided symlink can redirect the extraction of a regular file.
+  for (name, target, kind) in links do
+    let resolved ← if kind == 1 then tarPath target else tarLinkTarget name target
+    unless extracted.contains resolved do
+      throw (IO.userError s!"{name}: link target was not extracted")
+    let target := if kind == 1 then resolved else target
+    discard <| tarMember name target ByteArray.empty 0 0 kind
+  for (name, mode, stamp) in dirs do
+    discard <| tarMember name "" ByteArray.empty mode stamp 6
+
 def runTar : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "tar -tf|-xOf|-xf ARCHIVE [MEMBER]..." args then return code
-  let mode :: archive :: names := args | do
-    reportError prog "expected -tf, -xOf or -xf followed by an archive"
-    return exitFail
-  let listing := mode == "-tf" || mode == "tf"
-  let extract := mode == "-xf" || mode == "xf"
-  unless listing || extract || mode == "-xOf" || mode == "xOf" do
-    reportError prog "expected -tf, -xOf or -xf"
-    return exitFail
+  if let some code ← handleMetaFlags prog "tar -c|-x|-t [-f ARCHIVE] [MEMBER]..." args then return code
   try
-    let data ← readOperandBytes archive
-    let mut offset := 0
-    let mut missing := names
-    repeat
-      if offset + 512 > data.size then throw (IO.userError "truncated tar header")
-      let header := data.extract offset (offset + 512)
-      if header.toList.all (· == 0) then break
-      checkTarHeader header
-      let length ← tarOctal (← tarText header 124 12)
-      let leaf ← tarText header 0 100
-      let parent ← tarText header 345 155
-      let name := if parent.isEmpty then leaf else parent ++ "/" ++ leaf
-      let kind := header[156]!
-      unless [0, 48, 49, 50, 53].contains kind do
-        throw (IO.userError "unsupported tar member type")
-      offset := offset + 512
-      if offset + length > data.size then throw (IO.userError "truncated tar member")
-      if names.isEmpty || names.any (tarMemberMatches name) then
-        missing := missing.filter (fun operand => !tarMemberMatches name operand)
-        if listing then IO.println (tarDisplayName name)
-        else if kind == 0 || kind == 48 then
-          let contents := data.extract offset (offset + length)
-          if extract then extractTarFile header name contents
-          else writeStdout contents
-        else if extract then throw (IO.userError "expected a regular tar member")
-      offset := offset + ((length + 511) / 512) * 512
-    if let first :: _ := missing then throw (IO.userError s!"{first}: not in archive")
+    let opts ← Tar.parse args
+    let cwd ← IO.Process.getCurrentDir
+    let archive : System.FilePath := opts.archive
+    let file := if archive.isAbsolute then archive else cwd / archive
+    try
+      if let some dir := opts.directory then IO.Process.setCurrentDir dir
+      if opts.action == 'c' then
+        let data ← Tar.create opts
+        if opts.archive == "-" then writeStdout data else IO.FS.writeBinFile file data
+      else
+        let bytes ← if opts.archive == "-" then readStdinBytes else IO.FS.readBinFile file
+        let codec := if opts.codec == 0 then Tar.compression bytes else opts.codec
+        let data ← if codec == 0 then pure bytes else Tar.filterBytes bytes codec false
+        readTar opts data
+    finally
+      if opts.directory.isSome then IO.Process.setCurrentDir cwd
     return exitOk
   catch e =>
     reportError prog (describeError e)

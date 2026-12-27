@@ -48,9 +48,11 @@ def family_cases() -> list[Case]:
         files=[("a.txt", b"x")], links=[("alias", "a.txt")])
     add("find", "delete-matches", [".", "-name", "*.tmp", "-delete"],
         files=tree, dirs=["sub"])
-    add("find", "bootstrap-shared-library", ["libs", "-name", "*.so*", "-exec",
+    add("find", "bootstrap-shared-library", ["libs/", "-name", "*.so*", "-exec",
         "printf", "<%s>\\n", "{}", ";"],
         files=[("libs/a b.so.1", b""), ("libs/ignored.a", b"")])
+    add("find", "trailing-slash-path", ["sub/", "-path", "sub/c.txt",
+        "-printf", r"%H\0%p\0%P\0"], files=tree)
     add("find", "exec-test-short-circuit", [".", "-type", "f", "-exec", "test",
         "-s", "{}", ";", "-exec", "printf", "[%s]", "{}", ";"],
         files=[("nonempty", b"x"), ("empty", b"")])
@@ -136,6 +138,17 @@ def family_cases() -> list[Case]:
         files=[("src", b"old\n")], links=[("link", "src")])
     add("sed", "extended-in-place", ["-Ei", r"s/^(.+):([0-9]+)$/\2=\1/", "file"],
         files=[("file", b"port:80\n")])
+    add("sed", "inject-headers", ["-i", "-e", "1i #include <cstdint>",
+        "-e", "/allheaders.h/a#include \"pix_internal.h\"", "source.cc"],
+        files=[("source.cc", b'#include "allheaders.h"\nint main() {}\n')])
+    add("sed", "append-to-last", ["$ a import sys; sys.exit(0)"], stdin=b"a\nb")
+    add("sed", "replace-range", [r"/^start/,/^end/c\set(VERSION 2)"],
+        stdin=b"before\nstart\nignored\nend\nafter\nstart\nend\n")
+    add("sed", "delete-hook-block", ["-i", "/^hooks:/,+2 d", "a", "b"],
+        files=[("a", b"version: 1\nhooks:\n  a\n"), ("b", b"version: 2\nhooks:\n  b\n  c\nend\n")])
+    add("sed", "delete-until-end", ["/^#Preview/,$d"], stdin=b"keep\n#Preview {\n}\n")
+    add("sed", "replace-first-only", ["0,/old/s/old/new/"], stdin=b"old\nold\n")
+    add("sed", "defer-appends", ["-e", "1a after", "-e", "1d"], stdin=b"remove\nkeep\n")
     add("sed", "unterminated-last-line", ["s/o/O/g"], stdin=b"foo")
 
     # Tar: compare listing, extraction to stdout, and the resulting file tree.
@@ -146,6 +159,21 @@ def family_cases() -> list[Case]:
         reference="tar", files=archive)
     add("tar", "extract-files", ["-xf", "archive.tar"],
         reference="tar", files=archive)
+
+    src = io.BytesIO()
+    with tarfile.open(fileobj=src, mode="w", format=tarfile.USTAR_FORMAT) as stream:
+        folder = tarfile.TarInfo("source/")
+        folder.type = tarfile.DIRTYPE
+        folder.mode = 0o755
+        stream.addfile(folder)
+        script = tarfile.TarInfo("source/configure")
+        script.mode = 0o755
+        script.size = 10
+        stream.addfile(script, io.BytesIO(b"#!/bin/sh\n"))
+    add("tar", "stdenv-unpack", ["xf", "-", "--mode=+w", "--warning=no-timestamp"],
+        stdin=src.getvalue(), reference="tar")
+    add("tar", "unpack-subtree", ["-C", "build", "-xf", "src.tar", "source"],
+        files=[("src.tar", src.getvalue())], dirs=["build"], reference="tar")
 
     # These are read-only or local, unprivileged behaviors from other families.
     add("getfacl", "concise-permissions", ["-cp", "input"],

@@ -122,7 +122,11 @@ private partial def walk (prog root : String) (opts : Options) (test : Test)
     let mut status := exitOk
     if md.type == .dir && opts.maxDepth != some depth && !(← prune.get) then
       for child in ← path.readDir do
-        let code ← walk prog root opts test child.path (depth + 1) stack
+        -- FilePath.join inserts a slash even if the supplied root already
+        -- ends in one. Preserve the original root for -path, -printf and -exec.
+        let next : FilePath := if path.toString.endsWith "/" then
+          path.toString ++ child.fileName else child.path
+        let code ← walk prog root opts test next (depth + 1) stack
         if code != exitOk then status := exitFail
     if after then visit
     return status
