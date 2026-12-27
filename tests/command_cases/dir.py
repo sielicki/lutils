@@ -13,6 +13,7 @@ CASES = [
     *coreutils("dir", "directory-operand", ("-1d", "sub"), files=FILES),
     *coreutils("dir", "relative-paths", ("-1", "sub/item", "a"), files=FILES),
     *coreutils("dir", "size-order", ("-1S", "z", "a"), files=FILES),
+    *coreutils("dir", "version-order", ("-1v", "."), files=(("v10", b""), ("v2", b""))),
     *coreutils("dir", "dash-name", ("-1", "--", "-A"), files=(("-A", b"data"),)),
     *coreutils("dir", "classify-executable", ("-1F", "tool"),
                files=(("tool", b"run"),), modes=(("tool", 0o755),)),

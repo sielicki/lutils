@@ -2,6 +2,7 @@
 import Lutils.Ls.Options
 import Lutils.Find.Listing
 import Lutils.Shared.PathQuote
+import Lutils.Shared.VersionOrder
 
 namespace Lutils
 
@@ -107,22 +108,47 @@ private def sortKey (sortBy : LsSort) (entry : LsEntry) : Int :=
   | .time, some st => st.info.modified * 1000000000 + st.modifiedNs
   | _, _ => 0
 
-/-- Use the displayed entry's own metadata for both ordering and indicators. -/
+/-- Compare the original bytes before adding indicators. A version tie, such as
+v02 and v2, is broken by the byte order of the two names. -/
+def versionEntries (entries : List LsEntry) : List LsEntry :=
+  let keyed := entries.map fun entry => (entry.name.toUTF8.toList, entry)
+  let sorted := keyed.mergeSort fun a b =>
+    match SortOrder.version a.1 b.1 with
+    | .eq => compare a.1 b.1 != .gt
+    | order => order == .lt
+  sorted.map Prod.snd
+
+/-- Removing the sort keys preserves every operand, including duplicates. -/
+theorem versionEntries_perm (entries : List LsEntry) :
+    (versionEntries entries).Perm entries := by
+  unfold versionEntries
+  refine List.Perm.trans (List.Perm.map _ (List.mergeSort_perm _ _)) ?_
+  simp [Function.comp_def]
+
+/-- Directory grouping is independent of sort direction. -/
 def orderEntries (opts : LsOpts) (entries : List LsEntry) : List LsEntry :=
-  let sorted := entries.mergeSort fun a b =>
-    if opts.sortBy == .extension then
-      let x := extensionKey a.name
-      let y := extensionKey b.name
-      if x != y then x < y else a.name ≤ b.name
-    else
-      let x := sortKey opts.sortBy a
-      let y := sortKey opts.sortBy b
-      if x != y then x > y else a.name ≤ b.name
+  let sorted :=
+    if opts.sortBy == .version then versionEntries entries
+    else entries.mergeSort fun a b =>
+      if opts.sortBy == .extension then
+        let x := extensionKey a.name
+        let y := extensionKey b.name
+        if x != y then x < y else a.name ≤ b.name
+      else
+        let x := sortKey opts.sortBy a
+        let y := sortKey opts.sortBy b
+        if x != y then x > y else a.name ≤ b.name
   let ordered := if opts.reverse then sorted.reverse else sorted
   if opts.groupDirs then
     let (dirs, files) := ordered.partition LsEntry.isDir
     dirs ++ files
   else ordered
+
+#guard
+  let files := ["pkg10", "pkg2", "pkg2~rc", "pkg2.zip", "pkg02"].map fun name =>
+    ({ name, path := System.FilePath.mk name } : LsEntry)
+  (orderEntries { sortBy := .version } files).map (·.name) ==
+    ["pkg2~rc", "pkg02", "pkg2", "pkg2.zip", "pkg10"]
 
 def LsOpts.display (opts : LsOpts) (tty : Bool) (name : String) : String :=
   if opts.shellQuote then shellQuotePath name true else displayName (tty && !opts.zero) name
