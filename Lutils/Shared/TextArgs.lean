@@ -1,10 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Batteries.Data.Except
+
 namespace Lutils.TextApplet
 
 structure Args where
   flags : List String := []
   options : List (String × String) := []
   operands : List String := []
+  deriving DecidableEq
 
 def Args.has (args : Args) (flag : String) : Bool := args.flags.contains flag
 
@@ -47,6 +50,18 @@ def parseWidth (args : Args) (fallback : String) : Except String Nat := do
 theorem parseArgs_after_terminator (args flags values : List String) :
     parseArgs ("--" :: args) flags values = .ok { operands := args } := by
   simp [parseArgs, parseArgs.go]
+
+/-- A leading flag takes precedence even when its spelling also accepts a value.
+The rest parses unchanged, including any error. Flags are stored newest first. -/
+theorem parseArgs_cons_flag (flag : String) (args flags values : List String)
+    (hterm : flag ≠ "--") (hflag : flag ∈ flags) :
+    parseArgs (flag :: args) flags values =
+      (fun a : Args => { a with flags := a.flags ++ [flag] }) <$> parseArgs args flags values := by
+  let record := fun a : Args => { a with flags := a.flags ++ [flag] }
+  have go (acc : Args) (rest : List String) :
+      parseArgs.go flags values (record acc) rest = record <$> parseArgs.go flags values acc rest := by
+    fun_induction parseArgs.go flags values acc rest <;> simp_all [parseArgs.go, record]
+  simpa [parseArgs, parseArgs.go, hterm, hflag, record] using go {} args
 
 #guard ((parseArgs ["-w8", "a", "--width=4", "--", "-b"] [] ["-w", "--width"]).toOption.map
   (fun a => (a.operands, a.get "-w" "", a.get "--width" ""))) == some (["a", "-b"], "8", "4")

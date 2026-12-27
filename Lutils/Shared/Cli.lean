@@ -32,15 +32,20 @@ scoped macro "cli% " args:term:max " [" opts:cliOption,* "]" : term => do
       values := values.push key
   `(parseArgs $args [$flags,*] [$values,*])
 
-/-- An optional long option never consumes a separate operand as its value. -/
-theorem cli_optional_operand (file : String) :
-    (cli% ["--show", "--", file] ["--show" : optional]) =
-      .ok { flags := ["--show"], operands := [file] } := by
-  rfl
+/-- Bare `--show` leaves every subsequent word for the parser, even without `--`. -/
+theorem cli_optional_operand (args : List String) :
+    (cli% ("--show" :: args) ["--show" : optional]) =
+      (fun a : Args => { a with flags := a.flags ++ ["--show"] }) <$>
+        (cli% args ["--show" : optional]) := by
+  exact parseArgs_cons_flag "--show" args ["--show"] ["--show"] (by decide) (by simp)
 
+#guard (cli% ["--show", "one", "--raw", "-", "--", "--show=SIZE", "--"]
+    ["--show" : optional, "--raw"]) =
+  .ok { flags := ["--raw", "--show"], operands := ["one", "-", "--show=SIZE", "--"] }
 #guard ((cli% ["--show=SIZE", "-n4"] ["--show" : optional, "-n" : required]).toOption.map
   (fun opts => (opts.get "--show" "", opts.get "-n" ""))) == some ("SIZE", "4")
-#guard (cli% ["--root"] ["--root" : required]).toOption.isNone
+#guard (cli% ["--show", "--root"] ["--show" : optional, "--root" : required]) =
+  .error "missing value for --root"
 
 /-- error: duplicate option '--show' -/
 #guard_msgs in
