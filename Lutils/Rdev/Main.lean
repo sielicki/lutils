@@ -33,7 +33,7 @@ theorem rootNumber_last (before after : List String) (row devno : String)
   unfold rootNumber?
   rw [List.reverse_append, List.reverse_cons, List.append_assoc,
       skip_nonroot after.reverse _ (by simpa using later)]
-  simp [List.findSome?, selected]
+  simp [selected]
 
 def blockNumber? (fields : Array String) : Option String :=
   match fields[2]?, fields[6]? with
@@ -70,13 +70,13 @@ end Rdev
 private def rootDevice (dir : System.FilePath) (devno : String) : IO (Option String) := do
   let .ok nodes ← dir.readDir.toBaseIO | return none
   for node in nodes do
-    let path := node.path.toString
-    if short : path.utf8ByteSize < 256 then
+    if short : node.path.toString.utf8ByteSize < 256 then
       let .ok info ← node.path.symlinkMetadata.toBaseIO | continue
       if info.type == .dir then
-        if deeper : dir.toString.utf8ByteSize < path.utf8ByteSize then
+        if deeper : dir.toString.utf8ByteSize < node.path.toString.utf8ByteSize then
           if let some found ← rootDevice node.path devno then return some found
       else if info.type == .other then
+        let path := node.path.toString
         let .ok fields ← (deviceFields path false).toBaseIO | continue
         if Rdev.blockNumber? fields == some devno then return some path
   return none
