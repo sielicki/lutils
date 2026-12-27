@@ -2,7 +2,6 @@
 /- Wc utility implementation. -/
 import Lutils.Shared.Common
 import Lutils.Shared.Locale
-import Std.Tactic.BVDecide
 import UnicodeBasic
 
 namespace Lutils
@@ -123,8 +122,10 @@ structure WcScanState where
 theorem wcSpace_exact (byte : UInt8) (gnuSpaces : Bool := true) :
     wcSpace byte gnuSpaces = (byte == 32 || (gnuSpaces && byte == 160) ||
       byte == 9 || byte == 10 || byte == 11 || byte == 12 || byte == 13) := by
-  unfold wcSpace
-  bv_decide
+  apply Bool.eq_iff_iff.mpr
+  simp only [wcSpace, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    beq_iff_eq, ge_iff_le, UInt8.le_iff_toNat_le, ← UInt8.toNat_inj, UInt8.toNat_ofNat]
+  omega
 
 /-- Scan one bounded input chunk. The mode is selected once per chunk. -/
 def wcScanChunk (mode : WcScanMode) (state : WcScanState)
@@ -215,6 +216,21 @@ private theorem wcUtf8Ascii (byte : UInt8) (h : byte.toNat < 128) :
   (c >= 0x2000 && c <= 0x200a && c != 0x2007) ||
   c == 0x2028 || c == 0x2029 || c == 0x205f || c == 0x3000 ||
   (gnuSpaces && (c == 0xa0 || c == 0x2007 || c == 0x202f || c == 0x2060))
+
+/-- Classifying a single byte as its own code point agrees with the Unicode
+classifier over the entire byte range, including optional GNU nonbreaking space. -/
+theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
+    wcSpace byte gnuSpaces = wcUnicodeSpace byte.toNat gnuSpaces := by
+  have bound := UInt8.toNat_lt byte
+  apply Bool.eq_iff_iff.mpr
+  simp only [wcSpace, wcUnicodeSpace, Bool.or_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq, beq_iff_eq, bne_iff_ne, ge_iff_le, UInt8.le_iff_toNat_le,
+    ← UInt8.toNat_inj, UInt8.toNat_ofNat]
+  omega
+
+#guard wcSpace 160 true && !wcSpace 160 false
+#guard wcUnicodeSpace 0x2007 true && !wcUnicodeSpace 0x2007 false
+#guard wcUnicodeSpace 0x2008 false && !wcUnicodeSpace 0x200b true
 
 /-- Terminal cell width for printable Unicode scalar values. -/
 private def wcUnicodeWidth (c : Nat) : Nat :=
