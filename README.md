@@ -1,14 +1,39 @@
 # lutils
 
-Lean 4 implementations of 168 Unix utilities in one multicall binary.
-For a Linux build using the pinned Lean release and a system C compiler,
-run `lake -Kportable=1 build lutils`. Run `.lake/build/bin/lutils APPLET [ARGS]...` or invoke
-the binary through a symlink named after an applet.
+Lean 4 implementations of 168 Unix utilities. Each command has its own
+executable and a fixed entry point.
+
+## Build on Linux
+
+Install Bazelisk as `bazel`, a system C compiler and Linux development headers.
+Bazel downloads the pinned Lean SDK and source dependencies. To build only
+`cat` and the modules it imports, run
+
+```sh
+bazel build //:cat
+bazel-bin/bin/cat README.md
+```
+
+Use `bazel build //:applets` for the full set in `bazel-bin/bin/`. The
+target for `[` is `//:bracket`. Packaging rules can depend on individual
+targets or the `//:applets` filegroup. Renaming a binary leaves its behavior
+unchanged. Build and install all commands with ordinary user permissions.
+
+The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
+The [Bazel rules](bazel/lean.bzl) invoke `lean` and `leanc` directly.
+They share module outputs across targets and link each executable separately.
+The [module definition](MODULE.bazel) pins the Linux SDK and all four source
+archives. Compilation uses the local SDK and the host C compiler for
+`native/posix.c`. Remote execution and cross-compilation are unsupported.
 
 `nix develop` supplies GNU coreutils, uutils coreutils, Python, and Perl for
 comparison and conformance testing.
 
-The default build uses the LLVM backend and full LTO with mold.
+## Legacy multicall build
+
+For comparison, `lake -Kportable=1 build lutils` produces the multicall
+binary at `.lake/build/bin/lutils`. Invoke it as `lutils APPLET [ARGS]...`.
+The optional Lake build in the LLVM shell uses full LTO with mold.
 Run `nix develop .#llvm` for Lean 4.37.1 built with
 LLVM 19 using `lean4-nix`, mold, and the comparison tools. Check with
 `nix develop .#llvm --command lean --features` (which prints `[LLVM]`), and
@@ -20,9 +45,11 @@ and substantial disk space. `nix build .#lean-llvm` also builds the toolchain.
 Each utility has a folder at `Lutils/UTILITY/Main.lean`. The
 `Lutils/Shared` modules hold code used across utilities, such as path handling,
 copy and remove operations, and the `head`/`tail` engine. Each utility module
-registers its command name and runner through an `AppletTag` type. `Lutils.lean`
-imports those modules and resolves a type list into the multicall dispatch
-table. `Main.lean` is the executable entry point. Commands listed under
+registers its command name and runner through an `AppletTag` type. Keep imports
+on separate lines and declare one `abbrev NAMEApplet := AppletTag "name" runName`
+per command. The Bazel index reads those declarations and the module headers.
+For the legacy build, `Lutils.lean` holds the registry and `Main.lean` handles
+multicall dispatch. Commands listed under
 multiple projects share one folder. `[` uses `Lutils/Bracket`.
 For OS functions missing from Lean IO, [native/posix.c](native/posix.c)
 provides bindings to the host C library and Linux services.

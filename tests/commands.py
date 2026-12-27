@@ -5,12 +5,12 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_BIN = ROOT / ".lake/build/bin/lutils"
+DEFAULT_BIN = ROOT / "bazel-bin/bin"
 
 
 def resolve_binary(parser, args) -> Path:
     if not args.no_build and args.bin == DEFAULT_BIN:
-        subprocess.run(["lake", "build", "lutils"], cwd=ROOT, check=True)
+        subprocess.run(["bazel", "build", "//:applets"], cwd=ROOT, check=True)
     path = args.bin.resolve()
     if not (path.is_file() or path.is_dir()):
         parser.error(f"binary or applet directory does not exist: {path}")

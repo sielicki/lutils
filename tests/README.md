@@ -3,8 +3,8 @@
 ## Pull request checks
 
 [GitHub Actions](../.github/workflows/ci.yml) runs the Python harness tests
-and builds the multicall binary on Linux with the release Lean toolchain's
-C backend. It runs all four GNU suites, the imported uutils cases and every
+and builds separate Linux executables with Bazel and the release Lean SDK.
+It runs all four GNU suites, the imported uutils cases and every
 corpus case, including those for partly implemented commands. The Actions
 summary counts distinct reference inputs per utility across providers and
 locales. The table excludes standalone checks, GNU Perl suites and imported
@@ -38,12 +38,17 @@ Check the workflow summary for distinct inputs and the full report for results.
 
 For behavior outside the reference corpus, add a standalone Python script named
 `tests/applets/check_*.py`. CI discovers these after building, passes each
-script the absolute binary path as its first argument, and runs up to four
-scripts concurrently. Use fresh temporary directories for filesystem tests.
+script an absolute path as its first argument and runs up to four scripts
+concurrently. For these scripts only, a temporary driver accepts the existing
+`driver APPLET ARGS...` invocation and execs the selected binary. The reference
+corpus, differential checks and benchmarks invoke each binary directly.
+Use fresh temporary directories for filesystem tests.
 Keep the shared workflow unchanged when adding a smoke script.
 
-The Lean action restores `.lake` from a previous build with the same platform,
-toolchain and manifest. Lake then checks which targets need rebuilding.
+Bazel restores cached actions and pinned downloads from the main branch.
+CI checks a single-command build, all executable identities, a no-op rebuild
+and the effect of changing one applet. The optional [Build times workflow](../.github/workflows/build-times.yml)
+compares clean and incremental builds against Lake on a fresh runner.
 The reference tests run on every PR update with up to four parallel workers.
 Each case gets its own temporary directory.
 
@@ -61,7 +66,7 @@ Run the test environment and the conformance runner:
 nix develop --command python3 tests/conformance.py
 ```
 
-The runner builds `lutils`, runs four original GNU Perl suites and 41 cases
+The runner builds `//:applets`, runs four original GNU Perl suites and 41 cases
 ported from uutils Rust tests, then compares a reference-backed corpus against
 GNU, uutils, and other utility families. It also runs literal cases and
 fixture files from NetBSD and FreeBSD tests. A nonzero exit is expected while
@@ -73,7 +78,10 @@ each run compares the reference and `lutils` in the same locale. Repeat
 `--locale NAME` to choose the locales to exercise. Literal upstream
 expectations, ported uutils cases, and GNU Perl suites run in `C`.
 `--source legacy` runs only the original GNU suites and uutils cases.
-`--no-build` uses an existing binary.
+`--no-build` uses the existing `bazel-bin/bin` directory. Pass `--bin PATH` to
+select another directory of standalone commands or a Lake multicall binary.
+The focused script runner accepts the same flag. For `tests/head_pipe.py`,
+set `LUTILS_BIN` to that path.
 
 [`basic_cases.py`](basic_cases.py) supplies a baseline case for every utility
 without another corpus case. These use safe stdin transforms, temporary file
@@ -85,8 +93,9 @@ ACLs, and selected util-linux and procps behavior. The latter cases run with
 `--source behavior`. References for these families come from the Nix shell.
 Adding a utility to the README without a case raises an error when loading the
 corpus.
-The runner also compares the README and corpus with `lutils --list`, so an
-untracked applet fails the coverage check.
+The runner compares the README and corpus with executable names in the build
+directory, or with `lutils --list` for a multicall binary. An untracked applet
+fails the coverage check.
 Some commands still implement only a subset of their options. For privileged
 operations, baseline checks use safe validation paths. Tests that require real
 mount changes or account changes need isolated fixtures.

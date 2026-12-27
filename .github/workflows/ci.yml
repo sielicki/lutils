@@ -26,12 +26,26 @@ jobs:
       - name: Test the Python harness
         run: python3 -m unittest discover -s tests
 
-      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
-          auto-config: false
-          use-github-cache: true
-          build: true
-          build-args: -Kportable=1 lutils
+          bazelisk-cache: true
+          repository-cache: true
+          disk-cache: standalone
+          cache-save: ${{ github.event_name == 'push' }}
+
+      - name: Build a single command and its dependencies
+        run: |
+          bazel build //:cat
+          test ! -e bazel-bin/bin/wc
+          printf 'standalone\n' | bazel-bin/bin/cat | grep -x standalone
+
+      - name: Build all independent executables
+        run: |
+          bazel build //:applets
+          python3 tests/standalone.py
+
+      - name: Check no-op and single-command rebuilds
+        run: bash tests/incremental.sh
 
       - name: Run focused applet checks
         run: python3 tests/applets/run.py
