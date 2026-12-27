@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.TextApplet
+import Lutils.Shared.PipeReader
 
 namespace Lutils
 
@@ -89,7 +90,7 @@ def runAwk : Applet := TextApplet.run "awk [-F SEP] (PROGRAM | -f FILE) [INPUT].
   for file in operandsOrStdin files do
     let mut fnr := 0
     -- On stdin avoid waiting for a full block when a producer sends one line.
-    let read ← operandChunkReader file (if file == "-" then ⟨1, by native_decide⟩ else .fourMiB)
+    let read ← if file == "-" then pure readPipeChunk else operandChunkReader file .fourMiB
     let mut line := ByteArray.empty
     repeat
       let bytes ← read
