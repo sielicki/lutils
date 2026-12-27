@@ -10,13 +10,14 @@ private def dateOptions (args : List String) : Except String (UnixTime.Source ×
   let iso := opts.has "-Iseconds" || opts.has "--iso-8601=seconds"
   if iso && !opts.operands.isEmpty then throw "multiple output formats"
   let format ← match opts.operands with
-    | [] => pure (if iso then "%FT%T+00:00" else "%a %b %e %T %Z %Y")
+    | [] => pure (if iso then dateFormat% "%FT%T+00:00" else dateFormat% "%a %b %e %T %Z %Y")
     | [f] => if f.startsWith "+" then pure (f.drop 1).copy else throw "expected +FORMAT"
     | _ => throw "extra operand"
   return (source, format)
 
 #guard (dateOptions ["-Iseconds", "+%T"]).toOption.isNone
 #guard (dateOptions ["-d", "@0", "+%F"]).toOption.map Prod.snd == some "%F"
+#guard (dateOptions ["+%1025N"]).toOption.map Prod.snd == some "%1025N"
 
 def runDate : Applet := TextApplet.run "date [-u] [-Iseconds] [-d DATE] [+FORMAT]" fun args => do
   let (source, format) ← IO.ofExcept (dateOptions args)
