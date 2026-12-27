@@ -97,7 +97,7 @@ def FilterMode.output (mode : FilterMode) (codec : Compression) (path : String) 
 theorem FilterMode.test_output (codec : Compression) (path : String) (data : ByteArray) :
     FilterMode.test.output codec path data =
       (fun _ => none) <$> FilterMode.decode.output codec path data := by
-  unfold FilterMode.output FilterMode.transform
+  dsimp only [FilterMode.output, FilterMode.transform]
   cases decodeInput codec path data <;> rfl
 
 #guard parseCommand .gzip .encode [] = .ok ⟨.encode, false, [("-", none)]⟩
