@@ -481,6 +481,19 @@ private def finishBitsDecode (codec : Codec) (state : BitsDecodeState) : DecodeR
     !(codec == .base16 && state.bits != 0) && !paddingBad
   ⟨bytes, valid⟩
 
+/-- A chunk retains the requested complete blocks and only the partial block
+after them. The encoder keeps zero full blocks and the decoder keeps one. -/
+theorem blockTail_size (input : ByteArray) (block keep : Nat) (h : keep ≤ input.size / block) :
+    (input.extract ((input.size / block - keep) * block) input.size).size =
+      keep * block + input.size % block := by
+  rw [ByteArray.size_extract, Nat.min_self]
+  have total : (input.size / block - keep) * block + keep * block + input.size % block =
+      input.size := by
+    rw [← Nat.add_mul, Nat.sub_add_cancel h, Nat.add_comm, Nat.mul_comm, Nat.mod_add_div]
+  omega
+
+#guard_proofs blockTail_size
+
 /-- Fast blocks retain their last quantum; a general state takes over if a
 chunk contains characters that require recovery or padding validation. -/
 structure FastDecodeWindow (codec : Codec) where
@@ -509,10 +522,10 @@ def decodeStreamChunk (codec : Codec) (ignoreGarbage : Bool)
         (BitsDecodeState.initial codec) input
       (DecodeStreamState.general next, output)
     let groups := input.size / codec.quantum
-    if groups ≤ 1 then
-      if h : input.size < 2 * codec.quantum then
-        (.fast ⟨input, h⟩, ByteArray.empty)
-      else recover ()
+    if small : groups ≤ 1 then
+      have bound : input.size < 2 * codec.quantum :=
+        (Nat.div_lt_iff_lt_mul codec.quantum_pos).mp (Nat.lt_succ_of_le small)
+      (.fast ⟨input, bound⟩, ByteArray.empty)
     else
       let endOffset := (groups - 1) * codec.quantum
       let completeBlocks := input.extract 0 endOffset
@@ -528,11 +541,25 @@ def decodeStreamChunk (codec : Codec) (ignoreGarbage : Bool)
       | some output =>
         if output.size == fullBytes then
           let remainder := input.extract endOffset input.size
-          if h : remainder.size < 2 * codec.quantum then
-            (.fast ⟨remainder, h⟩, output)
-          else recover ()
+          have bound : remainder.size < 2 * codec.quantum := by
+            have full : 1 ≤ groups := by omega
+            have tail : remainder.size = 1 * codec.quantum + input.size % codec.quantum :=
+              blockTail_size input codec.quantum 1 full
+            have := Nat.mod_lt input.size codec.quantum_pos
+            omega
+          (.fast ⟨remainder, bound⟩, output)
         else recover ()
       | none => recover ()
+
+-- A full quantum plus a partial one stays buffered. The next byte unlocks
+-- precisely the first quantum and leaves the padded suffix for validation.
+#guard
+  let (first, a) := decodeStreamChunk .base64 false (.fast (FastDecodeWindow.empty .base64))
+    "YWJjZA=".toUTF8
+  let (next, b) := decodeStreamChunk .base64 false first "=".toUTF8
+  a.isEmpty && b == "abc".toUTF8 && (match next with
+    | .fast pending => pending.bytes == "ZA==".toUTF8
+    | .general _ => false)
 
 /-- Finish validation after the last input chunk. -/
 def finishDecodeStream (codec : Codec) (ignoreGarbage : Bool)
@@ -591,12 +618,10 @@ def encodeStreamChunk (codec : Codec) (columns : Nat)
   let (rawColumn, output) := wrapStreamChunk columns state.column encoded
   let column := if columns == 0 then 0 else rawColumn % columns
   have pendingBound : pending.size < codec.inputQuantum := by
-    have hq := codec.inputQuantum_pos
-    simp only [pending, ByteArray.size_extract, Nat.min_self]
-    rw [show input.size - complete = input.size % codec.inputQuantum by
-      simpa [complete, Nat.mul_comm] using
-        (Nat.mod_eq_sub input.size codec.inputQuantum).symm]
-    exact Nat.mod_lt _ hq
+    have tail : pending.size = input.size % codec.inputQuantum := by
+      simpa [pending, complete] using blockTail_size input codec.inputQuantum 0 (Nat.zero_le _)
+    rw [tail]
+    exact Nat.mod_lt _ codec.inputQuantum_pos
   have columnBound : columns = 0 ∨ column < columns := by
     simp only [column]
     by_cases h : columns = 0
