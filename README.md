@@ -606,7 +606,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `run-init` | No | — |
 | BusyBox | `run-parts` | No | — |
 | BusyBox | `runcon` | No | — |
-| BusyBox | `runlevel` | No | — |
+| BusyBox | `runlevel` | Yes | Behavior cases |
 | BusyBox | `runsv` | No | — |
 | BusyBox | `runsvdir` | No | — |
 | BusyBox | `rx` | No | — |
