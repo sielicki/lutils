@@ -779,7 +779,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `which` | Yes | Behavior cases |
 | BusyBox | `who` | Yes | Basic case |
 | BusyBox | `whoami` | Yes | Basic case |
-| BusyBox | `whois` | No | — |
+| BusyBox | `whois` | Yes | Behavior cases |
 | BusyBox | `xargs` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `xxd` | Yes | Behavior cases |
 | BusyBox | `xz` | Yes | Behavior cases |
