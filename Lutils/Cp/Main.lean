@@ -2,13 +2,13 @@
 /- Cp utility implementation. -/
 import Lutils.Shared.Common
 import Lutils.Shared.Copy
-import Lutils.Shared.Destination
+import Lutils.Shared.Backup
 
 namespace Lutils
 
 /-- Copy sources into a directory or to an exact destination. -/
 def runCp : Applet := fun prog args => do
-  let opts ← match parseDestinationArgs args with
+  let (opts, backups) ← match parseBackupDestinationArgs args with
     | .ok opts => pure opts
     | .error message =>
         reportError prog message
@@ -18,8 +18,9 @@ def runCp : Applet := fun prog args => do
   let mut recursive := false
   let mut links : Option CopyLinks := none
   let mut update := false
+  let mut skipExisting := false
   let mut policy := CopyPolicy.overwrite
-  let hardLinks ← IO.mkRef ({} : Std.HashMap String System.FilePath)
+  let hardLinks ← IO.mkRef ({} : CopyHardLinks)
   let mut attrs : CopyAttributes := {}
   for flag in opts.flags do
     if flag.startsWith "--preserve=" || flag.startsWith "--no-preserve=" then
@@ -67,12 +68,28 @@ def runCp : Applet := fun prog args => do
     | "-P" | "--no-dereference" => links := some .preserve
     | "-i" | "--interactive" => policy := .interactive
     | "-n" | "--no-clobber" => policy := .noClobber
-    | "-u" | "--update" => update := true
-    | "-f" | "--force" => pure ()
+    | "-u" | "--update" | "--update=older" =>
+        update := true
+        skipExisting := false
+    | "--update=none" => skipExisting := true
+    | "--update=all" =>
+        update := false
+        skipExisting := false
+    | "-f" | "--force" => attrs := { attrs with force := true }
+    | "--remove-destination" => attrs := { attrs with removeDestination := true }
     | "-v" | "--verbose" => attrs := { attrs with verbose := true }
     | _ =>
         reportError prog s!"invalid option -- '{flag}'"
         return exitFail
+  if skipExisting then policy := .noClobber
+  if policy == .noClobber && backups.enabled then
+    reportError prog "--backup is mutually exclusive with -n or --update=none"
+    return exitFail
+  match ← backups.resolve.toBaseIO with
+  | .ok backup => attrs := { attrs with backup }
+  | .error e =>
+      reportError prog (describeError e)
+      return exitFail
   let mode := links.getD (if recursive then .preserve else .follow)
   opts.forSources prog fun src target =>
     copyRecursive prog src target policy update mode recursive attrs

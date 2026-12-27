@@ -94,3 +94,31 @@ CASES += [
          files=(("src", b"script"),), modes=(("src", 0o551),)),
     Case("gnu", "cp", "archive-no-xattr", ("-a", "--no-preserve=xattr", "src", "out"), **TREE),
 ]
+
+PAIR = (("src", b"replacement"), ("dst", b"old"))
+ALIASES = (("other", "dst"),)
+CASES += [
+    Case("gnu", "cp", "force-writable-link", ("-f", "src", "dst"),
+         files=PAIR, hardlinks=ALIASES),
+    Case("gnu", "cp", "force-read-only-link", ("--force", "src", "dst"),
+         files=PAIR, hardlinks=ALIASES, modes=(("dst", 0o444),)),
+    Case("gnu", "cp", "remove-breaks-link", ("--remove-destination", "src", "dst"),
+         files=PAIR, hardlinks=ALIASES),
+    Case("gnu", "cp", "remove-source-alias", ("--remove-destination", "src", "dst"),
+         files=(PAIR[0],), hardlinks=(("dst", "src"),)),
+    Case("gnu", "cp", "remove-target-link", ("--remove-destination", "src", "link"),
+         files=PAIR, links=(("link", "dst"),)),
+    Case("gnu", "cp", "backup-simple", ("-b", "src", "dst"), files=PAIR, hardlinks=ALIASES),
+    Case("gnu", "cp", "backup-suffix", ("-b", "-S", ".bak", "src", "dst"),
+         files=PAIR + (("dst.bak", b"old backup"),)),
+    Case("gnu", "cp", "backup-numbered", ("--backup=numbered", "src", "dst"),
+         files=PAIR + (("dst.~3~", b"earlier"),)),
+    Case("gnu", "cp", "backup-link", ("-b", "src", "link"),
+         files=PAIR, links=(("link", "dst"),)),
+    Case("gnu", "cp", "update-none", ("--update=none", "--remove-destination", "src", "dst"),
+         files=PAIR, hardlinks=ALIASES),
+    Case("gnu", "cp", "update-older", ("--update=older", "src", "dst"),
+         files=PAIR, mtimes_ns=(("src", STAMP), ("dst", STAMP - 1))),
+    Case("gnu", "cp", "update-skip-backup", ("--update=older", "-b", "src", "dst"),
+         files=PAIR, mtimes_ns=(("src", STAMP), ("dst", STAMP + 1))),
+]
