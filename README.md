@@ -650,7 +650,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `ssl_server` | No | — |
 | BusyBox | `start-stop-daemon` | No | — |
 | BusyBox | `stat` | Yes | GNU/uutils corpus |
-| BusyBox | `strings` | No | — |
+| BusyBox | `strings` | Yes | Behavior cases |
 | BusyBox | `stty` | Yes | Basic case |
 | BusyBox | `su` | Yes | Basic case |
 | BusyBox | `sulogin` | No | — |
