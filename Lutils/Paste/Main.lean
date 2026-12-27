@@ -120,21 +120,63 @@ def PasteDelimiter.append (delimiter : PasteDelimiter) (output : ByteArray) : By
 theorem PasteDelimiter.append_none (output : ByteArray) :
     PasteDelimiter.append none output = output := rfl
 
+/-- Advance one column even when its source has ended. The index survives buffer flushes. -/
+@[inline] private def pasteStep (ds : PasteDelimiters) (state : Nat × ByteArray)
+    (record : Option DelimitedRecord) : Nat × ByteArray :=
+  let out := match state.1 with
+    | 0 => state.2
+    | i + 1 => (ds.at i).append state.2
+  let bytes := match record with
+    | none => out
+    | some r => out.fastAppend r.bytes
+  (state.1 + 1, bytes)
+
 /-- One parallel output row. Missing cells still occupy their column. -/
 def pasteRow (delimiters : PasteDelimiters) (terminator : UInt8)
-    (records : Array (Option DelimitedRecord)) (output : ByteArray) : ByteArray := Id.run do
-  let mut result := output
-  for h : i in [:records.size] do
-    if i > 0 then result := (delimiters.at (i - 1)).append result
-    if let some record := records[i]'h.2.1 then
-      result := result.fastAppend record.bytes
-  return result.push terminator
+    (records : Array (Option DelimitedRecord)) (output : ByteArray) : ByteArray :=
+  (records.foldl (pasteStep delimiters) (0, output)).2.push terminator
 
-/-- A missing cell contributes no bytes of its own. -/
+/-- The bytes of an indexed cell, including the boundary before it. -/
+def PasteDelimiters.cellBytes (ds : PasteDelimiters)
+    (cell : Option DelimitedRecord × Nat) : List UInt8 :=
+  let boundary := match cell.2 with
+    | 0 => []
+    | i + 1 => (ds.at i).toList
+  boundary ++ cell.1.toList.flatMap (fun r => r.bytes.data.toList)
+
+/-- A row appends the indexed cells in order and one final terminator. -/
+theorem pasteRow_spec (ds : PasteDelimiters) (term : UInt8)
+    (records : Array (Option DelimitedRecord)) (out : ByteArray) :
+    (pasteRow ds term records out).data.toList =
+      out.data.toList ++ records.toList.zipIdx.flatMap ds.cellBytes ++ [term] := by
+  have aux (cells : List (Option DelimitedRecord)) (state : Nat × ByteArray) :
+      (cells.foldl (pasteStep ds) state).2.data.toList =
+        state.2.data.toList ++ (cells.zipIdx state.1).flatMap ds.cellBytes := by
+    induction cells generalizing state with
+    | nil => simp
+    | cons record rest ih =>
+      rw [List.foldl_cons, ih]
+      obtain ⟨index, buffer⟩ := state
+      cases index with
+      | zero => cases record <;> simp [pasteStep, PasteDelimiters.cellBytes]
+      | succ i =>
+        cases record <;> cases h : ds.at i <;>
+          simp [pasteStep, PasteDelimiters.cellBytes, h, PasteDelimiter.append]
+  rw [pasteRow, ← Array.foldl_toList, ByteArray.data_push, Array.toList_push, aux]
+
+/-- A single record needs no delimiter. -/
 theorem pasteRow_single (ds : PasteDelimiters) (term : UInt8)
     (record : DelimitedRecord) (out : ByteArray) :
     pasteRow ds term #[some record] out = (out.fastAppend record.bytes).push term := by
-  simp [pasteRow]
+  simp [pasteRow, pasteStep]
+
+#guard match pasteParseDelimiters ",\\0:" with
+  | .ok ds =>
+    pasteRow ds 10 #[none, some ⟨"b".toUTF8⟩, some ⟨"c".toUTF8⟩, none, some ⟨"e".toUTF8⟩]
+      "p".toUTF8 == "p,bc:,e\n".toUTF8
+  | .error _ => false
+#guard pasteRow .default 0 #[some ⟨ByteArray.mk #[255]⟩, none, some ⟨"\n".toUTF8⟩]
+  ByteArray.empty == ByteArray.mk #[255, 9, 9, 10, 0]
 
 structure PasteSource where
   path : String
@@ -155,20 +197,16 @@ private def pasteReportFileError (prog path : String) (error : IO.Error) : IO Un
 private def pasteSerial (source : PasteSource) (opts : PasteOptions)
     (output : IO.FS.Stream) : IO Unit := do
   let mut reader := source.reader
-  let mut buffer := ByteArray.empty
-  let mut count := 0
+  let mut row := (0, ByteArray.empty)
   repeat
     let (next, record) ← reader.next
     reader := next
     let some record := record | break
-    if count > 0 then buffer := (opts.delimiters.at (count - 1)).append buffer
-    buffer := buffer.fastAppend record.bytes
-    count := count + 1
-    if buffer.size >= 64 * 1024 then
-      output.write buffer
-      buffer := ByteArray.empty
-  buffer := buffer.push opts.terminator
-  output.write buffer
+    row := pasteStep opts.delimiters row (some record)
+    if row.2.size >= 64 * 1024 then
+      output.write row.2
+      row := (row.1, ByteArray.empty)
+  output.write (row.2.push opts.terminator)
 
 private def pasteParallel (initial : Array PasteSource) (opts : PasteOptions)
     (prog : String) (output : IO.FS.Stream) : IO Bool := do
