@@ -728,7 +728,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `vi` | No | — |
 | BusyBox | `vlock` | No | — |
 | BusyBox | `vmstat` | Yes | Basic case |
-| BusyBox | `volname` | No | — |
+| BusyBox | `volname` | Yes | Behavior cases |
 | BusyBox | `w` | Yes | Basic case |
 | BusyBox | `wall` | No | — |
 | BusyBox | `watch` | Yes | Basic case |
