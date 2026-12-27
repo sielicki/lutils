@@ -604,7 +604,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `rpm2cpio` | Yes | Behavior cases |
 | BusyBox | `rtcwake` | No | — |
 | BusyBox | `run-init` | No | — |
-| BusyBox | `run-parts` | No | — |
+| BusyBox | `run-parts` | Yes | Behavior cases |
 | BusyBox | `runcon` | No | — |
 | BusyBox | `runlevel` | Yes | Behavior cases |
 | BusyBox | `runsv` | No | — |
