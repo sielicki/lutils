@@ -21,7 +21,7 @@ Build and run all commands with ordinary user permissions.
 The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
 The [Bazel rules](bazel/lean.bzl) invoke `lean` and `leanc` directly.
 They share module outputs across targets and link each executable separately.
-The [module definition](MODULE.bazel) pins the Linux SDK and Lean source
+The [module definition](MODULE.bazel) pins the Linux and macOS SDKs and Lean source
 archives. The native helpers use the host C compiler. Remote execution and
 cross-compilation are unsupported.
 
@@ -29,6 +29,15 @@ cross-compilation are unsupported.
 comparison and conformance testing. The [nixpkgs hook tests](tests/README.md#nixpkgs-hook-comparisons)
 compare lutils with GNU tools on temporary source trees. Run them with
 `nix develop --command bazel test //:nixpkgs_hooks_test`.
+
+## Build on macOS
+
+On Apple Silicon or Intel, install the Xcode command line tools and Bazelisk,
+then use the same command targets as on Linux. Run `bazel build //:applets`
+and `sh tests/portable.sh` to check the [portable operations](tests/portable.sh)
+against local tools. [Darwin CI](.github/workflows/darwin.yml) also checks
+that every command has its own executable. Some operations still require
+Linux facilities such as procfs, Linux ioctls and libacl.
 
 ## Linux packages
 

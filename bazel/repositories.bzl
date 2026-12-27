@@ -1,12 +1,17 @@
-"""Fetch a native Linux SDK and index the Lean module graph in Starlark."""
+"""Fetch a native Lean SDK and index the Lean module graph in Starlark."""
 
 load(":index.bzl", "write_index")
 
+def _darwin(ctx):
+    return ctx.os.name.startswith("mac") or ctx.os.name == "darwin"
+
 def _distribution(ctx):
-    if ctx.os.name != "linux" or ctx.os.arch not in ("amd64", "x86_64", "aarch64", "arm64"):
-        fail("lutils requires a Linux x86-64 or arm64 build host")
+    platform = "darwin" if _darwin(ctx) else ctx.os.name
+    if ctx.os.arch in ("aarch64", "arm64"):
+        platform += "_aarch64"
+    if ctx.os.arch not in ("amd64", "x86_64", "aarch64", "arm64") or platform not in ctx.attr.sha256:
+        fail("No pinned Lean SDK for {} {}".format(ctx.os.name, ctx.os.arch))
     version = ctx.attr.version
-    platform = "linux_aarch64" if ctx.os.arch in ("aarch64", "arm64") else "linux"
     prefix = "lean-{}-{}".format(version, platform)
     digest = ctx.attr.sha256[platform]
     ctx.download_and_extract(
@@ -60,6 +65,7 @@ def _local_index(ctx):
     sources = ctx.workspace_root.get_child("Lutils")
     ctx.watch_tree(sources)
     write_index(ctx, [sources], local = True)
+    ctx.file("platform.bzl", "DARWIN = {}\n".format(_darwin(ctx)))
     ctx.file("BUILD.bazel", "")
 
 lean_index = repository_rule(implementation = _local_index)
