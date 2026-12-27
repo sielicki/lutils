@@ -565,7 +565,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `pidof` | Yes | Basic case |
 | BusyBox | `ping` | No | — |
 | BusyBox | `ping6` | No | — |
-| BusyBox | `pipe_progress` | No | — |
+| BusyBox | `pipe_progress` | Yes | Behavior cases |
 | BusyBox | `pivot_root` | No | — |
 | BusyBox | `pkill` | Yes | Basic case |
 | BusyBox | `pmap` | Yes | Basic case |
