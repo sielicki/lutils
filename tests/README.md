@@ -23,6 +23,14 @@ marked `Yes` receive baseline cases and require executables. CI checks
 that the implemented names, built commands and tested commands match.
 The full report includes the `No` rows as untested.
 
+For a BusyBox-only applet, add `tests/command_cases/NAME.py` with
+`CASES = [busybox("NAME", "case-name", ("arg",), stdin=b"input")]` using
+`from command_cases import busybox`. The helper compares the same fixtures
+in both locales against `$LUTILS_BUSYBOX_BIN/busybox NAME` without putting
+BusyBox tools on PATH. An unavailable reference fails the check.
+For optional applets absent from the Nix build use explicit expected bytes
+and add a focused test for status, errors and any filesystem effects.
+
 Each implemented command has a Bazel test for its reference matrix. On Linux run
 
 ```sh

@@ -277,8 +277,13 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
     from implemented_cases import implemented_cases
     out.extend(family_cases())
     out.extend(implemented_cases())
-    implemented = implemented_utilities()
-    out.extend(basic_cases(implemented - {case.util for case in out}))
+    # BusyBox-only commands keep all cases in their own command_cases module.
+    # Shared commands retain the original baseline as well. Standalone Bazel
+    # tests only have the selected module in runfiles, so validate coverage
+    # over the full set in validate_coverage and per applet in bazel_corpus.
+    baseline = {util for project, util, status in utility_rows()
+                if project != "BusyBox" and status == "Yes"}
+    out.extend(basic_cases(baseline - {case.util for case in out}))
     return permute_locales(extend_corpus(out), locales)
 
 
@@ -291,6 +296,8 @@ def expected_result(case: Case) -> tuple:
     result = execute(reference_command(provider, case.util), case, elapsed_out=elapsed)
     if isinstance(result[0], int) and result[0] < 0:
         raise RuntimeError(f"reference killed by signal {-result[0]}")
+    if provider == "busybox" and b"applet not found" in result[2]:
+        raise RuntimeError(f"BusyBox has no {case.util} applet")
     if problem := duration_error(case, elapsed[0]):
         raise RuntimeError(problem)
     if provider == "procps" and case.util == "uptime" and case.args in (("-s",), ("--since",)):

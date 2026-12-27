@@ -15,7 +15,7 @@ _NIX_ENV = [
     "LOCALE_ARCHIVE",
     "LUTILS_TEST_SOURCES",
 ] + ["LUTILS_" + name + "_BIN" for name in [
-    "GNU", "UUTILS", "FINDUTILS", "DIFFUTILS", "SED", "GREP", "UTIL_LINUX",
+    "BUSYBOX", "GNU", "UUTILS", "FINDUTILS", "DIFFUTILS", "SED", "GREP", "UTIL_LINUX",
     "PROCPS", "UUTILS_PROCPS", "ACL", "HOSTNAME", "SHADOW", "SU", "TAR", "PLOCATE",
 ]]
 

@@ -41,7 +41,10 @@ def validate_locale(locale: str) -> None:
 
 
 def reference_command(family: str, util: str) -> list[str]:
-    if family == "gnu":
+    if family == "busybox":
+        variable = "LUTILS_BUSYBOX_BIN"
+        applet = "busybox"
+    elif family == "gnu":
         variable = REFERENCE_ENV.get(util, "LUTILS_GNU_BIN")
         applet = util
     elif family == "uutils":
@@ -64,7 +67,7 @@ def reference_command(family: str, util: str) -> list[str]:
     binary = Path(directory) / applet
     if not binary.is_file():
         raise RuntimeError(f"reference binary unavailable: {binary}")
-    return [str(binary)]
+    return [str(binary), util] if family == "busybox" else [str(binary)]
 
 
 def snapshot(work: Path, check_mtimes: tuple[str, ...] = ()) -> tuple:
