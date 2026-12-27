@@ -76,7 +76,9 @@ private theorem appendSlice_spec (input out : ByteArray) (start stop : Nat) :
     appendSlice input out start stop = out ++ input.extract start stop := by
   apply ByteArray.ext
   rw [ByteArray.data_append, ByteArray.extract]
-  simp [appendSlice, ByteArray.copySlice, ← ByteArray.size_data]
+  have tail (n : Nat) : out.data.extract (out.data.size + n) out.data.size = #[] :=
+    Array.extract_eq_empty_of_le (by simp)
+  simp [appendSlice, ByteArray.copySlice, ← ByteArray.size_data, tail]
 
 @[inline] private def appendPart (input : ByteArray) (bounds : Array Nat) (out : ByteArray) :
     SedPart → ByteArray
