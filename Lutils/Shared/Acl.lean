@@ -33,7 +33,7 @@ private def parseSpec (spec : String) : IO Entries := do
   let some entries := parse spec | Posix.invalid "Invalid argument"
   entries.mapM (mapQualifierM resolve)
 
-def read (path : String) (isDefault : Bool := false) : IO Entries := do
+private def read (path : String) (isDefault : Bool := false) : IO Entries := do
   let key := if isDefault then "system.posix_acl_default" else accessKey
   match ← getAttr path key with
   | some data =>
@@ -43,23 +43,27 @@ def read (path : String) (isDefault : Bool := false) : IO Entries := do
     if isDefault then return []
     return fromMode (← stat path).mode.toNat
 
-def write (path : String) (entries : Entries) : IO Unit := do
+private def write (path : String) (entries : Entries) : IO Unit := do
   let some data := encode entries | Posix.invalid "Invalid argument"
   setAttr path accessKey data
 
 def replaceAccess (path spec : String) : IO Unit := do
   write path (← parseSpec spec)
 
-/-- Pin the inode without opening it for data IO. Resolve the edit before
-opening the operand, then read and replace the ACL through the same descriptor. -/
-def modifyAccess (path spec : String) : IO Unit := do
-  let changes ← parseSpec spec
+/-- Pin the inode without opening it for data IO, then read and replace the
+ACL through the same descriptor even if the original path changes. -/
+def updateAccess (path : String) (edit : Entries → Except String Entries) : IO Unit := do
   let fd ← pin path
   try
     let pinned := s!"/proc/self/fd/{fd}"
-    write pinned (modify (← read pinned) changes)
+    let entries ← read pinned
+    write pinned (← IO.ofExcept (edit entries))
   finally
     unpin fd
+
+def modifyAccess (path spec : String) : IO Unit := do
+  let changes ← parseSpec spec
+  updateAccess path fun entries => .ok (modify entries changes)
 
 def text (path : String) (short isDefault : Bool) : IO String := do
   let entries ← read path isDefault

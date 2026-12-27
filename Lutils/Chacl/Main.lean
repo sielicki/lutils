@@ -98,10 +98,6 @@ private def listAcls (prog : String) (paths : List String) : IO UInt32 := do
       failed := failed + 1
   return failed
 
-private def removeExtendedAcl (path : String) : IO Unit := do
-  let entries ← Acl.read path
-  Acl.write path (← IO.ofExcept (baseAcl entries))
-
 private def editAcls (prog : String) (paths : List String) (edit : String → IO Unit) : IO UInt32 := do
   for path in paths do
     try edit path
@@ -118,7 +114,7 @@ def runChacl : Applet := fun prog args => do
     reportError prog message
     return exitFail
   | .ok (.list, paths) => listAcls prog paths
-  | .ok (.remove, paths) => editAcls prog paths removeExtendedAcl
+  | .ok (.remove, paths) => editAcls prog paths fun path => Acl.updateAccess path baseAcl
   | .ok (.replace spec, paths) => editAcls prog paths fun path => Acl.replaceAccess path spec
 
 /-- Standalone entry point for `chacl`. -/

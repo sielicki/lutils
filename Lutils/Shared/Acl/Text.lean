@@ -21,17 +21,18 @@ def permissions (bits : Nat) : String :=
   String.ofList [if bits.testBit 2 then 'r' else '-',
     if bits.testBit 1 then 'w' else '-', if bits.testBit 0 then 'x' else '-']
 
-private def octal (c : Char) : Option Nat := do
-  guard ('0' ≤ c && c ≤ '7')
-  return c.toNat - '0'.toNat
+private def octal (byte : UInt8) : Option Nat := do
+  guard (48 ≤ byte && byte ≤ 55)
+  return byte.toNat - 48
 
-private def unquote : List Char → String → Option String
-  | [], name => some name
-  | '\\' :: a :: b :: c :: rest, name => do
+-- Octal escapes represent bytes of the account name, including UTF-8 continuations.
+private def unquote : List UInt8 → ByteArray → Option String
+  | [], name => String.fromUTF8? name
+  | 92 :: a :: b :: c :: rest, name => do
     let n := (← octal a) * 64 + (← octal b) * 8 + (← octal c)
     guard (0 < n && n < 256)
-    unquote rest (name.push (Char.ofNat n))
-  | '\\' :: _, _ => none
+    unquote rest (name.push n.toUInt8)
+  | 92 :: _, _ => none
   | c :: rest, name => unquote rest (name.push c)
 
 private def quote (name : String) : String := Id.run do
@@ -50,7 +51,7 @@ private def parseEntry (s : String) : Option (Entry String) := do
     | [kind, perms] =>
       if ["m", "mask", "o", "other"].contains kind then some (kind, "", perms) else none
     | _ => none
-  let name ← unquote name.toList ""
+  let name ← unquote name.toUTF8.data.toList ByteArray.empty
   let tag : Tag String ← match kind with
     | "user" | "u" => some (if name.isEmpty then Tag.owner else .user name)
     | "group" | "g" => some (if name.isEmpty then Tag.owningGroup else .group name)
@@ -103,6 +104,9 @@ def render (short : Bool) (entries : List (Entry String)) : String :=
   (render true) == some "u::rw-,g::r-x,m::r--,o::---"
 #guard (parse "d:u::rwx").isNone
 #guard (parse "u:bad\\000name:rw-").isNone
+#guard (parse "u:\\303\\251:r").map (render true) == some "u:é:r--"
+#guard parse "u:\\303\\251:r" == parse "u:é:r"
+#guard (parse "u:\\377:r").isNone
 #guard (parse "o:123:rwx").isNone
 #guard (parse "g::rr").isNone
 
