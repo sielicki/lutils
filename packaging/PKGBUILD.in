@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+pkgname=lutils-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Standalone Unix utilities written in Lean'
+arch=('x86_64' 'aarch64')
+url='https://github.com/sielicki/lutils'
+license=('Apache-2.0' 'Unicode-3.0')
+provides=("lutils=$pkgver")
+conflicts=('lutils')
+options=('!strip' '!debug')
+base="$url/releases/download/v$pkgver/lutils-$pkgver-linux"
+source_x86_64=("$base-x86_64.tar.zst")
+source_aarch64=("$base-aarch64.tar.zst")
+sha256sums_x86_64=('@X86@')
+sha256sums_aarch64=('@ARM@')
+
+package() {
+    cp -a "$srcdir/usr" "$pkgdir/"
+    mv "$pkgdir/usr/share/licenses/lutils" "$pkgdir/usr/share/licenses/$pkgname"
+}
