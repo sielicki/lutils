@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Wc utility implementation. -/
 import Lutils.Shared.Common
+import Lutils.Shared.Locale
 import Std.Tactic.BVDecide
 import UnicodeBasic
 
@@ -173,12 +174,7 @@ inductive WcLocale where
   deriving BEq, DecidableEq
 
 private def wcLocale : IO WcLocale := do
-  let all ← IO.getEnv "LC_ALL"
-  let ctype ← IO.getEnv "LC_CTYPE"
-  let lang ← IO.getEnv "LANG"
-  let name := (([all, ctype, lang] : List (Option String)).filterMap id).find? (!·.isEmpty)
-    |>.getD "C"
-  return if name == "C" || name == "POSIX" then .c else .utf8
+  return if (← unicodeLocale) then .utf8 else .c
 
 /-- State sufficient to decode a scalar value across any chunk boundary. -/
 structure WcUtf8Decoder where

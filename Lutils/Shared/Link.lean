@@ -1,18 +1,20 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Operand handling shared by link and unlink. -/
 import Lutils.Shared.Common
+import Lutils.Shared.Locale
 
 namespace Lutils
 
 /-- GNU usage diagnostics quote operands according to the active locale. -/
+private def quoteOperand (locale value : String) : String :=
+  let name := locale.toLower
+  if name.contains "utf-8" || name.contains "utf8" then s!"‘{value}’" else s!"'{value}'"
+
+#guard quoteOperand "en_US.UTF8" "a b" == "‘a b’"
+#guard quoteOperand "C" "a b" == "'a b'"
+
 def linkQuote (value : String) : IO String := do
-  for key in ["LC_ALL", "LC_CTYPE", "LANG"] do
-    let some locale ← IO.getEnv key | continue
-    if locale.isEmpty then continue
-    let name := locale.toLower
-    if name.contains "utf-8" || name.contains "utf8" then return s!"‘{value}’"
-    break
-  return s!"'{value}'"
+  return quoteOperand (← ctypeLocale) value
 
 def linkUsageError (prog message : String) : IO UInt32 := do
   reportError prog message
