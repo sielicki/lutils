@@ -635,7 +635,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `sha1sum` | Yes | GNU/uutils corpus |
 | BusyBox | `sha256sum` | Yes | GNU/uutils corpus |
 | BusyBox | `sha384sum` | Yes | GNU/uutils corpus |
-| BusyBox | `sha3sum` | No | — |
+| BusyBox | `sha3sum` | Yes | Behavior cases |
 | BusyBox | `sha512sum` | Yes | GNU/uutils corpus |
 | BusyBox | `showkey` | No | — |
 | BusyBox | `shred` | Yes | Basic case |
