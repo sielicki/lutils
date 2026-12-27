@@ -55,7 +55,7 @@ theorem TabColumnState.advance_le (state : TabColumnState) (byte : UInt8) (unico
   have := unicodeScalarCells_le_two (state.utf8.value * 64 + byte.toNat % 64)
   simp only [TabColumnState.advance]
   repeat' split
-  all_goals omega
+  all_goals simp <;> omega
 
 -- A split prefix of 界 may complete a wide scalar or be interrupted by ASCII.
 #guard
