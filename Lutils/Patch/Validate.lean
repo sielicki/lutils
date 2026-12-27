@@ -65,15 +65,39 @@ private inductive Scan where
   | header (prev : Position)
   | body (hunk : Hunk)
 
+inductive Marker where
+  | context | deletion | insertion
+  deriving BEq
+
+private def parseMarker (row : String) : Except String Marker :=
+  if row.startsWith " " then .ok .context
+  else if row.startsWith "-" then .ok .deletion
+  else if row.startsWith "+" then .ok .insertion
+  else if row.isEmpty then .error "missing hunk marker"
+  else .error "invalid hunk marker"
+
+def Marker.advance (kind : Marker) (p : Position) : Position :=
+  match kind with
+  | .context => ⟨p.src + 1, p.dst + 1⟩
+  | .deletion => ⟨p.src + 1, p.dst⟩
+  | .insertion => ⟨p.src, p.dst + 1⟩
+
+/-- Every in-bounds body row strictly reduces the combined remaining line count,
+including insertions and deletions at an empty range. -/
+theorem Marker.advance_progress (kind : Marker) (p stop : Position)
+    (src : (kind.advance p).src ≤ stop.src) (dst : (kind.advance p).dst ≤ stop.dst) :
+    stop.src - (kind.advance p).src + (stop.dst - (kind.advance p).dst) <
+      stop.src - p.src + (stop.dst - p.dst) := by
+  cases kind <;> simp only [Marker.advance] at * <;> omega
+
 private def consume (source : Array String) (h : Hunk) (row : String) : Except String Scan := do
-  let some kind := row.toList.head? | throw "missing hunk marker"
-  unless [' ', '-', '+'].contains kind do throw "invalid hunk marker"
-  let pos : Position := ⟨h.pos.src + (if kind == '+' then 0 else 1),
-                         h.pos.dst + (if kind == '-' then 0 else 1)⟩
-  if pos.src > h.stop.src || (kind != '+' && source[h.pos.src]? != some (row.drop 1).copy) then
+  let kind ← parseMarker row
+  let pos := kind.advance h.pos
+  if pos.src > h.stop.src ||
+      (kind != .insertion && source[h.pos.src]? != some (row.drop 1).copy) then
     throw "source does not match hunk"
   if pos.dst > h.stop.dst then throw "extra result line"
-  let changed := h.changed || kind != ' '
+  let changed := h.changed || kind != .context
   if pos != h.stop then return .body { h with pos, changed }
   unless changed do throw "empty change"
   return .header pos
@@ -91,6 +115,15 @@ def checkHunks (source : Array String) (rows : List String) : Except String Unit
 #guard (parseSpan "-3,0" "-").toOption == some ⟨3, 0⟩
 #guard (parseSpan "+3" "+").toOption == some ⟨2, 1⟩
 #guard (parseSpan "-0,1" "-").toOption.isNone
+#guard (checkHunks #["a", "b"] ["@@ -1,2 +1,2 @@", " a", "-b", "+c"]).toOption.isSome
+#guard (checkHunks #[] ["@@ -0,0 +1 @@", "+"]).toOption.isSome
+#guard (checkHunks #[""] ["@@ -1 +0,0 @@", "-"]).toOption.isSome
+#guard match checkHunks #[] ["@@ -0,0 +1 @@", ""] with
+  | .error msg => msg == "missing hunk marker"
+  | .ok _ => false
+#guard match checkHunks #["a"] ["@@ -1 +1 @@", "?a"] with
+  | .error msg => msg == "invalid hunk marker"
+  | .ok _ => false
 #guard (checkHunks #["a", "b"] ["@@ -0,0 +1 @@", "+new", "@@ -2 +2,0 @@", "-b"]).toOption.isSome
 #guard (checkHunks #["a"] ["@@ -1 +1 @@", "-b", "+c"]).toOption.isNone
 #guard (checkHunks #["a"] ["@@ -1 +1 @@", "-a"]).toOption.isNone

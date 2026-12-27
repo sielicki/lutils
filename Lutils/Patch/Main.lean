@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Patch.Validate
+import Lutils.Shared.Cli
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -9,16 +10,19 @@ structure Options where
   strip : Option Nat
   target : Option String
   diff : String
+  deriving BEq
 
+open scoped TextApplet in
 def options (args : List String) : Except String Options := do
-  let opts ← TextApplet.parseArgs args ["--dry-run"] ["-p", "-i"]
+  let opts ← cli% args ["--dry-run", "-p" : required, "-i" : required]
   unless opts.has "--dry-run" do throw "only --dry-run is supported"
-  if opts.operands.length > 2 || (opts.operands.length == 2 && opts.options.any (fun p => p.1 == "-i")) then
-    throw "too many operands"
-  let strip ← if opts.options.any (fun p => p.1 == "-p") then
-      some <$> TextApplet.parseNatural (opts.get "-p" "")
-    else pure none
-  return ⟨strip, opts.operands.head?, opts.get "-i" ((opts.operands[1]?).getD "-")⟩
+  let (target, diff) ← match opts.operands, opts.options.lookup "-i" with
+    | [], input => pure (none, input.getD "-")
+    | [file], input => pure (some file, input.getD "-")
+    | [file, diff], none => pure (some file, diff)
+    | _, _ => throw "too many operands"
+  let strip ← (opts.options.lookup "-p").mapM TextApplet.parseNatural
+  return { strip, target, diff }
 
 def lines (bytes : ByteArray) : Except String (List String) := do
   if bytes.isEmpty then return []
@@ -65,7 +69,17 @@ def readSource (job : Plan) : IO (Array String) := do
   return (← IO.ofExcept (lines (← IO.FS.readBinFile path))).toArray
 
 #guard (options ["-p1"]).toOption.isNone
-#guard ((options ["--dry-run", "-p2", "src", "diff"]).toOption.map (·.strip)) == some (some 2)
+#guard (options ["--dry-run"]).toOption == some ⟨none, none, "-"⟩
+#guard (options ["--dry-run", "-i", "diff"]).toOption == some ⟨none, none, "diff"⟩
+#guard (options ["--dry-run", "-p2", "src", "diff"]).toOption ==
+  some ⟨some 2, some "src", "diff"⟩
+#guard (options ["--dry-run", "-p1", "-p", "0", "-iold", "-i", "new", "--", "-f"]).toOption ==
+  some ⟨some 0, some "-f", "new"⟩
+#guard (options ["--dry-run", "-i"]).toOption.isNone
+#guard (options ["--dry-run", "-pbad"]).toOption.isNone
+#guard match options ["--dry-run", "-pbad", "-ix", "file", "diff"] with
+  | .error msg => msg == "too many operands"
+  | .ok _ => false
 #guard (pathParts "a/path/text" (some 1)).toOption == some ["path", "text"]
 #guard (pathParts "a/../text" (some 1)).toOption.isNone
 #guard (lines "missing newline".toUTF8).toOption.isNone
