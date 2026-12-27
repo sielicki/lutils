@@ -332,7 +332,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `blockdev` | Yes | Basic case |
 | BusyBox | `bootchartd` | No | — |
 | BusyBox | `brctl` | No | — |
-| BusyBox | `bunzip2` | No | — |
+| BusyBox | `bunzip2` | Yes | Behavior cases |
 | BusyBox | `busybox` | No | — |
 | BusyBox | `bzcat` | No | — |
 | BusyBox | `bzip2` | Yes | Behavior cases |
