@@ -1,24 +1,219 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- od utility implementation. -/
+import Lutils.Shared.Cli
 import Lutils.Shared.Dump
+import Lutils.Shared.HeadTail
 
 namespace Lutils
+namespace Od
 
-def runOd : Applet := TextApplet.run "od [-b|-x|-t x1] [-A n|o|d|x] [FILE]..." fun args => do
-  let opts ← TextApplet.parse args ["-b", "-x", "-v"] ["-A", "-t"]
-  let address ← match opts.get "-A" "o" with
-    | "n" => pure Dump.Address.none
+inductive Format where
+  | chars
+  | unsigned (radix : Dump.Radix) (size : Nat)
+
+def Format.size : Format → Nat
+  | .chars => 1
+  | .unsigned _ n => n
+
+private def parseFormat (s : String) : Except String Format := do
+  if s == "c" then return .chars
+  let radix : Dump.Radix ← match (s.take 1).copy with
+    | "o" => pure .octal
+    | "x" => pure .hex
+    | "u" => pure .decimal
+    | _ => throw "unsupported dump format"
+  let size ← match (s.drop 1).copy with
+    | "1" | "C" => pure 1
+    | "2" | "S" => pure 2
+    | "4" | "I" | "" => pure 4
+    | "8" | "L" => pure 8
+    | _ => throw "unsupported dump format"
+  return .unsigned radix size
+
+/-- Byte counts use C integer prefixes and the same scale suffixes as head. -/
+private def count? (raw : String) : Option Nat := do
+  let s := if raw.startsWith "+" then (raw.drop 1).copy else raw
+  let hex := s.startsWith "0x" || s.startsWith "0X"
+  let base := if hex then 16 else if s.startsWith "0" then 8 else 10
+  let chars := if hex then (s.drop 2).copy.toList else s.toList
+  let (digits, suffix) := chars.span (if hex then Char.isHexDigit else Char.isDigit)
+  guard (!digits.isEmpty || (!hex && !suffix.isEmpty))
+  let scale ← sizeSuffixMultiplier (String.ofList suffix)
+  let mut n := if digits.isEmpty then 1 else 0
+  for c in digits do
+    let d := if c.isDigit then c.toNat - 48 else c.toLower.toNat - 87
+    guard (d < base)
+    n := n * base + d
+  return n * scale
+
+structure Options where
+  address : Dump.Address := .octal
+  format : Format := .unsigned .octal 2
+  bigEndian : Bool := false
+  verbose : Bool := false
+  width : Nat := 16
+  warning : Option String := none
+  skip : Nat := 0
+  stop : Option Nat := none
+  files : List String := []
+
+open scoped TextApplet in
+def parse (args : List String) : Except String Options := do
+  let opts ← cli% args ["-b", "-c", "-d", "-o", "-x", "-v", "--output-duplicates",
+    "-t" : required, "--format" : required, "-A" : required, "--address-radix" : required,
+    "-j" : required, "--skip-bytes" : required, "-N" : required, "--read-bytes" : required,
+    "-w" : optional, "--width" : optional, "--endian" : required]
+  let value (short long : String) :=
+    (opts.options.find? (fun p => p.1 == short || p.1 == long)).map Prod.snd
+  let address : Dump.Address ← match (value "-A" "--address-radix").getD "o" with
+    | "n" => pure .none
     | "o" => pure .octal
     | "x" => pure (.hex 6)
     | "d" => pure .decimal
-    | _ => throw (IO.userError "invalid address base")
-  let style ← match opts.get "-t" (if opts.has "-b" then "o1" else if opts.has "-x" then "x2" else "o2") with
-    | "o1" => pure Dump.Style.octBytes
-    | "o2" => pure .octWords
-    | "x1" => pure .hexBytes
-    | "x2" => pure .hexWords
-    | _ => throw (IO.userError "unsupported dump format")
-  Dump.display opts.operands style address (opts.has "-v")
+    | _ => throw "invalid address base"
+  let defaultFormat := if opts.has "-b" then "o1" else if opts.has "-x" then "x2"
+    else if opts.has "-c" then "c" else if opts.has "-d" then "u2" else "o2"
+  let format ← parseFormat ((value "-t" "--format").getD defaultFormat)
+  let bigEndian ← match opts.get "--endian" "little" with
+    | "big" => pure true
+    | "little" => pure false
+    | _ => throw "invalid byte order"
+  let fallback := if opts.has "-w" || opts.has "--width" then "32" else "16"
+  let requested ← TextApplet.parseNatural ((value "-w" "--width").getD fallback)
+  if requested == 0 then throw "invalid width"
+  let width := if requested % format.size == 0 then requested else format.size
+  let warning := if requested == width then none
+    else some s!"warning: invalid width {requested}; using {width} instead"
+  let some skip := count? ((value "-j" "--skip-bytes").getD "0") | throw "invalid skip count"
+  let stop ← (value "-N" "--read-bytes").mapM fun s => do
+    let some n := count? s | throw "invalid byte count"
+    return skip + n
+  let verbose := opts.has "-v" || opts.has "--output-duplicates"
+  return { address, format, bigEndian, width, warning, skip, stop, verbose, files := opts.operands }
+
+private def character (b : UInt8) : String :=
+  match b with
+  | 0 => "\\0"
+  | 7 => "\\a"
+  | 8 => "\\b"
+  | 9 => "\\t"
+  | 10 => "\\n"
+  | 11 => "\\v"
+  | 12 => "\\f"
+  | 13 => "\\r"
+  | _ => if 32 ≤ b && b < 127 then String.singleton (Char.ofNat b.toNat)
+         else Dump.digits .octal 3 b.toNat
+
+/-- Zero-fill a short final unit before interpreting the byte order. -/
+private def unsigned (row : ByteArray) (start size : Nat) (big : Bool) : Nat := Id.run do
+  let mut n := 0
+  for j in [:size] do
+    let i := start + (if big then j else size - 1 - j)
+    n := n * 256 + (row.data.getD i 0).toNat
+  return n
+
+private def render (opts : Options) (pos : Nat) (row : ByteArray) : String := Id.run do
+  let mut text := Dump.offset opts.address pos
+  match opts.format with
+  | .chars =>
+    for b in row do text := text ++ padLeft 4 ' ' (character b)
+  | .unsigned radix size =>
+    let width := (Dump.digits radix 0 (256 ^ size - 1)).length
+    for i in [:(row.size + size - 1) / size] do
+      let n := unsigned row (i * size) size opts.bigEndian
+      let cell := match radix with
+        | .decimal => padLeft width ' ' (toString n)
+        | _ => Dump.digits radix width n
+      text := text ++ " " ++ cell
+  return text.push '\n'
+
+/-- Limit the actual read as well as the visible slice, e.g. for a pipe
+whose writer stays open after sending exactly the requested bytes. -/
+def wanted (stop : Option Nat) (pos available : Nat) : Nat :=
+  match stop with
+  | none => available
+  | some endPos => min available (endPos - pos)
+
+def slice (skip : Nat) (stop : Option Nat) (pos : Nat) (chunk : ByteArray) : ByteArray :=
+  chunk.extract (skip - pos) (wanted stop pos chunk.size)
+
+/-- The visible bytes are exactly the intersection of this chunk with
+the requested interval, even if either endpoint lies in another file. -/
+theorem slice_size (skip stop pos : Nat) (chunk : ByteArray) :
+    (slice skip (some stop) pos chunk).size =
+      min stop (pos + chunk.size) - max pos skip := by
+  rw [slice, ByteArray.size_extract]
+  simp only [wanted]
+  omega
+
+structure State where
+  pos : Nat := 0
+  pending : ByteArray := ByteArray.empty
+  previous : ByteArray := ByteArray.empty
+  repeated : Bool := false
+
+/-- Continue rows and duplicate runs across both read and operand boundaries. -/
+def step (opts : Options) (state : State) (chunk : ByteArray) : State × String := Id.run do
+  let pos := state.pos + wanted opts.stop state.pos chunk.size
+  let data := state.pending.fastAppend (slice opts.skip opts.stop state.pos chunk)
+  let rows := data.size / opts.width
+  if rows == 0 then return ({ state with pos, pending := data }, "")
+  let mut previous := state.previous
+  let mut repeated := state.repeated
+  let mut out := ""
+  for i in [:rows] do
+    let start := i * opts.width
+    let row := data.extract start (start + opts.width)
+    if !opts.verbose && row == previous then
+      if !repeated then out := out ++ "*\n"
+      repeated := true
+    else
+      out := out ++ render opts (pos - data.size + start) row
+      repeated := false
+      previous := row
+  return (⟨pos, data.extract (rows * opts.width) data.size, previous, repeated⟩, out)
+
+def finish (opts : Options) (state : State) : Except String String := do
+  if state.pos < opts.skip then throw "cannot skip past end of combined input"
+  let tail := if state.pending.isEmpty then ""
+    else render opts (state.pos - state.pending.size) state.pending
+  if opts.address == .none then return tail
+  return tail ++ Dump.offset opts.address state.pos ++ "\n"
+
+#guard count? "0x1b" == some 27
+#guard count? "010" == some 8
+#guard count? "2KiB" == some 2048
+#guard (count? "08").isNone
+#guard (parse ["-w", "--", "-j"]).toOption.any (fun o => o.width == 32 && o.files == ["-j"])
+#guard (parse ["--endian=native"]).toOption.isNone
+#guard match parse ["--endian=big", "-tu2", "-Ad", "-w2", "-j1", "-N3"] with
+  | .ok o =>
+    let (s, a) := step o {} ⟨#[42, 1]⟩
+    let (t, b) := step o s ⟨#[2, 3, 4]⟩
+    a == "" && b == "0000001   258\n" && (finish o t).toOption == some "0000003   768\n0000004\n"
+  | _ => false
+
+end Od
+
+def runOd : Applet := TextApplet.run
+    ("od [-b|-c|-d|-o|-x|-t TYPE] [-v] [-A n|o|d|x] [--endian=big|little] " ++
+      "[-w[BYTES]] [-j BYTES] [-N BYTES] [FILE]...") fun args => do
+  let opts ← IO.ofExcept (Od.parse args)
+  if let some msg := opts.warning then reportError "od" msg
+  let mut state : Od.State := {}
+  for file in operandsOrStdin opts.files do
+    if opts.stop == some state.pos then break
+    let input ← if file == "-" then IO.getStdin
+      else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk file .read
+    repeat
+      let n := Od.wanted opts.stop state.pos 65536
+      if n == 0 then break
+      let chunk ← input.read n.toUSize
+      if chunk.isEmpty then break
+      let (next, text) := Od.step opts state chunk
+      unless text.isEmpty do putStr text
+      state := next
+  putStr (← IO.ofExcept (Od.finish opts state))
   return exitOk
 
 /-- Standalone entry point for `od`. -/

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A dry-run failure must leave the original tree untouched."""
+"""A failed patch must leave the entire tree untouched, including earlier hunks."""
 from pathlib import Path
 import subprocess
 import sys
@@ -28,3 +28,62 @@ with tempfile.TemporaryDirectory() as tmp:
                                 capture_output=True, timeout=5)
         assert result.returncode == 1 and result.stderr and not result.stdout, result
         assert set(Path(tmp).iterdir()) == {path, link} and path.read_bytes() == original
+
+
+def edit(name):
+    return f"--- {name}\n+++ {name}\n".encode() + change
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    work = root / "work"
+    work.mkdir()
+    target = work / "text"
+    target.write_bytes(b"old\nend\n")
+    target.chmod(0o751)
+    inode = target.stat().st_ino
+    outside = root / "text"
+    outside.write_bytes(original)
+    (work / "parent").symlink_to(root, target_is_directory=True)
+    (work / "leaf").symlink_to(outside)
+    (work / "dangling").symlink_to(root / "missing")
+    creation = b"--- /dev/null\n+++ text\n@@ -0,0 +1 @@\n+new\n"
+    valid = edit("text")
+    for args, patch in (
+        ([], valid + b"@@ -2 +2 @@\n-wrong\n+later\n"),
+        ([], valid + b"@@ -2 +2 @@\n-end\n"),
+        ([], valid + edit("other")),
+        ([], valid.replace(b"-old", b"-bad")),
+        ([], valid.replace(b"+1 @@", b"+2 @@")),
+        ([], valid[:-1]),
+        ([], creation),
+        ([], creation.replace(b"text", b"dangling")),
+        ([], creation.replace(b"text", b"new")[:-2]),
+        (["-p1"], creation.replace(b"text", b'"b/quoted"')),
+        ([], creation.replace(b"text", b"hidden\r")),
+        ([], edit("leaf")),
+        (["-p0"], edit("parent/text")),
+        (["parent/text"], valid),
+        (["../text"], valid),
+        (["-p1"], edit("../text")),
+        ([], edit(outside)),
+        ([], valid.replace(b"--- text", b"--- ../text")),
+    ):
+        result = subprocess.run([sys.argv[1], "patch", *args], cwd=work, input=patch,
+                                capture_output=True, timeout=5)
+        assert result.returncode == 1 and result.stderr and not result.stdout, result
+        assert target.stat().st_ino == inode and target.read_bytes() == b"old\nend\n"
+        assert target.stat().st_mode & 0o777 == 0o751
+        assert outside.read_bytes() == original
+        assert set(root.iterdir()) == {work, outside}
+        assert {p.name for p in work.iterdir()} == {"text", "parent", "leaf", "dangling"}
+        assert all((work / name).is_symlink() for name in ("parent", "leaf", "dangling"))
+
+    # Editing a name must not truncate a second hard link to the original file.
+    alias = work / "alias"
+    alias.hardlink_to(target)
+    result = subprocess.run([sys.argv[1], "patch"], cwd=work, input=valid,
+                            capture_output=True, timeout=5)
+    assert result.returncode == 0 and result.stdout == b"patching file text\n" and not result.stderr, result
+    assert target.read_bytes() == b"new\nend\n" and target.stat().st_mode & 0o777 == 0o751
+    assert alias.read_bytes() == b"old\nend\n" and alias.stat().st_ino == inode

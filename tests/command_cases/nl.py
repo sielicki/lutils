@@ -2,9 +2,27 @@
 """Reference cases for nl numbering, padding and input boundaries."""
 
 from command_cases import coreutils
+from corpus import Case
 
+
+LINES = b"beta 10\nalpha 2\nalpha 1\nalpha 1\n"
 
 CASES = [
+    *coreutils("nl", "zero-padded", ("-n", "rz", "-w4"), stdin=LINES),
+    *coreutils("nl", "left-aligned", ("-nln", "-w3", "-s:", "-v9"), stdin=b"a\nb\n"),
+    *coreutils("nl", "right-aligned", ("-nrn", "-w3", "-v999"), stdin=b"a\nb\n"),
+    *coreutils("nl", "matching-body", ("-bpalpha",), stdin=LINES),
+    Case("gnu", "nl", "basic-regexp",
+         ("-b", r"p^\([[:alpha:]]\+\):\1$", "-nrz", "-w2", "-i3"),
+         stdin=b"x:x\nx:y\n\nabc:abc\nabc:abcd\n"),
+    Case("gnu", "nl", "empty-match",
+         ("--body-numbering=p^$", "--number-format=ln", "--number-width=3"),
+         stdin=b"abc\n\n \n\n"),
+    Case("gnu", "nl", "regexp-across-files",
+         ("-bpalpha", "--starting-line-number=9", "--line-increment=2", "--number-separator=:",
+          "-nln", "--number-format=rz", "-w2", "a", "b"),
+         files=(("a", b"xalpha\nbeta\n"), ("b", b"alpha\n"))),
+    Case("gnu", "nl", "invalid-regexp", ("-bp\\", "missing")),
     *coreutils("nl", "whitespace-lines", stdin=b"\n \n\t\n\n\ntext\n\n"),
     *coreutils("nl", "count-every-blank", ("-ba", "-v0", "-i3", "-w2"),
                stdin=b"\n\nfirst\n\nlast\n\n"),

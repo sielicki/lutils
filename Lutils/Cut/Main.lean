@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Cut utility implementation (subset: single-byte delimiters; `-n` accepted
-and ignored, as multibyte characters are never split). -/
+and ignored). -/
 import Lutils.Shared.Common
+import Lutils.Shared.Locale
 
 namespace Lutils
 
@@ -35,30 +36,30 @@ def parseCutList (fields : Bool) (spec : String) : Except String (List CutRange)
       match rest.toNat? with
       | none => throw (valueMsg fields item)
       | some 0 => throw (numberedMsg fields)
-      | some m => ranges := ranges ++ [(1, some m)]
+      | some m => ranges := (1, some m) :: ranges
     else
       match item.splitOn "-" with
       | [single] =>
           match single.toNat? with
           | none => throw (valueMsg fields item)
           | some 0 => throw (numberedMsg fields)
-          | some n => ranges := ranges ++ [(n, some n)]
+          | some n => ranges := (n, some n) :: ranges
       | [lo, hi] =>
           match lo.toNat? with
           | none => throw (valueMsg fields item)
           | some 0 => throw (numberedMsg fields)
           | some n =>
               if hi.isEmpty then
-                ranges := ranges ++ [(n, none)]
+                ranges := (n, none) :: ranges
               else
                 match hi.toNat? with
                 | none => throw (valueMsg fields item)
                 | some 0 => throw (numberedMsg fields)
                 | some m =>
                     if m < n then throw "invalid decreasing range"
-                    ranges := ranges ++ [(n, some m)]
+                    ranges := (n, some m) :: ranges
       | _ => throw (rangeMsg fields)
-  return ranges
+  return ranges.reverse
 
 /-- Whether the 1-based position `i` is selected by any range. -/
 def cutSelected (ranges : List CutRange) (i : Nat) : Bool :=
@@ -98,65 +99,127 @@ theorem cutUnits_length_add_complement (ranges : List CutRange) (units : List α
     simp only [List.zipIdx_cons, List.filterMap_cons]
     cases cutSelected ranges start <;> simp at ih ⊢ <;> omega
 
-private def splitByteRecords (data : ByteArray) (delim : UInt8) : List ByteArray := Id.run do
-  let mut records : List ByteArray := []
-  let mut current := ByteArray.empty
-  for byte in data do
-    if byte == delim then
-      records := records ++ [current]
-      current := ByteArray.empty
+/-- Merge overlapping intervals but keep adjacent ones distinct. For the complement,
+emit gaps between covered positions instead. The result is shared by all records. -/
+private def selectedRanges (ranges : List CutRange) (complement : Bool) : List CutRange := Id.run do
+  let mut result : List CutRange := []
+  let mut covered := 0
+  for (lo, hi) in ranges.mergeSort (fun a b => a.1 ≤ b.1) do
+    if complement then
+      if covered + 1 < lo then result := (covered + 1, some (lo - 1)) :: result
+    else if lo ≤ covered then
+      if let (first, _) :: rest := result then
+        result := (first, hi.map (max covered)) :: rest
     else
-      current := current.push byte
-  if !data.isEmpty && data.data.getD (data.size - 1) 0 != delim then
-    records := records ++ [current]
-  return records
+      result := (lo, hi) :: result
+    let some last := hi | return result.reverse
+    covered := max covered last
+  if complement then result := (covered + 1, none) :: result
+  return result.reverse
+
+/-- Skip up to `count` characters, treating each invalid UTF-8 byte as one unit. -/
+private def skipChars (record : ByteArray) (start count : Nat) : Nat :=
+  match count with
+  | 0 => start
+  | n + 1 =>
+    if start < record.size then
+      let width := ((record.utf8DecodeChar? start).map Char.utf8Size).getD 1
+      skipChars record (start + width) n
+    else start
+
+private theorem skipChars_bounds (record : ByteArray) (start count : Nat) (h : start ≤ record.size) :
+    start ≤ skipChars record start count ∧ skipChars record start count ≤ record.size := by
+  induction count generalizing start with
+  | zero => exact ⟨Nat.le_refl _, h⟩
+  | succ n ih =>
+    rw [skipChars]
+    split
+    next more =>
+      have valid : start + ((record.utf8DecodeChar? start).map Char.utf8Size).getD 1 ≤
+          record.size := by
+        cases hchar : record.utf8DecodeChar? start with
+        | none => exact Nat.succ_le_of_lt more
+        | some c => exact ByteArray.le_size_of_utf8DecodeChar?_eq_some hchar
+      exact ⟨Nat.le_trans (Nat.le_add_right _ _) (ih _ valid).1, (ih _ valid).2⟩
+    next => exact ⟨Nat.le_refl _, h⟩
+
+private def cutPositions (ranges : List CutRange) (chars : Bool) (joiner record : ByteArray) :
+    ByteArray := Id.run do
+  let skip (pos count : Nat) :=
+    if chars then skipChars record pos count else min record.size (pos + count)
+  let mut out := ByteArray.empty
+  let mut offset := 0
+  let mut covered := 0
+  for (lo, hi) in ranges do
+    let first := skip offset (lo - 1 - covered)
+    if first ≥ record.size then break
+    let stop := match hi with
+      | some last => skip first (last + 1 - lo)
+      | none => record.size
+    if !out.isEmpty then out := out ++ joiner
+    out := record.copySlice first out out.size (stop - first) false
+    let some last := hi | break
+    covered := last
+    offset := stop
+  return out
 
 private def splitBytesOn (data : ByteArray) (delim : UInt8) : List ByteArray := Id.run do
   let mut parts : List ByteArray := []
   let mut current := ByteArray.empty
   for byte in data do
     if byte == delim then
-      parts := parts ++ [current]
+      parts := current :: parts
       current := ByteArray.empty
     else
       current := current.push byte
-  return parts ++ [current]
-
-/-- Split a record into characters, each keeping its original bytes.
-Invalid UTF-8 falls back to one byte per character, like the C locale. -/
-private def charUnits (record : ByteArray) : List ByteArray :=
-  match String.fromUTF8? record with
-  | some s => s.toList.map (fun c => (String.singleton c).toUTF8)
-  | none => record.toList.map (fun b => ByteArray.mk #[b])
+  return (current :: parts).reverse
 
 private structure CutOptions where
   mode : Option CutMode := none
   ranges : List CutRange := []
-  -- `none` for the empty delimiter, which never occurs in a line.
-  delimiter : Option UInt8 := some 9
+  delimiter : UInt8 := 9
   outputDelimiter : Option ByteArray := none
   onlyDelimited : Bool := false
   complement : Bool := false
   zero : Bool := false
   files : List String := []
 
-private def processRecord (opts : CutOptions) (record : ByteArray) :
-    Option ByteArray :=
+private def processRecord (opts : CutOptions) : ByteArray → Option ByteArray :=
   match opts.mode with
-  | some .fields =>
-      if opts.delimiter.all (fun d => !record.toList.contains d) then
+  | some .fields => fun record =>
+      if !record.data.contains opts.delimiter then
         if opts.onlyDelimited then none else some record
       else
-        let parts := splitBytesOn record (opts.delimiter.getD 9)
-        let joiner := opts.outputDelimiter.getD (ByteArray.mk #[opts.delimiter.getD 9])
+        let parts := splitBytesOn record opts.delimiter
+        let joiner := opts.outputDelimiter.getD (ByteArray.mk #[opts.delimiter])
         match cutUnits opts.ranges opts.complement parts with
         | [] => some ByteArray.empty
         | first :: rest => some (rest.foldl (fun acc part => acc ++ joiner ++ part) first)
-  | some .bytes =>
-      some (ByteArray.mk (cutUnits opts.ranges opts.complement record.toList).toArray)
-  | _ =>
-      let chosen := cutUnits opts.ranges opts.complement (charUnits record)
-      some (chosen.foldl (· ++ ·) ByteArray.empty)
+  | mode =>
+      let chars := match mode with | some .chars => true | _ => false
+      let ranges := selectedRanges opts.ranges opts.complement
+      let joiner := opts.outputDelimiter.getD ByteArray.empty
+      fun record => some (cutPositions ranges chars joiner record)
+
+/-- Hold only the unfinished record between reads. A final nonempty fragment
+receives the same terminator as a record read in full. -/
+private def cutStream (opts : CutOptions) : ByteStreamTransducer ByteArray Unit :=
+  let delim : UInt8 := if opts.zero then 0 else 10
+  let render := processRecord opts
+  let emit (out line : ByteArray) := match render line with
+    | some bytes => (out ++ bytes).push delim
+    | none => out
+  { initial := ByteArray.empty
+    step := fun pending chunk => Id.run do
+      let mut line := pending
+      let mut out := ByteArray.empty
+      for b in chunk do
+        if b == delim then
+          out := emit out line
+          line := ByteArray.empty
+        else line := line.push b
+      return (line, out)
+    finish := fun line => (if line.isEmpty then line else emit ByteArray.empty line, ()) }
 
 #guard (parseCutList false "5-,2-3,3").toOption.bind (fun ranges =>
   processRecord { mode := some .bytes, ranges } (ByteArray.mk #[0, 255, 97, 98, 99])) ==
@@ -166,6 +229,21 @@ private def processRecord (opts : CutOptions) (record : ByteArray) :
 #guard processRecord
   { mode := some .fields, ranges := [(4, none), (2, some 3)], outputDelimiter := some "|".toUTF8 }
   "a\t\tc\t".toUTF8 == some "|c|".toUTF8
+
+#guard (parseCutList false "6-,3-4,1-3,2,5").toOption.bind (fun ranges =>
+  processRecord { mode := some .bytes, ranges, outputDelimiter := some "::".toUTF8 }
+    "abcdefgh".toUTF8) == some "abcd::e::fgh".toUTF8
+#guard (parseCutList false "2-3,3-4,6").toOption.bind (fun ranges =>
+  processRecord { mode := some .chars, ranges, complement := true, outputDelimiter := some "|".toUTF8 }
+    "éabc中de".toUTF8) == some "é|中|e".toUTF8
+#guard (let stream := cutStream
+          { mode := some .chars
+            ranges := [(1, some 1), (2, none)]
+            outputDelimiter := some "|".toUTF8 }
+        let (pending, first) := stream.step stream.initial (ByteArray.mk #[0xc3])
+        let (last, second) := stream.step pending (ByteArray.mk #[0xa9, 97, 10, 255, 98])
+        first.isEmpty && second == "é|a\n".toUTF8 &&
+          (stream.finish last).1 == (ByteArray.mk #[255, 124, 98, 10]))
 
 /-- `cut OPTION... [FILE]...`: print selected bytes, characters, or fields. -/
 def runCut : Applet := fun prog args => do
@@ -225,9 +303,9 @@ def runCut : Applet := fun prog args => do
           | some v =>
               if value.isNone then i := i + 1
               if v.isEmpty then
-                opts := { opts with delimiter := none }
+                opts := { opts with delimiter := 0 }
               else if v.toList.length == 1 && v.toUTF8.size == 1 then
-                opts := { opts with delimiter := some (v.toUTF8.data.getD 0 9) }
+                opts := { opts with delimiter := v.toUTF8.data.getD 0 9 }
               else
                 reportError prog "the delimiter must be a single character"
                 IO.eprintln tryMsg
@@ -237,7 +315,8 @@ def runCut : Applet := fun prog args => do
           | none => return exitFail
           | some v =>
               if value.isNone then i := i + 1
-              opts := { opts with outputDelimiter := some v.toUTF8 }
+              let joiner := if v.isEmpty then ByteArray.mk #[0] else v.toUTF8
+              opts := { opts with outputDelimiter := some joiner }
       | "--only-delimited" => opts := { opts with onlyDelimited := true }
       | "--complement" => opts := { opts with complement := true }
       | "--zero-terminated" => opts := { opts with zero := true }
@@ -268,9 +347,9 @@ def runCut : Applet := fun prog args => do
                     return exitFail
             if c == 'd' then
               if value.isEmpty then
-                opts := { opts with delimiter := none }
+                opts := { opts with delimiter := 0 }
               else if value.toList.length == 1 && value.toUTF8.size == 1 then
-                opts := { opts with delimiter := some (value.toUTF8.data.getD 0 9) }
+                opts := { opts with delimiter := value.toUTF8.data.getD 0 9 }
               else
                 reportError prog "the delimiter must be a single character"
                 IO.eprintln tryMsg
@@ -300,17 +379,13 @@ def runCut : Applet := fun prog args => do
     reportError prog "you must specify a list of bytes, characters, or fields"
     IO.eprintln tryMsg
     return exitFail
-  let delim : UInt8 := if opts.zero then 0 else 10
+  if let some .chars := opts.mode then
+    unless ← unicodeLocale do opts := { opts with mode := some .bytes }
+  let stream := cutStream opts
   let mut status := exitOk
   for file in operandsOrStdin opts.files do
     try
-      let data ← readOperandBytes file
-      let mut out := ByteArray.empty
-      for record in splitByteRecords data delim do
-        match processRecord opts record with
-        | some line => out := out ++ line ++ ByteArray.mk #[delim]
-        | none => pure ()
-      writeStdout out
+      runByteStream file .sixtyFourKiB stream
     catch e =>
       if isBrokenPipe e then return exitOk
       reportFileError prog file e

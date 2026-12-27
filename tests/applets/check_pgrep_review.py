@@ -3,6 +3,8 @@
 import os
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 
 def check(*args):
@@ -26,3 +28,16 @@ with subprocess.Popen(["cat"], stdin=subprocess.PIPE):
     check("-P", parent, "-x", "cat" + "z?" * 7)
     check("-P", parent, "")
     check("-P", parent, "-x", "-c", "")
+
+
+# Two siblings share a comm name. Only one has the requested PID and argv.
+with tempfile.TemporaryDirectory() as tmp, \
+        subprocess.Popen(["cat"], stdin=subprocess.PIPE), \
+        subprocess.Popen(["cat", "-"], stdin=subprocess.PIPE) as child:
+    pidfile = Path(tmp, "child.pid")
+    pidfile.write_text(f"{child.pid}\n")
+    check("-P", parent, "-F", pidfile, "-x", "cat")
+    check("-P", str(child.pid), "-F", pidfile, "-c")
+    check("--pidfile", pidfile, "--full", "-l", "-x", "cat -")
+    check("-F", pidfile, "-x", "cat -")
+    check(f"--pidfile={pidfile}", "-f", "a-pattern-longer-than-comm")

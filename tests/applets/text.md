@@ -16,11 +16,11 @@ as UTF-8 using the repository's fallback for malformed data.
 - `fold -w WIDTH` tracks Unicode column widths, tabs, CR and backspace. `-b` counts bytes.
   `-s` or `--spaces` breaks after the last blank that fits and keeps the blank.
 
-- `nl` supports nonblank, all or no numbering and custom width, separator, start and increment.
+- `nl` numbers all lines, nonblank lines, no lines or lines matching a basic regular expression (`-b pBRE`). It supports left alignment (`-n ln`), right alignment (`-n rn`), zero padding (`-n rz`) and custom width, separator, start and increment.
 - `pr` provides single-column pages with simple titles and numbering, `-t`, `-d`, `-f` and page length.
 - `more` streams redirected input before named files, with file headers for multiple inputs. Terminal paging is pending.
 
-- `od` displays byte or little-endian word dumps with `-t x1|x2|o1|o2`, `-A` and `-v`. `hexdump` shares that engine and supports `-C` with ASCII alongside the byte values.
+- `od` streams character and unsigned integer dumps across files. It supports `-t c`, octal, decimal and hex units of 1, 2, 4 or 8 bytes, `--endian`, `-w`, `-A`, `-j`, `-N` and `-v`. `hexdump` supports `-C` with ASCII alongside the byte values.
 
 - `printf` repeats formats containing `%s`, `%c`, `%b`, `%d`, `%i`, `%%` and text escapes.
 - `ptx` builds a keyword-in-context index per line, with `-w` width and `-f` case folding.
@@ -30,7 +30,8 @@ as UTF-8 using the repository's fallback for malformed data.
 - `join` performs an inner join on whitespace fields or a `-t` delimiter, with `-1`, `-2` or `-j` field selection.
 
 - `date` displays UTC now or parses fixed epoch and ISO dates with `-d`. Use `-Iseconds` for an ISO timestamp and `%N` or `%3N` for nanosecond or millisecond fields.
-- `cal` displays a Gregorian month, the current UTC month or a year as stacked months.
+- `cal` displays Gregorian months with optional day-of-year and week numbers.
+  A bare year stacks months, `-y` groups them in quarters, and `-3` includes adjacent months.
 
 - `pathchk` checks static length limits plus `-p` and `-P` portability rules. It does not probe each filesystem.
 - `dircolors` emits sh or csh assignments from a small built-in table or simple keyword and extension rules.

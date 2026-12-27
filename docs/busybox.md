@@ -21,8 +21,13 @@ Check the modes below before substituting one in a script.
 
 ## Archives and compression
 
-Use `-c` with named files. These filters write to standard output and keep
-the inputs. They buffer data in memory. For example, after building
+Use `-c` with named files to write to standard output and keep the inputs.
+Without `-c`, gzip and bzip2 filters write a new file beside each regular,
+single-link input and remove the input on success. Use `-k` to keep it.
+Publishing the result requires hard links and refuses existing destinations.
+Use trusted directories because the final identity check and removal are
+separate operations. The filters buffer data in memory.
+For example, after building
 `//:gzip` and `//:gunzip`, run
 
 ```sh
@@ -50,7 +55,8 @@ larger files than other implementations.
 
 | Commands | Supported uses |
 | --- | --- |
-| `tree`, `which`, `getopt` | Walk directories, search PATH, or parse short options. |
+| `tree`, `which` | Walk directories or search PATH. |
+| `getopt` | Parse short options and `-l` long options. Use `name:` for required arguments or `name::` for optional ones. Long names accept letters, digits, hyphens, underscores and dots. |
 | `fsync`, `readahead`, `fallocate` | Flush files, request read-ahead, or allocate a byte range. Allocation preserves existing contents. |
 | `getfattr`, `setfattr`, `lsattr` | Inspect extended attributes, set or remove text values under `user.*`, or list Linux inode flags. |
 | `envdir`, `envuidgid` | Start a command with variables from files or with UID and GID environment variables. The latter keeps the caller's credentials. |

@@ -34,8 +34,13 @@ with tempfile.TemporaryDirectory() as work:
     for operand in ("alias/", "alias///", "tree/keep/"):
         run(rm, "-rf", operand)
         assert alias.is_symlink() and data.read_bytes() == b"stay"
-    run(rm, "-rf", "tree", "--one-file-system")
+    # Invalid flags following operands must still abort before any removal.
+    run(rm, "-rf", "tree", "--one-file-system", "--invalid-option")
     assert data.read_bytes() == b"stay"
+    for option in ("--one-file-system", "--preserve-root=all"):
+        run(rm, "-rf", "tree/child/..", option)
+        run(rm, "-rf", "alias///", option)
+        assert alias.is_symlink() and data.read_bytes() == b"stay"
 
     # Replace a directory with a symlink while rm waits for consent.
     pending = Path(work, "pending")
@@ -49,6 +54,30 @@ with tempfile.TemporaryDirectory() as work:
             out, err = proc.communicate(b"y\n" * 10, timeout=5)
             assert proc.returncode == 1 and not out and b"Not a directory" in err, err
             assert pending.is_symlink() and data.read_bytes() == b"stay"
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+    # Swap the parent during the file prompt. Both directories stay in the
+    # fixture, on the same device, so the inode comparison is decisive.
+    parent = Path(work, "parent")
+    parent.mkdir()
+    (parent / "keep").write_bytes(b"original")
+    with subprocess.Popen([*rm, "-ri", "--one-file-system", "parent"], cwd=work,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            assert select.select([proc.stderr], [], [], 5)[0]
+            assert b"descend into directory" in proc.stderr.read1(4096)
+            proc.stdin.write(b"y\n")
+            proc.stdin.flush()
+            assert select.select([proc.stderr], [], [], 5)[0]
+            assert b"parent/keep" in proc.stderr.read1(4096)
+            parent.rename(Path(work, "before"))
+            parent.symlink_to("tree")
+            out, err = proc.communicate(b"y\n" * 2, timeout=5)
+            assert proc.returncode == 1 and not out and b"entry changed" in err, err
+            assert data.read_bytes() == b"stay"
+            assert Path(work, "before/keep").read_bytes() == b"original"
         finally:
             if proc.poll() is None:
                 proc.kill()
