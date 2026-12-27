@@ -163,6 +163,21 @@ _lean_binary = rule(
 
 def lutils_binaries(modules, libraries, applets):
     """Generate public command targets and private, shared module targets."""
+    bindings = {}
+    for src in native.glob(["native/commands/*.cpp"]):
+        stem = src.removeprefix("native/commands/").removesuffix(".cpp")
+        module = "Lutils." + stem + ".Main"
+        if module not in modules:
+            fail("No matching Lean module for " + src)
+        target = "native_" + stem
+        _native_objects(
+            name = target,
+            srcs = [src],
+            headers = ["native/fd.hpp", "native/ffi.hpp"],
+            system = True,
+        )
+        bindings[module] = ":" + target
+
     _native_objects(name = "filter_objects", srcs = ["native/tar_filter.cpp"], system = True)
     _native_objects(
         name = "tar_objects",
@@ -187,20 +202,28 @@ def lutils_binaries(modules, libraries, applets):
         headers = ["native/posix.h"],
         system = True,
     )
+    _native_objects(name = "pipe_objects", srcs = ["native/pipe.cpp"], system = True)
     _native_objects(
         name = "unicode_objects",
         srcs = ["@lean_packages//:unicode_c"],
         headers = ["@lean_packages//:UnicodeBasic/UnicodeCLib/basic.h"],
     )
+    _native_objects(name = "dns_objects", srcs = ["native/dns.cpp"], system = True)
     for name, (imports, split, posix) in (modules | libraries).items():
         prefix = "" if name in modules else "@lean_packages//:" + name.split(".")[0] + "/"
         objects = [":posix_objects"] if posix else []
+        if name in bindings:
+            objects.append(bindings[name])
         if name == "Lutils.Shared.Compression":
             objects.append(":filter_objects")
         if name == "Lutils.Tar.Main":
             objects.append(":tar_objects")
+        if name == "Lutils.Dnsdomainname.Main":
+            objects.append(":dns_objects")
         if name == "UnicodeBasic":
             objects.append(":unicode_objects")
+        if name == "Lutils.PipeProgress.Main":
+            objects.append(":pipe_objects")
         _lean_module(
             name = name,
             src = prefix + name.replace(".", "/") + ".lean",
