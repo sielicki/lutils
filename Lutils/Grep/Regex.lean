@@ -100,6 +100,37 @@ where
     | [] => go (⟨.literal 42, .once⟩ :: reversed) rest
     | piece :: tail => go ({ piece with repetition := repetition } :: tail) rest
 
+/-- File filters are anchored shell globs, independently of the syntax
+chosen for matching input records. -/
+def grepCompileGlob (pattern : String) : GrepRegex := Id.run do
+  let mut pieces : List GrepPiece := []
+  let mut rest := pattern.toUTF8.toList
+  while !rest.isEmpty do
+    match rest with
+    | 42 :: tail =>
+      pieces := ⟨.any, .many⟩ :: pieces
+      rest := tail.dropWhile (· == 42)
+    | 63 :: tail =>
+      pieces := ⟨.any, .once⟩ :: pieces
+      rest := tail
+    | 92 :: escaped :: tail =>
+      pieces := ⟨.literal escaped, .once⟩ :: pieces
+      rest := tail
+    | 91 :: tail =>
+      let cls := if tail.head? == some 33 then 94 :: tail.drop 1 else tail
+      match grepBracket cls with
+      | .ok (atom, more) =>
+        pieces := ⟨atom, .once⟩ :: pieces
+        rest := more
+      | .error _ =>
+        pieces := ⟨.literal 91, .once⟩ :: pieces
+        rest := tail
+    | b :: tail =>
+      pieces := ⟨.literal b, .once⟩ :: pieces
+      rest := tail
+    | [] => break
+  return { startAnchor := true, endAnchor := true, pieces := pieces.reverse }
+
 /-- Every position reachable by repeatedly consuming one atom. -/
 def grepReachable (atom : GrepAtom) (line : ByteArray) (start : Nat) : List Nat := Id.run do
   let mut positions := [start]
