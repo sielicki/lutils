@@ -720,7 +720,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `unzip` | No | — |
 | BusyBox | `uptime` | Yes | Basic case |
 | BusyBox | `users` | Yes | Basic case |
-| BusyBox | `usleep` | No | — |
+| BusyBox | `usleep` | Yes | Behavior cases |
 | BusyBox | `uudecode` | No | — |
 | BusyBox | `uuencode` | No | — |
 | BusyBox | `uuidgen` | Yes | Basic case |
