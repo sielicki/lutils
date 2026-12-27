@@ -713,7 +713,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `unit` | No | — |
 | BusyBox | `unix2dos` | No | — |
 | BusyBox | `unlink` | Yes | GNU/uutils corpus |
-| BusyBox | `unlzma` | No | — |
+| BusyBox | `unlzma` | Yes | Behavior cases |
 | BusyBox | `unlzop` | No | — |
 | BusyBox | `unshare` | No | — |
 | BusyBox | `unxz` | No | — |
