@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="lutils-driver-") as tmp:
         (Path(tmp) / "bin").symlink_to(binary, target_is_directory=True)
         binary = Path(tmp) / "driver"
-        subprocess.run(["cc", HERE / "driver.c", "-o", binary], check=True)
+        shutil.copy(HERE / "driver.sh", binary)
         with ThreadPoolExecutor(max_workers=4) as workers:
             results = list(workers.map(partial(check, binary=binary), scripts))
     sys.exit(0 if all(results) else 1)
