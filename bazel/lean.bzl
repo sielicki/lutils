@@ -249,7 +249,7 @@ def lutils_binaries(modules, libraries, applets):
             objects.append(bindings[name])
         if name == "Lutils.Shared.PipeReader":
             objects.append(":pipe_objects")
-        if name == "Lutils.Tar.Main":
+        if name in ("Lutils.Tar.Main", "Lutils.Unzip.Main"):
             objects.append(":tar_objects")
         _lean_module(
             name = name,
