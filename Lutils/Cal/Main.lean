@@ -72,7 +72,7 @@ def Grid.day? (g : Grid) (slot : Nat) : Option Nat :=
   else none
 
 /-- Every day has exactly one slot, with blanks before and after the month. -/
-theorem Grid.day?_eq_some_iff (g : Grid) (slot day : Nat) :
+theorem Grid.day_eq_some_iff (g : Grid) (slot day : Nat) :
     g.day? slot = some day ↔ 1 ≤ day ∧ day ≤ g.days ∧ slot + 1 = g.weekday + day := by
   unfold Grid.day?
   split <;> simp <;> omega
