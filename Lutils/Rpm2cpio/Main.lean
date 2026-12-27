@@ -9,7 +9,7 @@ def runRpm2cpio : Applet := TextApplet.run "rpm2cpio [PACKAGE.rpm]" fun args => 
   if args.length > 1 then throw (IO.userError "too many operands")
   let name := args.headD "-"
   let data ← readOperandBytes name
-  let header ← Rpm.parse data name
+  let header ← IO.ofExcept (Rpm.parse data name)
   let payload := data.extract header.stop data.size
   let codec := Compression.detect payload
   if codec == .raw then throw (IO.userError "unsupported RPM payload compression")
