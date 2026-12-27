@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
+from binascii import crc32
+import bz2
 from io import BytesIO
+import lzma
 from pathlib import Path
+from struct import pack
 import subprocess
 import sys
 import tempfile
@@ -13,6 +17,15 @@ class Pipe(BytesIO):
 
     def seek(self, *args):
         raise OSError("not seekable")
+
+
+def single_member(method, packed, plain, flags=0):
+    """Wrap a compressed stream when zipfile cannot write that method or header."""
+    fields = pack("<5H3I2H", 63, flags, method, 0, 33, crc32(plain), len(packed), len(plain), 1, 0)
+    local = b"PK\x03\x04" + fields + b"x" + packed
+    central = b"PK\x01\x02\x3f\x03" + fields + bytes(14) + b"x"
+    end = b"PK\x05\x06" + pack("<4H2IH", 0, 0, 1, 1, len(central), len(local), 0)
+    return local + central + end
 
 
 stream = BytesIO()
@@ -74,6 +87,31 @@ with tempfile.TemporaryDirectory() as directory:
     bad_crc = bytearray(streamed)
     bad_crc[descriptor + 4] ^= 1
     check(["-p", "-"], bad_crc, 1)
+
+    for method in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+        stream = Pipe()
+        with zipfile.ZipFile(stream, "w", method) as archive:
+            archive.writestr("empty", b"")
+            archive.writestr("binary", binary)
+        check(["-p", "-"], stream.getvalue(), stdout=binary)
+        check(["-t", "-"], stream.getvalue())
+
+    # A single Zstandard run-length block, and one LZMA zero literal without
+    # an end marker. Method 20 was the original Zstandard identifier.
+    zstd = bytes.fromhex("28 b5 2f fd 20 10 83 00 00 41")
+    literal = bytes.fromhex("09 04 05 00 5d 00 00 80 00") + bytes(6)
+    for method, packed, plain in [
+        (12, bz2.compress(binary), binary),
+        (14, literal, b"\x00"),
+        (20, zstd, b"A" * 16),
+        (93, zstd, b"A" * 16),
+        (95, lzma.compress(binary, format=lzma.FORMAT_XZ), binary),
+    ]:
+        check(["-p", "-"], single_member(method, packed, plain), stdout=plain)
+        check(["-p", "-"], single_member(method, packed[:-1], plain), 1)
+        check(["-t", "-"], single_member(method, packed, plain[:-1] + b"!"), 1)
+    check(["-p", "-"], single_member(14, literal, b"\x00", flags=2), 1)
+    check(["-p", "-"], single_member(14, literal[:2] + b"\x05\x01" + literal[4:], b"\x00"), 1)
 
     # Exercise ZIP64 local and central fields, descriptor widths and locator
     # without allocating a multi-gigabyte archive.
