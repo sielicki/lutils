@@ -2,6 +2,7 @@
 /- Shared copy operations. -/
 import Lutils.Shared.Common
 import Lutils.Shared.CopyFile
+import Lutils.Shared.CopyXattr
 import Lutils.Shared.Filesystem
 import Lutils.Shared.Path
 import Lutils.Shared.PathQuote
@@ -132,20 +133,25 @@ structure CopyAttributes where
   linkSource : Bool := false
   owner : Bool := false
   timestamps : Bool := false
+  xattrs : CopyXattrs := .skip
   hardLinks : Option (IO.Ref (Std.HashMap String FilePath)) := none
   cloneAuto : Bool := false
   verbose : Bool := false
 
-private def finishCopy (src : CopyFile.Stat) (fd : UInt32) (created : Bool)
-    (attrs : CopyAttributes) : IO Unit := do
+private def finishCopy (prog : String) (dest : FilePath) (src : CopyFile.Stat)
+    (input fd : UInt32) (created : Bool) (attrs : CopyAttributes) : IO Unit := do
   let mut dst ← CopyFile.stat fd
   unless dst.regular || dst.directory do return
+  attrs.xattrs.copy prog dest.toString input fd
   let sameOwner := fun (other : CopyFile.Stat) => src.uid == other.uid && src.gid == other.gid
   if attrs.owner && !sameOwner dst then
     src.applyOwner (.inl fd)
     -- An unprivileged chown may leave the old owner in place.
     dst ← CopyFile.stat fd
   if created || attrs.mode == .preserve then
+    -- Replace inherited or stale ACLs before chmod adjusts the group mask.
+    -- Apply the final set-ID policy after both chown and the access ACL.
+    if attrs.mode == .preserve then CopyXattrs.copyAcls input fd dst.directory
     let mask ← if attrs.mode == .preserve then pure 0 else Filesystem.currentMask
     let bits := attrs.mode.permissions src.mode mask.toNat dst.directory (sameOwner dst)
     CopyFile.setMode fd bits.toUInt32
@@ -230,7 +236,7 @@ private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
         if target == .regular then CopyFile.truncate output
       let cloned ← if attrs.cloneAuto && opened.isSome then CopyFile.tryClone input output else pure false
       unless cloned do CopyFile.transfer input output
-      finishCopy source output opened.isSome attrs
+      finishCopy prog dst source input output opened.isSome attrs
       return none
     if let some status := earlyExit then return status
     if attrs.verbose then reportCopy prog src dst
@@ -288,28 +294,34 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
         if md.type == .dir then
           -- The user's directory operand was handled by the caller. A link at
           -- the computed entry must not redirect a recursive merge elsewhere.
-          let source ← CopyFile.statPath src.toString follow
-          let created ← match ← dst.symlinkMetadata.toBaseIO with
-            | .ok dest =>
-                if dest.type != .dir then
-                  reportError prog s!"cannot overwrite non-directory '{dst}' with directory '{src}'"
-                  return exitFail
-                pure false
-            | .error (.noFileOrDirectory ..) =>
-                Filesystem.createDirMode dst.toString 0o700 false
-                pure true
-            | .error e => throw e
-          if created && attrs.verbose then reportCopy prog src dst true
-          let mut status := exitOk
-          for entry in ← src.readDir do
-            let code ← copyRecursive prog entry.path (dst / entry.fileName)
-              policy update links recursive attrs parents
-            if code != exitOk then status := exitFail
-          -- Delay restoring read-only modes and timestamps until all children exist.
-          if created || attrs.mode == .preserve || attrs.owner || attrs.timestamps then
-            Descriptor.withFd (← CopyFile.openDirectory dst.toString) fun fd =>
-              finishCopy source fd created attrs
-          return status
+          Descriptor.withFd (← CopyFile.openDirectory src.toString follow) fun input => do
+            let source ← CopyFile.stat input
+            let created ← match ← dst.symlinkMetadata.toBaseIO with
+              | .ok dest =>
+                  if dest.type != .dir then
+                    reportError prog s!"cannot overwrite non-directory '{dst}' with directory '{src}'"
+                    return exitFail
+                  pure false
+              | .error (.noFileOrDirectory ..) =>
+                  Filesystem.createDirMode dst.toString 0o700 false
+                  pure true
+              | .error e => throw e
+            if created && attrs.verbose then reportCopy prog src dst true
+            let children : IO UInt32 := do
+              let mut status := exitOk
+              for entry in ← src.readDir do
+                let code ← copyRecursive prog entry.path (dst / entry.fileName)
+                  policy update links recursive attrs parents
+                if code != exitOk then status := exitFail
+              return status
+            unless created || attrs.mode == .preserve || attrs.owner || attrs.timestamps ||
+                attrs.xattrs != .skip do return ← children
+            -- Pin both directories across recursion. Restore read-only modes and
+            -- timestamps after all children, even when a child copy failed.
+            Descriptor.withFd (← CopyFile.openDirectory dst.toString false) fun output => do
+              let status ← children
+              finishCopy prog dst source input output created attrs
+              return status
         else if md.type == .file then
           copyFile prog src dst policy update attrs
         else

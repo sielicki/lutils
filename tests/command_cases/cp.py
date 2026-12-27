@@ -82,3 +82,13 @@ CASES += [
          files=(("src", b"source"), ("dst", b"current")),
          mtimes_ns=(("src", STAMP), ("dst", STAMP + 1_000_000_000))),
 ]
+
+# The focused xattr script also compares raw names and values, which are
+# outside the generic corpus snapshot.
+CASES += [
+    Case("gnu", "cp", "preserve-xattr-overwrite", ("--preserve=xattr", "src", "dst"),
+         files=(("src", b"replacement"), ("dst", b"old")), modes=(("src", 0o755), ("dst", 0o600))),
+    Case("gnu", "cp", "preserve-mode-xattr", ("--preserve=mode,xattr", "src", "dst"),
+         files=(("src", b"script"),), modes=(("src", 0o551),)),
+    Case("gnu", "cp", "archive-no-xattr", ("-a", "--no-preserve=xattr", "src", "out"), **TREE),
+]
