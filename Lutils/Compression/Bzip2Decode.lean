@@ -110,9 +110,9 @@ private theorem runCount_bounds (size limit weight symbol count : Nat)
     weight ≤ count ∧ count ≤ 2 * weight ∧ size + count ≤ limit := by
   simp only [runCount] at h
   by_cases hz : (symbol == 0) = true
-  · rw [if_pos hz] at h
+  · rw [ite_eq_left hz] at h
     split at h <;> cases h <;> omega
-  · rw [if_neg hz] at h
+  · rw [ite_eq_right hz] at h
     split at h <;> cases h <;> omega
 
 /-- Each selector covers at most 50 symbols. Runs can span selector boundaries. -/
