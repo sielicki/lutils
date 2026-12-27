@@ -611,7 +611,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `runsvdir` | No | — |
 | BusyBox | `rx` | No | — |
 | BusyBox | `script` | No | — |
-| BusyBox | `scriptreplay` | No | — |
+| BusyBox | `scriptreplay` | Yes | Behavior cases |
 | BusyBox | `sed` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `seedrng` | No | — |
 | BusyBox | `selinuxenabled` | No | — |
