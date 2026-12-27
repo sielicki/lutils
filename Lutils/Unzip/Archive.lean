@@ -26,32 +26,52 @@ private def directory (count size offset stop : Nat) : Except String Directory :
   if count * 46 > size || offset + size > stop then throw badHeader
   return ⟨count, stop - size, stop, stop - size - offset⟩
 
+-- The locator is relative to the archive origin. Find the record immediately
+-- before it, including any extensible data, and check both relative offsets.
+private def wideDirectory (data : ByteArray) (locator : Nat) : Except String Directory := do
+  unless (← little data (locator + 4) 4) == 0 && (← little data (locator + 16) 4) == 1 do
+    throw badHeader
+  let relative ← little data (locator + 8) 8
+  if relative + 56 > locator then throw badHeader
+  for extra in [:(locator - (relative + 56) + 1)] do
+    let record := locator - 56 - extra
+    if data[record]? != some 0x50 then continue
+    unless (← little data record 4) == 0x06064b50 &&
+        (← little data (record + 4) 8) == 44 + extra do continue
+    let count ← little data (record + 32) 8
+    let size ← little data (record + 40) 8
+    let offset ← little data (record + 48) 8
+    unless offset + size == relative && (← little data (record + 16) 8) == 0 &&
+        count == (← little data (record + 24) 8) do continue
+    return ← directory count size offset record
+  throw badHeader
+
 private def readDirectory (data : ByteArray) (pos : Nat) : Except String Directory := do
   if (← little data (pos + 4) 4) != 0 then throw badHeader
   if pos ≥ 20 && data[pos - 20]? == some 0x50 then
     let locator := pos - 20
     if (← little data locator 4) == 0x07064b50 then
-      unless (← little data (locator + 4) 4) == 0 && (← little data (locator + 16) 4) == 1 do
-        throw badHeader
-      let record ← little data (locator + 8) 8
-      let length ← little data (record + 4) 8
-      unless (← little data record 4) == 0x06064b50 && length ≥ 44 &&
-          record + 12 + length == locator && (← little data (record + 16) 8) == 0 do
-        throw badHeader
-      let count ← little data (record + 32) 8
-      if count != (← little data (record + 24) 8) then throw badHeader
-      return ← directory count (← little data (record + 40) 8) (← little data (record + 48) 8) record
+      return ← wideDirectory data locator
   let count ← little data (pos + 10) 2
   if count != (← little data (pos + 8) 2) then throw badHeader
   directory count (← little data (pos + 12) 4) (← little data (pos + 16) 4) pos
 
 private def findDirectory (data : ByteArray) : Except String Directory := do
+  -- A comment can contain a complete end record. Keep looking past apparent
+  -- empty or prefixed archives for the directory that encloses the comment.
+  let mut found : Option Directory := none
   if data.size ≥ 22 then
     for comment in [:(min 65535 (data.size - 22) + 1)] do
       let pos := data.size - 22 - comment
       if data[pos]? != some 0x50 then continue
       if (← little data pos 4) == 0x06054b50 && (← little data (pos + 20) 2) == comment then
-        return ← readDirectory data pos
+        let .ok dir := readDirectory data pos | continue
+        if dir.count == 0 then
+          if dir.start == dir.stop && found.isNone then found := some dir
+        else
+          if dir.base == 0 then return dir
+          found := some dir
+  if let some dir := found then return dir
   throw "cannot open ZIP archive"
 
 -- Only fields with a saturated short value occupy space in the ZIP64 extra.

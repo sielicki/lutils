@@ -39,6 +39,15 @@ with tempfile.TemporaryDirectory() as directory:
     check(["-p", "-"], b"executable" + stored, stdout=b"payload")
     check(["-p", "-", "member"], stored)
 
+    # A whole end record in the comment must neither hide members nor reject
+    # the enclosing archive, even if the decoy claims a nonexistent disk.
+    for disk in [0, 1]:
+        comment = b"PK\x05\x06" + bytes([disk]) + bytes(17)
+        commented = stored[:-2] + len(comment).to_bytes(2, "little") + comment
+        check(["-p", "-"], commented, stdout=b"payload")
+        check(["-p", "-"], b"executable" + commented, stdout=b"payload")
+    check(["-t", "-"], b"PK\x05\x06\x01" + bytes(17), 1)
+
     # A forged offset, compressed size, or encryption bit must never reach stdout.
     central = stored.index(b"PK\x01\x02")
     for edits in [[(central + 42, 255)], [(18, 255), (central + 20, 255)],
@@ -76,4 +85,17 @@ with tempfile.TemporaryDirectory() as directory:
     wide = stream.getvalue()
     assert b"PK\x06\x06" in wide
     check(["-p", "-"], wide, stdout=binary)
+    check(["-p", "-"], b"executable" + wide, stdout=binary)
     check(["-t", "-"], wide.replace(b"PK\x06\x06", b"bad!", 1), 1)
+    locator = wide.rindex(b"PK\x06\x07")
+    bad_offset = bytearray(wide)
+    bad_offset[locator + 8] ^= 1
+    check(["-t", "-"], b"executable" + bad_offset, 1)
+
+    # The ZIP64 end record can extend beyond its 56-byte fixed portion.
+    extended = bytearray(wide)
+    record = wide.rindex(b"PK\x06\x06")
+    extra = b"\xff\xff\x01\x00\x00\x00x"
+    extended[record + 4:record + 12] = (44 + len(extra)).to_bytes(8, "little")
+    extended[locator:locator] = extra
+    check(["-p", "-"], b"executable" + extended, stdout=binary)
