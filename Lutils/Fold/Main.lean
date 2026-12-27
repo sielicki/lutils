@@ -37,8 +37,7 @@ theorem foldColumns_preserves_content (text : String) (width : Nat) :
   induction text using String.push_induction with
   | empty => simp [scanColumns]
   | push t c ih =>
-    rw [scanColumns_push]
-    unfold foldColumnStep
+    simp only [scanColumns_push, foldColumnStep]
     split
     · simp [ih]
     · split <;> simp [ih]
