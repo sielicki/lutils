@@ -6,7 +6,9 @@ import Lutils.Install.Main
 import Lutils.Join.Main
 import Lutils.Mkfifo.Main
 import Lutils.Reformime.Main
+import Lutils.Setfacl.Main
 import Lutils.Shared.Acl.Entries
+import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
 import Lutils.Shared.Mode
 import Lutils.Shared.Posix
@@ -43,3 +45,6 @@ open scoped Lutils
 #guard_proofs Lutils.wcNewlineCount_eq_count, Lutils.wcSpace_exact, Lutils.wcSpace_unicode, Lutils.WcCounts.total_column
 #guard_proofs Lutils.Xxd.includeName_chars
 #guard_proofs Lutils.Xxd.first_row_error
+#guard_proofs Lutils.Setfacl.removeAll_masked
+#guard_proofs Lutils.BaseEncoding.alphabet_nodup, Lutils.BaseEncoding.pack64_roundtrip,
+  Lutils.BaseEncoding.pack32_roundtrip, Lutils.BaseEncoding.blockTail_size

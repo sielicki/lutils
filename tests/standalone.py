@@ -32,6 +32,7 @@ for path in native.rglob("*"):
 directory = Path("bazel-bin/bin").resolve()
 commands = implemented_utilities()
 inodes = set()
+sizes = {}
 for name in sorted(commands):
     path = directory / name
     info = path.lstat()
@@ -39,11 +40,19 @@ for name in sorted(commands):
     assert not info.st_mode & (stat.S_ISUID | stat.S_ISGID), name
     assert (info.st_dev, info.st_ino) not in inodes, name
     inodes.add((info.st_dev, info.st_ino))
+    sizes[name] = info.st_size
 
-# Track the cost of importing proof elaborators through common modules.
-for name in ("true", "cat", "chmod", "wc", "mkdir"):
-    print(f"{name}: {(directory / name).stat().st_size:,} bytes")
-print(f"Total executable bytes: {sum((directory / name).stat().st_size for name in commands):,}")
+# Pulling in the Lean elaborator through an applet's imports can add 80 MB
+# per executable even after stripping. Check both links on Linux, with room
+# for toolchain changes and the static C runtime.
+size_probes = ("true", "cat", "chmod", "wc", "mkdir", "base64", "setfacl")
+for name in size_probes:
+    print(f"{name}: {sizes[name]:,} bytes")
+print(f"Total executable bytes: {sum(sizes.values()):,}")
+print("Largest executables:", sorted(sizes.items(), key=lambda item: -item[1])[:10])
+if sys.platform == "linux":
+    for name in size_probes:
+        assert sizes[name] < 24 * 1024 * 1024, f"Check Lean imports for {name} ({sizes[name]} bytes)"
 
 # Neither argv[0] nor an applet name in argv[1] may redirect the entry point.
 with tempfile.TemporaryDirectory() as tmp:
