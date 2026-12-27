@@ -15,7 +15,7 @@ inductive Layout where
   | od | hexdump | hexdumpHex
   deriving BEq
 
-private inductive Radix where
+inductive Radix where
   | octal | decimal | hex
 
 private def Radix.base : Radix → Nat
@@ -36,7 +36,7 @@ private def digitChars (r : Radix) (n : Nat) (suffix : List Char) : List Char :=
 termination_by n
 decreasing_by exact r.div_lt n _small
 
-private def digits (r : Radix) (width n : Nat) : String :=
+def digits (r : Radix) (width n : Nat) : String :=
   padLeft width '0' (String.ofList (digitChars r n []))
 
 private def digitValue (c : Char) : Nat :=
@@ -74,7 +74,7 @@ private theorem digits_roundtrip (r : Radix) (width n : Nat) :
   unfold digits padLeft
   split <;> simp [zeros, read_digitChars]
 
-private def offset (address : Address) (n : Nat) : String :=
+def offset (address : Address) (n : Nat) : String :=
   match address with
   | .none => ""
   | .hex width => digits .hex width n
@@ -94,7 +94,7 @@ private def canonicalRow (data : ByteArray) : String := Id.run do
       hex := hex ++ "   "
   return hex ++ "  |" ++ printable ++ "|"
 
-private def formatRow (style : Style) (layout : Layout) (data : ByteArray) : String := Id.run do
+def formatRow (style : Style) (layout : Layout) (data : ByteArray) : String := Id.run do
   if style == .canonical then return canonicalRow data
   let octal := style == .octWords || style == .octBytes
   let word := style == .octWords || style == .hexWords
