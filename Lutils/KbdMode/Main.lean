@@ -22,7 +22,7 @@ theorem query_after_terminator (args : List String) :
 
 /-- Preserve the full device name even when the kernel rejects an overlong path. -/
 @[export lu_keyboard_error]
-def diagnostic (tty : @& String) (opened : Bool) (reason : String) : String :=
+def diagnostic (tty : String) (opened : Bool) (reason : String) : String :=
   if opened then s!"KDGKBMODE: {reason}" else s!"can't open '{tty}': {reason}"
 
 def report (mode : UInt32) : String :=

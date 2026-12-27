@@ -5,7 +5,7 @@
 #include <linux/kd.h>
 #include <sys/ioctl.h>
 
-extern "C" lean_obj_res lu_keyboard_error(b_lean_obj_arg, uint8_t, lean_obj_arg) noexcept;
+extern "C" lean_obj_res lu_keyboard_error(lean_obj_arg, uint8_t, lean_obj_arg) noexcept;
 #endif
 
 extern "C" lean_obj_res lu_keyboard_mode(b_lean_obj_arg tty) noexcept {
@@ -17,6 +17,7 @@ extern "C" lean_obj_res lu_keyboard_mode(b_lean_obj_arg tty) noexcept {
         return lean_io_result_mk_ok(lean_box_uint32(static_cast<uint32_t>(mode)));
 
     auto reason = lean_mk_string(std::strerror(file ? errno : file.error().code));
+    lean_inc(tty); // The exported Lean function consumes both strings.
     auto message = lu_keyboard_error(tty, file.has_value(), reason);
     return lean_io_result_mk_error(lean_mk_io_user_error(message));
 #else
