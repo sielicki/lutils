@@ -711,7 +711,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `unexpand` | Yes | GNU/uutils corpus |
 | BusyBox | `uniq` | Yes | GNU/uutils corpus |
 | BusyBox | `unit` | No | — |
-| BusyBox | `unix2dos` | No | — |
+| BusyBox | `unix2dos` | Yes | Behavior cases |
 | BusyBox | `unlink` | Yes | GNU/uutils corpus |
 | BusyBox | `unlzma` | No | — |
 | BusyBox | `unlzop` | No | — |
