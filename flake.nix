@@ -14,6 +14,7 @@
       devShells = forSystems (pkgs: {
         default = pkgs.mkShell {
           LUTILS_TEST_SOURCES = import ./nix/test-sources.nix { inherit pkgs; };
+          LUTILS_BUSYBOX_BIN = "${pkgs.busybox}/bin";
           LUTILS_GNU_BIN = "${pkgs.coreutils}/bin";
           LUTILS_UUTILS_BIN = "${pkgs.uutils-coreutils}/bin";
           LUTILS_FINDUTILS_BIN = "${pkgs.findutils}/bin";

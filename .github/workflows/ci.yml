@@ -72,6 +72,9 @@ jobs:
           done
           exit 1
 
+      - name: Record available BusyBox references
+        run: nix develop --command bash -ec '"$LUTILS_BUSYBOX_BIN/busybox" --list'
+
       - name: Summarize reference corpus depth
         shell: bash
         run: nix develop --command python3 tests/coverage_depth.py | tee -a "$GITHUB_STEP_SUMMARY"

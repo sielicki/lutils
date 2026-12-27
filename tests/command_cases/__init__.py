@@ -7,6 +7,11 @@ from pathlib import Path
 from corpus import Case
 
 
+def busybox(util: str, name: str, args=(), **fixtures) -> Case:
+    """Compare an applet to the BusyBox binary from the pinned Nix shell."""
+    return Case("behavior", util, name, tuple(args), reference="busybox", **fixtures)
+
+
 def coreutils(util: str, name: str, args=(), **fixtures) -> list[Case]:
     """Run the same invocation independently against both pinned providers."""
     return [Case(family, util, name, tuple(args), **fixtures)

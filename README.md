@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # lutils
 
-Lean 4 implementations of 168 Unix utilities. Each command has its own
+Lean 4 implementations of Unix utilities. Each command has its own
 executable and a fixed entry point.
 
 ## Build on Linux
@@ -119,10 +119,10 @@ executable and test results across projects.
 The [BusyBox 1.38.0 source](https://github.com/vda-linux/busybox_mirror/tree/1_38_0)
 registers 440 distinct names across build configurations. The list includes
 optional aliases, the `busybox` dispatcher and the `unit` test runner.
-“No” means lutils has no standalone command by that name. For example,
-`grep -E` is available even though `egrep` has no entry point.
-Coverage reflects the existing lutils tests. It does not establish BusyBox
-option parity.
+“No” means lutils has no standalone command by that name. BusyBox-specific
+comparisons use the BusyBox build in the pinned Nix shell. Its enabled
+applets can differ from the full source inventory. The coverage column
+describes individual checks, and full option parity remains unverified.
 
 “Yes” means the applet has working command-specific behavior. For example,
 `tar` can create archives, list members and extract nested source trees.
@@ -141,7 +141,7 @@ A basic case may exercise only argument validation. The
 | Coreutils | `base64` | Yes | GNU/uutils corpus |
 | Coreutils | `basename` | Yes | GNU suite; uutils cases; GNU/uutils corpus; NetBSD cases |
 | Coreutils | `basenc` | Yes | GNU/uutils corpus |
-| Coreutils | `cat` | Yes | GNU/uutils corpus; NetBSD fixtures |
+| Coreutils | `cat` | Yes | GNU/uutils corpus; NetBSD fixtures; Behavior cases |
 | Coreutils | `chgrp` | Yes | Basic case |
 | Coreutils | `chmod` | Yes | GNU/uutils corpus |
 | Coreutils | `chown` | Yes | Basic case |
@@ -337,7 +337,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `bzcat` | No | — |
 | BusyBox | `bzip2` | No | — |
 | BusyBox | `cal` | Yes | Behavior cases |
-| BusyBox | `cat` | Yes | GNU/uutils corpus; NetBSD fixtures |
+| BusyBox | `cat` | Yes | GNU/uutils corpus; NetBSD fixtures; Behavior cases |
 | BusyBox | `chat` | No | — |
 | BusyBox | `chattr` | No | — |
 | BusyBox | `chcon` | No | — |

@@ -277,8 +277,13 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
     from implemented_cases import implemented_cases
     out.extend(family_cases())
     out.extend(implemented_cases())
-    implemented = implemented_utilities()
-    out.extend(basic_cases(implemented - {case.util for case in out}))
+    # BusyBox-only commands keep all cases in their own command_cases module.
+    # Shared commands retain the original baseline as well. Standalone Bazel
+    # tests only have the selected module in runfiles, so validate coverage
+    # over the full set in validate_coverage and per applet in bazel_corpus.
+    baseline = {util for project, util, status in utility_rows()
+                if project != "BusyBox" and status == "Yes"}
+    out.extend(basic_cases(baseline - {case.util for case in out}))
     return permute_locales(extend_corpus(out), locales)
 
 
