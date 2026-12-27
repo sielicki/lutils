@@ -1,7 +1,7 @@
 """Package the native standalone commands without replacing system utilities."""
 
 load("@rules_pkg//pkg:deb.bzl", "pkg_deb")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "pkg_mkdirs")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "pkg_mkdirs", "strip_prefix")
 load("@rules_pkg//pkg:rpm.bzl", "pkg_rpm")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
@@ -9,6 +9,26 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 _BINDIR = "/usr/libexec/lutils"
 _HOMEPAGE = "https://github.com/sielicki/lutils"
 _SUMMARY = "Standalone Unix utilities written in Lean"
+
+def lutils_c_sources():
+    """Package C inputs independently of the build host's objects and libraries."""
+    for name, srcs in [
+        ("c_sources", [":command_sources", "@lean//:lean-version"]),
+        ("sdk_headers", ["@lean//:headers"]),
+    ]:
+        pkg_files(
+            name = name + "_files",
+            srcs = srcs,
+            strip_prefix = strip_prefix.from_root(),
+            tags = ["manual"],
+        )
+        pkg_tar(
+            name = name,
+            srcs = [":" + name + "_files"],
+            extension = "tar.gz",
+            tags = ["manual"],
+            visibility = ["//visibility:public"],
+        )
 
 def lutils_packages():
     """Expose //:deb, //:rpm and their combined //:packages target."""

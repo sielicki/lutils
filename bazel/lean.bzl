@@ -1,6 +1,7 @@
 """One elaboration and C compilation per module, one link per executable."""
 
-LeanInfo = provider(fields = ["imports", "objects"])
+LeanInfo = provider(fields = ["imports", "objects", "sources"])
+_NativeInfo = provider(fields = ["sources"])
 
 _TOOLS = {
     "_lean": attr.label(default = "@lean//:bin/lean", allow_single_file = True, cfg = "exec"),
@@ -38,7 +39,10 @@ def _object(ctx, src, stem, headers = [], system = False):
 def _native(ctx):
     objects = [_object(ctx, src, "native/" + src.basename, ctx.files.headers, ctx.attr.system)
                for src in ctx.files.srcs]
-    return [DefaultInfo(files = depset(objects))]
+    return [
+        DefaultInfo(files = depset(objects)),
+        _NativeInfo(sources = depset(ctx.files.srcs + ctx.files.headers)),
+    ]
 
 _native_objects = rule(
     implementation = _native,
@@ -70,18 +74,21 @@ def _compile(ctx, src, stem, imports, split = False, data = []):
     _run(ctx, ctx.file._lean, "LeanCompile", [
         "-j1", "--setup=" + setup.path, "-o", outputs[0].path, "-c", c.path, src.path,
     ], depset([src, setup] + data, transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
-    return outputs, _object(ctx, c, stem)
+    return outputs, c
 
 def _module(ctx):
     stem = ctx.label.name.replace(".", "/")
     src = ctx.file.src
     deps = [dep[LeanInfo] for dep in ctx.attr.deps]
     imports = [dep.imports for dep in deps]
-    outputs, obj = _compile(ctx, src, stem, imports, ctx.attr.split, ctx.files.data)
+    outputs, c = _compile(ctx, src, stem, imports, ctx.attr.split, ctx.files.data)
+    obj = _object(ctx, c, stem)
+    native_sources = [target[_NativeInfo].sources for target in ctx.attr.native_objects]
     return [
         DefaultInfo(files = depset(outputs + [obj])),
         LeanInfo(
             imports = depset(outputs, transitive = imports),
+            sources = depset([c], transitive = native_sources + [dep.sources for dep in deps]),
             objects = depset([obj] + ctx.files.native_objects, transitive = [dep.objects for dep in deps]),
         ),
     ]
@@ -91,11 +98,27 @@ _lean_module = rule(
     attrs = dict(_TOOLS, **{
         "src": attr.label(allow_single_file = [".lean"]),
         "deps": attr.label_list(providers = [LeanInfo]),
-        "native_objects": attr.label_list(),
+        "native_objects": attr.label_list(providers = [_NativeInfo]),
         "data": attr.label_list(allow_files = True),
         "split": attr.bool(),
     }),
 )
+
+def _c_sources(ctx, entry, modules):
+    # Mirror pkg_files' repository-relative paths. The response file lists
+    # only this entry point and its transitive objects, one per line.
+    sources = depset([entry], transitive = [modules])
+    objects = []
+    for src in sources.to_list():
+        if src.extension != "c":
+            continue
+        path = src.short_path
+        if path.startswith("../"):
+            path = path.split("/", 2)[2]
+        objects.append(path.removesuffix(".c") + ".o")
+    manifest = ctx.actions.declare_file("commands/" + ctx.attr.command + ".rsp")
+    ctx.actions.write(manifest, "\n".join(objects) + "\n")
+    return OutputGroupInfo(c_sources = depset([manifest], transitive = [sources]))
 
 def _binary(ctx):
     dep = ctx.attr.module[LeanInfo]
@@ -106,14 +129,18 @@ open Lutils
 def main (args : List String) : IO UInt32 :=
   AppletSpec.run (α := {tag}) (AppletSpec.name (α := {tag})) args
 """.format(module = ctx.attr.module.label.name, tag = ctx.attr.tag))
-    _, main = _compile(ctx, src, stem, [dep.imports])
+    _, c = _compile(ctx, src, stem, [dep.imports])
+    main = _object(ctx, c, stem)
     directory = "mutants/" + ctx.attr.variant if ctx.attr.variant else "bin"
     exe = ctx.actions.declare_file(directory + "/" + ctx.attr.command)
     objects = depset([main], transitive = [dep.objects])
     _run(ctx, ctx.file._leanc, "LeanLink", [
         "-o", exe.path, "-Wl,--gc-sections", "-Wl,-s",
     ] + [obj.path for obj in objects.to_list()], objects, [exe])
-    return [DefaultInfo(executable = exe)]
+    result = [DefaultInfo(executable = exe)]
+    if not ctx.attr.variant:
+        result.append(_c_sources(ctx, c, dep.sources))
+    return result
 
 _lean_binary = rule(
     implementation = _binary,
@@ -163,6 +190,7 @@ def lutils_binaries(modules, libraries, applets):
         )
         commands.append(":" + target)
     native.filegroup(name = "applets", srcs = commands, visibility = ["//visibility:public"])
+    native.filegroup(name = "command_sources", srcs = commands, output_group = "c_sources")
 
 def _mutant_src_impl(ctx):
     out = ctx.actions.declare_file("mutants/" + ctx.label.name + ".lean")

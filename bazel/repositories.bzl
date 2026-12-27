@@ -17,7 +17,15 @@ def _distribution(ctx):
     # Both tools locate the rest of their SDK relative to the real executable.
     # A change anywhere in the pinned archive invalidates all compiler actions.
     ctx.file("sdk.sha256", digest)
-    ctx.file("BUILD.bazel", 'exports_files(["bin/lean", "bin/leanc", "sdk.sha256"])')
+    ctx.file("lean-version", version + "\n")
+    ctx.file("BUILD.bazel", """
+exports_files(["bin/lean", "bin/leanc", "sdk.sha256", "lean-version"])
+filegroup(
+    name = "headers",
+    srcs = glob(["include/lean/*.h"]),
+    visibility = ["//visibility:public"],
+)
+""")
 
 lean_distribution = repository_rule(
     implementation = _distribution,
