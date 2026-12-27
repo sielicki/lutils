@@ -17,7 +17,7 @@ as UTF-8 using the repository's fallback for malformed data.
   `-s` or `--spaces` breaks after the last blank that fits and keeps the blank.
 
 - `nl` numbers all lines, nonblank lines, no lines or lines matching a basic regular expression (`-b pBRE`). It supports left alignment (`-n ln`), right alignment (`-n rn`), zero padding (`-n rz`) and custom width, separator, start and increment.
-- `pr` provides single-column pages with simple titles and numbering, `-t`, `-d`, `-f` and page length.
+- `pr` preserves input bytes and balances columns per page. It supports `-COLUMNS`, `-a`, `-w`, `-s`, `-o`, `-T`, `-t`, `-d`, `-n`, `-f`, `-h` and `-l`.
 - `more` streams redirected input before named files, with file headers for multiple inputs. Terminal paging is pending.
 
 - `od` streams character and unsigned integer dumps across files. It supports `-t c`, octal, decimal and hex units of 1, 2, 4 or 8 bytes, `--endian`, `-w`, `-A`, `-j`, `-N` and `-v`. `hexdump` supports `-C` with ASCII alongside the byte values.
