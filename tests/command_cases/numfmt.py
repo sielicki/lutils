@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Reference comparisons for integer scaling, rounding, and suffixes."""
+"""Reference comparisons for numfmt input units, rounding, and formatting."""
 
 from command_cases import coreutils
+from corpus import Case
 
 
 CASES = [
@@ -22,4 +23,21 @@ CASES = [
                ("--to", "iec-i", "--suffix=B", "512", "2048", "1048576", "1610612736")),
     *coreutils("numfmt", "stdin-rates",
                ("--to=si", "--suffix=B/s"), stdin=b"45\n1250\n2345678\n"),
+    *coreutils("numfmt", "stdin-from-iec", ("--from=iec",), stdin=b"1K\n"),
+    *coreutils("numfmt", "stdin-auto-to-si", ("--from=auto", "--to=si"), stdin=b"1K\n"),
+    *coreutils("numfmt", "stdin-format-width", ("--format=%8f",), stdin=b"1500\n2048\n"),
+    *coreutils("numfmt", "stdin-round-down", ("--to=si", "--round=down"), stdin=b"1500\n2048\n"),
+    Case("gnu", "numfmt", "auto-mixed-units",
+         ("--from=auto", "--suffix=B", "1kB", "1.5KB", "1.5KiB", "2MiB", "42")),
+    Case("gnu", "numfmt", "format-fixed-width",
+         ("--from=iec", "--to=si", "--format=[%-8.2f]", "1K", "1.5M")),
+    Case("gnu", "numfmt", "format-zero-pad",
+         ("--format=%08.2f", "--", "-12.25", "42", "10.50")),
+    Case("gnu", "numfmt", "round-carry", ("--to=si", "999999", "999999999")),
+    Case("gnu", "numfmt", "bad-suffix-after-value", ("--from=auto", "1Ki", "2x", "3Mi")),
+    Case("gnu", "numfmt", "missing-i", ("--from=iec-i", "2Mi", "1K")),
+    Case("gnu", "numfmt", "multiple-formats", ("--format=%f:%f", "12")),
+    *(Case("gnu", "numfmt", f"signed-{method}",
+           ("--to=iec", f"--round={method}", "--", "1280", "-1280", "10241", "-10241"))
+      for method in ("up", "down", "from-zero", "towards-zero", "nearest")),
 ]
