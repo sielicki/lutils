@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check scientific formats and default decimal precision against GNU seq."""
 
 import subprocess

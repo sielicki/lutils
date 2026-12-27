@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Observe a short-lived child's status, streams and private working directory."""
 
 from corpus import Case

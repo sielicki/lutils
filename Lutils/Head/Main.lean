@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Head utility implementation. -/
 import Lutils.Shared.HeadTail
 

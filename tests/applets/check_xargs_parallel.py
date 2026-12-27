@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check actual xargs overlap and that failed runs reap every launched worker."""
 
 from pathlib import Path

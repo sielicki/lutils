@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check su --session-command without invoking a privileged su."""
 
 import os

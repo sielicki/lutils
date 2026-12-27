@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference cases for sort keys, with the Nixpkgs strip hook as a regression."""
 
 from command_cases import coreutils

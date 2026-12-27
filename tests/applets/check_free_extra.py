@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check free's combined memory and swap row on Linux."""
 from pathlib import Path
 import subprocess

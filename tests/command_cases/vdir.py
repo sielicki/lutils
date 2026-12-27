@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Use -1 for deterministic listings without time-dependent metadata."""
 
 from command_cases import coreutils

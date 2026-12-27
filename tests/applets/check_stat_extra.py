@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check stat's choice of link or target metadata and handling of broken links."""
 
 from pathlib import Path

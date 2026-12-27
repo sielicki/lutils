@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare GNU users against private Linux x86-64 utmpx databases."""
 
 import struct

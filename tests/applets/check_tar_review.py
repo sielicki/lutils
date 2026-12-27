@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare escaped member listings and raw stdout extraction with GNU tar."""
 
 import io

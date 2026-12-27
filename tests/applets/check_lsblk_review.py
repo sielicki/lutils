@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check lsblk's all-missing and partially matched device lists."""
 from pathlib import Path
 import subprocess

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 namespace Lutils
 
 /-- Select UTF-8 processing for the non-C locales supported by lutils. -/

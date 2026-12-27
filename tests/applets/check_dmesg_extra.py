@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check timestamp suppression using a saved log only."""
 from pathlib import Path
 import subprocess

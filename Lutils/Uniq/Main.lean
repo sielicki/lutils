@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Uniq utility implementation (subset: no obsolete `+N`/`-N` operand syntax). -/
 import Lutils.Shared.Common
 

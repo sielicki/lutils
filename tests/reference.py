@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Isolated execution and snapshots shared by conformance and mutation checks."""
 
 import os

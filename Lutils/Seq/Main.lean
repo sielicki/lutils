@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 `seq`: print a sequence of numbers. Arithmetic is exact decimal arithmetic
 on scaled integers (unlike GNU's floating point), so `seq 0 0.1 0.3` prints

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: sdiff [-l|--left-column] [-s|--suppress-common-lines] [-w WIDTH|--width=WIDTH] FILE1 FILE2
 Compare corresponding lines. For common lines, -l shows only the left entry
 with a ( marker and -s omits the row entirely. -/

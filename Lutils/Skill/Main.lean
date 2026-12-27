@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Usage: skill [-SIGNAL] -p PID | skill -l | skill --list -/
 import Lutils.Shared.Posix
 

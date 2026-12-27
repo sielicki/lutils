@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Shared recursive remove support. -/
 import Lutils.Shared.Common
 import Lutils.Shared.Path

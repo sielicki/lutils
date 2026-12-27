@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Measure fresh, no-op and one-applet builds on a disposable Actions checkout."""
 
 import os

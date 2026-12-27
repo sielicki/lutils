@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare deterministic version 3 UUIDs with util-linux."""
 
 from corpus import Case

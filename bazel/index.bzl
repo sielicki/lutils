@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Index imports and AppletTag declarations using the repository's Lean conventions."""
 
 def _sources(root, local):

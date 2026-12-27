@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Numeric and symbolic file permissions. -/
 import Lutils.Shared.Posix
 

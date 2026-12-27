@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Test-only adapter for smoke scripts that pass [driver, applet, ...].
 // run.py supplies the adjacent bin symlink in a private temporary directory.
 #include <stdio.h>

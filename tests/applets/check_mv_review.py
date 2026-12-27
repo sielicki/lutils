@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare mv's same-file checks and resulting directory entries with GNU mv."""
 
 import os

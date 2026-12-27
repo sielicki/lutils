@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Small bindings for POSIX services that are not part of Lean's IO API.
 // Arguments are borrowed for the duration of a call. Never keep Lean pointers.
 #define _GNU_SOURCE

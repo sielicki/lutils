@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Probe only with signal zero, using this test process's own Linux comm."""
 
 import ctypes

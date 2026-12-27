@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 Usage: chacl -l FILE... | chacl -R FILE... | chacl ACL FILE...
 List access and default ACLs, remove extended access entries, or replace access ACLs.

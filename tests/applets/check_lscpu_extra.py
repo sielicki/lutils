@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare the extended CPU column with util-linux on this Linux host."""
 import subprocess
 import sys

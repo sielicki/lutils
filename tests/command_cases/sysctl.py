@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Read-only key selection and ordered output."""
 
 from corpus import Case

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference-backed conformance cases. Upstream source and binaries come from Nix."""
 
 from concurrent.futures import ThreadPoolExecutor

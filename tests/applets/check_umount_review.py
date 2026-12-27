@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare missing targets with util-linux as the unprivileged CI user."""
 
 from pathlib import Path

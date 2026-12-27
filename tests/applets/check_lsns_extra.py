@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise lsns namespace type filtering on Linux."""
 import os
 import subprocess

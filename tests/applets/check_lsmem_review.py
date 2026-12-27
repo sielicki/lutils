@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare merged RANGE output with util-linux on the same host."""
 
 from pathlib import Path

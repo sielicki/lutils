@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 `tload` prints one load snapshot by default. An explicit delay repeats it.
 The scale gives bar characters per load unit. Zero selects the default of one.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check default getfacl headers and special permission flags."""
 
 import grp

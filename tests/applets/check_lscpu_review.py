@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check both parsable CPU forms against util-linux on the same host."""
 import subprocess
 import sys

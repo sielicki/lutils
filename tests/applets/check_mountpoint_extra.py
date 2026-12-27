@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check mountpoint filesystem device numbers on Linux."""
 import os
 from pathlib import Path

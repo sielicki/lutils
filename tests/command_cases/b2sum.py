@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check a final partial block after a four MiB read."""
 
 from command_cases import coreutils

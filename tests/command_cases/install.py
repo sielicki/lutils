@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference checks for installing new files and creating directory trees."""
 
 from command_cases import coreutils

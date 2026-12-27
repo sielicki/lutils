@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check split positions, byte counts and both output files."""
 
 from command_cases import coreutils

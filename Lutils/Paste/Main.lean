@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Streaming, byte-preserving columns and serial records. -/
 import Lutils.Shared.DelimitedReader
 

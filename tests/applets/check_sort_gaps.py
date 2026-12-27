@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare whole-line C-locale month sorting with GNU sort."""
 
 import subprocess

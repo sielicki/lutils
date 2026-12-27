@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Resolve commands only within the requested directory of standalone applets."""
 
 import os

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check signal lookups without sending any signals."""
 
 import signal

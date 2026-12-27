@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Only accept smaller inputs that still reproduce the observed difference."""
 
 from pathlib import Path

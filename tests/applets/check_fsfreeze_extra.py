@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check fsfreeze parsing with only nonexistent targets in an empty directory."""
 import subprocess
 import sys

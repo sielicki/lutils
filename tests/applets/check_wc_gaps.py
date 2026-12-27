@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare GNU wc's total modes, alignment, and diagnostics."""
 
 import os

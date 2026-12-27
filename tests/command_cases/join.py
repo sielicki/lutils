@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference cases for join field selection and matching sorted records."""
 
 from command_cases import coreutils

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare option errors and read-only type filters with util-linux mount."""
 import subprocess
 import sys

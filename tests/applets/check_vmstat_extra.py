@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check vmstat's one-shot fork count against the live Linux counter."""
 
 from pathlib import Path

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 {
   description = "lutils development and conformance shell";
 

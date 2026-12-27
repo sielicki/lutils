@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare buffer sizes and invalid-mode statuses with GNU stdbuf."""
 
 import subprocess

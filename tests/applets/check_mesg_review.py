@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare mesg with util-linux on redirected streams and private terminals."""
 import os
 import pty

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare keyword alignment and whole-word clipping with GNU ptx."""
 
 import subprocess

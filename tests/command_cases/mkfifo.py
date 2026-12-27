@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """FIFO creation and path handling against GNU and uutils."""
 
 from command_cases import coreutils

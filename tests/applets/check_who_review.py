@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare who option handling with GNU who using private login records."""
 
 from pathlib import Path

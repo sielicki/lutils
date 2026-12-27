@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise chcpu's attached long options only in a temporary sysroot."""
 from pathlib import Path
 import subprocess

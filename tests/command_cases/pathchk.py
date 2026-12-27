@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Reference inputs for pathchk mode selection, byte limits and error order."""
 
 from command_cases import coreutils

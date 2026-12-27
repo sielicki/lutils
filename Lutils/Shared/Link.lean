@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- Operand handling shared by link and unlink. -/
 import Lutils.Shared.Common
 

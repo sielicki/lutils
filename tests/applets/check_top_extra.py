@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check top's PID selection against live processes in Linux CI."""
 import os
 import subprocess

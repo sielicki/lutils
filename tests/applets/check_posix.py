@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the native interfaces as the unprivileged CI user."""
 from pathlib import Path
 import ctypes

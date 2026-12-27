@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare tail +N with GNU tail and require output before EOF."""
 
 from pathlib import Path

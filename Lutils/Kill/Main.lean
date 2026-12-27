@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 Usage: kill [-s SIGNAL | --signal SIGNAL | -SIGNAL] PID...
        kill -l|--list [NAME|NUMBER|STATUS]

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check lsns output selection and column diagnostics against util-linux."""
 import os
 import subprocess

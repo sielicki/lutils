@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare lsipc column validation and read-only projections with util-linux."""
 import subprocess
 import sys

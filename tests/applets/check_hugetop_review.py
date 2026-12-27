@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check hugetop option errors before any huge page data is printed."""
 from pathlib import Path
 import shutil

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # stdbuf
 
 `bazel-bin/bin/stdbuf -oL COMMAND [ARG]...` asks the command's C library to flush

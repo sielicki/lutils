@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare bounded option matrices and seeded mutations with GNU and uutils."""
 
 import argparse

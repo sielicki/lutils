@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise descriptor-based overwrites on disposable files only."""
 
 from pathlib import Path

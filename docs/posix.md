@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # System interfaces
 
 The Lean applets parse a small subset of the usual command syntax. They call

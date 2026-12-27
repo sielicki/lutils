@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare failed root changes with GNU chroot without entering any root."""
 
 import os

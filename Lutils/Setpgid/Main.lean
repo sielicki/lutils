@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /-
 Usage: setpgid [-f|--foreground] [--] COMMAND [ARG...]
 Run COMMAND in a new process group. With -f, make that group the foreground

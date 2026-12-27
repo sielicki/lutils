@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check attached -U and -o paths in private updatedb indexes."""
 
 import os

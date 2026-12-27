@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare ordinary extraction with GNU tar and reject unsafe members in a scratch tree."""
 
 import io

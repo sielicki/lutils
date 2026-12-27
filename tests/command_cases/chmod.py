@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare octal chmod modes and path handling in private fixture trees."""
 
 from command_cases import coreutils

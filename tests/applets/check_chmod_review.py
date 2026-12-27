@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check chmod's option boundary and validate modes before changing any files."""
 
 from pathlib import Path

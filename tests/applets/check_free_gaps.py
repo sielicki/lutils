@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare free's procps option handling and stable parts of memory reports."""
 import subprocess
 import sys

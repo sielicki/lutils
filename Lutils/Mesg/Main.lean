@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 /- mesg [-v|--verbose] [--] [y|n] queries or sets write access on the first standard terminal. -/
 import Lutils.Shared.Posix
 

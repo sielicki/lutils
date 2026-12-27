@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Exercise su's long command option without switching accounts."""
 
 import os
