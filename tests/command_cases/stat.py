@@ -8,8 +8,9 @@ from corpus import Case
 CASES = [
     Case("gnu", "stat", "octal-size", ("--printf=%a %s\\n", "src"),
          files=(("src", b"new\n"),), modes=(("src", 0o751),)),
-    Case("gnu", "stat", "quoted-link", ("-c", "%N", "symlink"),
-         files=(("src", b"data"),), links=(("symlink", "src"),)),
+    Case("gnu", "stat", "quoted-link", ("-c", "%N", "symlink", "a link", "$HOME"),
+         files=(("src", b"data"),),
+         links=(("symlink", "src"), ("a link", "src"), ("$HOME", "src"))),
     Case("gnu", "stat", "quoted-paths", ("--printf", "%N|%%N|%n\\n", "a file", "d/link", "broken"),
          files=(("a file", b"x"),), links=(("d/link", "../a file"), ("broken", "missing\tleaf"))),
     Case("gnu", "stat", "quoted-dereference", ("-Lc", "%N %a %A %F", "link"),

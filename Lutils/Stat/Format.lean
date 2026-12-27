@@ -89,11 +89,23 @@ private def fileType (st : FileStat) : String :=
 
 private def hex (value : Nat) : String := (String.ofList (Nat.toDigits 16 value)).toLower
 
+/-- The default shell-escape style leaves ordinary pathnames bare. -/
+private def quotePath (path : String) (unicode : Bool) : String :=
+  let special := path.isEmpty || path.startsWith "#" || path.startsWith "~" ||
+    path == "{" || path == "}" || path.toList.any fun c =>
+      c.toNat <= 32 || (c.toNat >= 127 && (!unicode || c.toNat < 160)) ||
+        "!\"$&'()*;<=>?[\\^`|".contains c
+  if special then shellQuotePath path unicode else path
+
 private def quotedName (name : String) (target : Option String) (unicode : Bool) : String :=
-  let quoted := shellQuotePath name unicode
+  let quoted := quotePath name unicode
   match target with
   | none => quoted
-  | some link => quoted ++ " -> " ++ shellQuotePath link unicode
+  | some link => quoted ++ " -> " ++ quotePath link unicode
+
+#guard quotedName "d/link" (some "../target") false == "d/link -> ../target"
+#guard quotedName "a link" (some "target") false == "'a link' -> target"
+#guard quotedName "$HOME" none false == "'$HOME'"
 
 def render (parts : Array Part) (name : String) (snapshot : FileStat.Snapshot)
     (target : Option String) (unicode : Bool) : Except String String := do
@@ -133,6 +145,6 @@ def render (parts : Array Part) (name : String) (snapshot : FileStat.Snapshot)
   let st : FileStat := ⟨15, 77, 0o120777, 1, 12, 30, 6, 0, 0, none⟩
   let fmt := parseFormat "%n: %N %a %A %i %D %%N"
   (fmt.bind fun parts => render parts "link" ⟨st, 0, 0, 0⟩ (some "a file") false).toOption ==
-    some "link: 'link' -> 'a file' 777 lrwxrwxrwx 77 f %N"
+    some "link: link -> 'a file' 777 lrwxrwxrwx 77 f %N"
 
 end Lutils.Stat
