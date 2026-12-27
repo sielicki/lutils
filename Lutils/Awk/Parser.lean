@@ -18,8 +18,8 @@ private def identifier (name : String) : Bool :=
 
 -- These have special semantics and cannot be ordinary scalar bindings.
 private def scalar (name : String) : Bool :=
-  identifier name && !["BEGIN", "END", "print", "length", "NF", "NR", "FNR", "FILENAME",
-    "FS", "OFS", "RS", "ORS", "OFMT", "CONVFMT", "ARGC", "ARGV", "ENVIRON"].contains name
+  identifier name && !["BEGIN", "END", "print", "printf", "gsub", "length", "toupper",
+    "NF", "NR", "FNR", "FILENAME", "FS", "OFS", "RS", "ORS", "OFMT", "CONVFMT", "ARGC", "ARGV", "ENVIRON"].contains name
 
 private def escape : Char → Except String Char
   | 't' => .ok '\t'
@@ -63,36 +63,39 @@ def options (args : List String) : Except String Options := do
   let program :: inputs := opts.operands | throw "missing program"
   return ⟨separator, .script program, inputs, vars⟩
 
-/-- Retain the opening quote on string tokens, so punctuation inside a
-literal can never become an operator, a separator or a block boundary. -/
+/-- Keep each quoted string or regular expression in one token, tagged with
+its opening delimiter. Punctuation in either literal is data. -/
 private def tokens (script : String) : Except String (List String) := do
   let mut out := #[]
   let mut word := ""
-  let mut quoted := false
+  let mut delimiter : Option Char := none
   let mut escaped := false
   for c in script.toList do
-    if quoted then
+    if let some delim := delimiter then
       if escaped then
-        word := word.push (← escape c)
+        -- Preserve ERE escapes for the regex compiler, except an escaped delimiter.
+        if delim == '/' && c == '/' then word := word.push c
+        else if delim == '/' && !"nrt".contains c then word := (word.push '\\').push c
+        else word := word.push (← escape c)
         escaped := false
       else if c == '\\' then escaped := true
-      else if c == '"' then
+      else if c == delim then
         out := out.push word
         word := ""
-        quoted := false
-      else if c == '\n' then throw "newline in string"
+        delimiter := none
+      else if c == '\n' then throw "newline in literal"
       else word := word.push c
     else if c.isAlphanum || c == '_' || c == '.' then word := word.push c
     else
       if !word.isEmpty then
         out := out.push word
         word := ""
-      if c == '"' then
-        word := "\""
-        quoted := true
+      if c == '"' || c == '/' then
+        word := String.singleton c
+        delimiter := some c
       else if c == '\n' then out := out.push ";"
       else if !isAsciiSpace c then out := out.push (String.singleton c)
-  if quoted then throw "unterminated string"
+  if delimiter.isSome then throw "unterminated literal"
   if !word.isEmpty then out := out.push word
   return out.toList
 
@@ -118,15 +121,18 @@ private def expr (input : List String) (sum : Bool) :
       | [] => throw "missing expression"
       | "$" :: "NF" :: tail => pure (Item.finalColumn, tail)
       | "$" :: n :: tail => do pure (.column (← TextApplet.parseNatural n), tail)
-      | "length" :: "(" :: tail => do
-        let (arg, ")" :: more) ← expr tail true depth | throw "expected closing parenthesis"
-        pure (.length arg, more)
       | "(" :: tail => do
         let (arg, ")" :: more) ← expr tail true depth | throw "expected closing parenthesis"
         pure (arg, more)
       | "-" :: tail => do
         let (arg, more) ← expr tail false depth
         pure (.minus (.literal (.number { value := 0, scale := 0 })) arg, more)
+      | name :: "(" :: tail => do
+        let (arg, ")" :: more) ← expr tail true depth | throw "expected closing parenthesis"
+        match name with
+        | "length" => pure (.length arg, more)
+        | "toupper" => pure (.upper arg, more)
+        | _ => throw "unsupported function"
       | word :: tail => do pure ((← atom word), tail)
     if !sum then return (first, rest)
     let mut result := first
@@ -143,11 +149,19 @@ private def expression (input : List String) : Except String Item := do
   let (item, []) ← expr input true 128 | throw "unexpected token"
   return item
 
+private def regex (token : String) : Except String PosixRegex.Program := do
+  unless token.startsWith "/" do throw "expected a regular expression literal"
+  PosixRegex.compile (token.drop 1).copy true false
+
 private def condition (input : List String) : Except String Condition := do
   if input.isEmpty then return .always
+  if let [token] := input then
+    if token.startsWith "/" then return .regex (.column 0) (← regex token) false
   let (left, rest) ← expr input true 128
   match rest with
   | [] => return .truthy left
+  | ["~", pattern] => return .regex left (← regex pattern) false
+  | ["!", "~", pattern] => return .regex left (← regex pattern) true
   | "=" :: "=" :: rhs => return .relation left (← expression rhs) (· == .eq)
   | "!" :: "=" :: rhs => return .relation left (← expression rhs) (· != .eq)
   | ">" :: "=" :: rhs => return .relation left (← expression rhs) (· != .lt)
@@ -156,11 +170,59 @@ private def condition (input : List String) : Except String Condition := do
   | "<" :: rhs => return .relation left (← expression rhs) (· == .lt)
   | _ => throw "unsupported condition"
 
+private def quoted (token : String) : Except String String :=
+  if token.startsWith "\"" then .ok (token.drop 1).copy else .error "expected a string literal"
+
+/-- Bind the arguments to conversions before any input or output. -/
+private def parseFormat (format : String) (args : List Item) : Except String (Array FormatPart) := do
+  let mut parts := #[]
+  let mut remaining := args
+  let mut text := ""
+  let mut conversion := false
+  let mut width := 0
+  let mut zeroPad := false
+  for c in format.toList do
+    if !conversion then
+      if c == '%' then conversion := true else text := text.push c
+    else if c == '%' && width == 0 && !zeroPad then
+      text := text.push '%'
+      conversion := false
+    else if c.isDigit then
+      if width == 0 && c == '0' then zeroPad := true
+      width := width * 10 + (c.toNat - '0'.toNat)
+      if width > 1048576 then throw "printf width out of range"
+    else
+      if !text.isEmpty then
+        parts := parts.push (FormatPart.literal text.toUTF8)
+        text := ""
+      let arg :: rest := remaining | throw "missing printf argument"
+      remaining := rest
+      match c with
+      | 'd' | 'i' => parts := parts.push (.decimal arg width zeroPad)
+      | 's' => parts := parts.push (.string arg width)
+      | _ => throw "unsupported printf conversion"
+      conversion := false
+      width := 0
+      zeroPad := false
+  if conversion then throw "incomplete printf conversion"
+  unless remaining.isEmpty do throw "extra printf argument"
+  if !text.isEmpty then parts := parts.push (.literal text.toUTF8)
+  return parts
+
 private def statement (input : List String) : Except String Statement := do
   let name :: rest := input | throw "expected a statement"
   if name == "print" then
     if rest.isEmpty then return .print []
     return .print (← (rest.splitOn ",").mapM expression)
+  if name == "printf" then
+    let [fmt] :: args := rest.splitOn "," | throw "expected a printf format"
+    return .printf (← parseFormat (← quoted fmt) (← args.mapM expression))
+  if name == "gsub" then
+    match rest with
+    | ["(", pattern, ",", replacement, ")"]
+    | ["(", pattern, ",", replacement, ",", "$", "0", ")"] =>
+      return .substitute (← substitution (← regex pattern) (← quoted replacement))
+    | _ => throw "expected a regex and quoted gsub replacement"
   unless scalar name do throw "expected a variable"
   match rest with
   | "=" :: rhs => return .assign name (← expression rhs)
@@ -196,22 +258,34 @@ def parseProgram (script : String) : Except String Program := do
 #guard (parseProgram "BEGIN {print 1} END {s += }").toOption.isNone
 
 #guard match parseProgram "NR == 2 {print $2, $NF;}" with
-  | .ok p => (p.step { nr := 2, fnr := 1, cols := fields "a::b".toUTF8 58 } []).2 == " b\n".toUTF8
+  | .ok p => (p.step { nr := 2, fnr := 1, cols := fields "a::b".toUTF8 58 }).2 == " b\n".toUTF8
   | _ => false
 #guard match parseProgram "NF {print}", parseProgram "{print $NF}" with
   | .ok select, .ok last =>
-    let row : Record := { line := " \t".toUTF8 }
-    (select.step row []).2.isEmpty && (last.step row []).2 == " \t\n".toUTF8
+    let row : State := { line := " \t".toUTF8 }
+    (select.step row).2.isEmpty && (last.step row).2 == " \t\n".toUTF8
   | _, _ => false
 #guard match parseProgram "BEGIN {s = 0.25} NR>1 {s += $2} END {print s}" with
   | .ok p =>
-    let (initial, _) := execute {} [] p.initial
-    let (first, _) := p.step { nr := 1, cols := fields "x 99".toUTF8 32 } initial
-    let (last, _) := p.step { nr := 2, cols := fields "y 3.5".toUTF8 32 } first
-    (execute {} last (p.ending.getD [])).2 == "3.75\n".toUTF8
+    let (initial, _) := execute {} p.initial
+    let (first, _) := p.step (initial.next "x 99".toUTF8)
+    let (last, _) := p.step (first.next "y 3.5".toUTF8)
+    (execute last (p.ending.getD [])).2 == "3.75\n".toUTF8
   | _ => false
 #guard match options ["-vx=old", "-v", "x=A=B", "BEGIN {print x}"] with
-  | .ok opts => (execute {} opts.vars [.print [.lookup "x"]]).2 == "A=B\n".toUTF8
+  | .ok opts => (execute { vars := opts.vars } [.print [.lookup "x"]]).2 == "A=B\n".toUTF8
   | _ => false
+
+#guard match parseProgram "/abc/ {print toupper($1)}" with
+  | .ok p => (p.step (State.next {} "xabc:3 1".toUTF8)).2 == "XABC:3\n".toUTF8
+  | _ => false
+#guard match parseProgram "{gsub(/:+/, \" \"); print NF, $2}" with
+  | .ok p => (p.step (State.next {} "a::b".toUTF8)).2 == "2 b\n".toUTF8
+  | _ => false
+#guard match parseProgram "{printf \"%03d:%s%%\", NR, $1}" with
+  | .ok p => (p.step (State.next {} "a".toUTF8)).2 == "001:a%".toUTF8
+  | _ => false
+#guard (parseProgram "/[/ {print}").toOption.isNone
+#guard (parseProgram "{printf \"%s %s\", NR}").toOption.isNone
 
 end Lutils.Awk
