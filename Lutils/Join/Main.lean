@@ -47,10 +47,10 @@ private def padded (row : Option Row) (count : Nat) : List String :=
 private def render (opts : Options) (leftWidth rightWidth : Nat)
     (left right : Option Row) : String :=
   let key := ((left <|> right).map (·.key)).getD ""
-  let output := match opts.format with
+  let output : List String := match opts.format with
     | .natural => key :: (padded left (width left) ++ padded right (width right))
     | .autoWidth => key :: (padded left leftWidth ++ padded right rightWidth)
-    | .selected columns => columns.map fun col =>
+    | .selected columns => columns.map fun (col : Column) =>
       match col with
       | .key => key
       | .left n => (left.map (·.column opts.leftField n)).getD ""
@@ -76,8 +76,8 @@ theorem splitRun_exact (key : String) (front rest : List Row)
       cases rest with
       | nil => simp [List.span.loop]
       | cons r rs =>
-        have h : r.key ≠ key := stop r (by simp)
-        simp [List.span.loop, p, h]
+        have h : p r = false := beq_false_of_ne (stop r (by simp))
+        simp [List.span.loop, h]
     | cons r rs ih =>
       intro hall
       have h : p r = true := by simp [p, hall r (by simp)]
