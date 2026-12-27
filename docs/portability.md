@@ -8,7 +8,9 @@ response file per command. Exporting the archive runs the Lean frontend
 without compiling host objects or linking host executables.
 
 For example, to build just `cat` on a machine with a matching Lean SDK,
-run these commands in the extracted directory.
+run these commands in the extracted directory. With FreeBSD's `lean4`
+package, first run `export LEAN_SYSROOT=/usr/local` so `leanc` can find
+the SDK without a mounted procfs.
 
 ```sh
 while IFS= read -r obj; do
@@ -17,7 +19,10 @@ while IFS= read -r obj; do
         *) leanc -O2 -DNDEBUG -c "${obj%.o}.c" -o "$obj" ;;
     esac
 done < commands/cat.rsp
-leanc @commands/cat.rsp -o cat
+case "$(uname -s)" in
+    FreeBSD) LEAN_CC=/usr/bin/cc leanc @commands/cat.rsp -L/usr/local/lib -o cat ;;
+    *) leanc @commands/cat.rsp -o cat ;;
+esac
 printf 'hello\n' | ./cat
 ```
 
@@ -42,8 +47,8 @@ to test several 64-bit targets.
 | Target | What CI checks |
 | --- | --- |
 | Linux Arm64 | Cross-compile with GCC on x86-64, link on Arm64 and run smoke tests |
-| FreeBSD | Compile, link and run with the matching FreeBSD Lean package |
-| NetBSD | Compile C objects in a NetBSD VM |
+| FreeBSD 15 | Compile, link the port's static Lean libraries and run smoke tests |
+| NetBSD 11 | Compile C objects in a NetBSD VM |
 | Cygwin | Compile C objects with Cygwin GCC on Windows |
 
 `//:sdk_headers` packages the host Lean headers separately for compiler

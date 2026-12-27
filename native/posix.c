@@ -14,6 +14,13 @@
 typedef lean_obj_res Result;
 typedef b_lean_obj_arg Arg;
 
+// Some systems implement fileno as a macro that dereferences its argument.
+// Convert the untyped Lean external payload to a borrowed FILE pointer first.
+static int handle_fd(Arg handle) {
+    FILE *file = lean_get_external_data(handle);
+    return fileno(file);
+}
+
 static Result failure(const char *message) {
     return lean_io_result_mk_error(lean_mk_io_user_error(lean_mk_string(message)));
 }
@@ -138,7 +145,7 @@ Result lu_find_match(Arg regex, Arg path) {
 Result lu_sed_replace_file(Arg input, Arg name, Arg backup, Arg contents) {
     const char *path = lean_string_cstr(name), *saved = lean_string_cstr(backup);
     struct stat source;
-    if (fstat(fileno(lean_get_external_data(input)), &source)) return sys_error();
+    if (fstat(handle_fd(input), &source)) return sys_error();
     if (!S_ISREG(source.st_mode)) return failure("expected a regular input file");
 
     const char *base = strrchr(path, '/');
@@ -351,8 +358,7 @@ Result lu_chmod(Arg path, uint32_t mode) {
 Result lu_copy_target(Arg input, Arg output, uint8_t update) {
     enum { SAME_FILE, CURRENT, REGULAR, OTHER };
     struct stat src, dst;
-    if (fstat(fileno(lean_get_external_data(input)), &src) ||
-        fstat(fileno(lean_get_external_data(output)), &dst)) return sys_error();
+    if (fstat(handle_fd(input), &src) || fstat(handle_fd(output), &dst)) return sys_error();
     if (src.st_dev == dst.st_dev && src.st_ino == dst.st_ino)
         return lean_io_result_mk_ok(lean_box(SAME_FILE));
     if (update) {
@@ -444,7 +450,7 @@ Result lu_cp_stat_path(Arg path, uint8_t follow) {
 
 Result lu_cp_stat_handle(Arg input) {
     struct stat st;
-    if (fstat(fileno(lean_get_external_data(input)), &st)) return sys_error();
+    if (fstat(handle_fd(input), &st)) return sys_error();
     return cp_stat_result(&st);
 }
 
@@ -518,7 +524,7 @@ static Result cp_finish_fd(int fd, const struct stat *src, uint8_t created,
 
 Result lu_cp_finish_file(Arg source, Arg output, uint8_t created,
                          uint8_t mode, uint8_t owner, uint8_t timestamps) {
-    return cp_finish_fd(fileno(lean_get_external_data(output)), lean_get_external_data(source),
+    return cp_finish_fd(handle_fd(output), lean_get_external_data(source),
                         created, mode, owner, timestamps);
 }
 
@@ -552,8 +558,7 @@ Result lu_cp_finish_link(Arg source, Arg path, uint8_t owner, uint8_t timestamps
 
 Result lu_cp_clone(Arg input, Arg output) {
 #ifdef FICLONE
-    if (!ioctl(fileno(lean_get_external_data(output)), FICLONE,
-               fileno(lean_get_external_data(input))))
+    if (!ioctl(handle_fd(output), FICLONE, handle_fd(input)))
         return lean_io_result_mk_ok(lean_box(1));
 #endif
     return lean_io_result_mk_ok(lean_box(0));
@@ -624,10 +629,7 @@ Result lu_group_name(uint32_t gid) {
 // None means stdin. Lean's IO.FS.Handle wraps a borrowed FILE *.
 Result lu_cat_check_input(Arg handle) {
     int fd = STDIN_FILENO;
-    if (!lean_is_scalar(handle)) {
-        FILE *file = lean_get_external_data(lean_ctor_get(handle, 0));
-        fd = fileno(file);
-    }
+    if (!lean_is_scalar(handle)) fd = handle_fd(lean_ctor_get(handle, 0));
     struct stat in, out;
     if (fd < 0 || fstat(fd, &in) || fstat(STDOUT_FILENO, &out)) return sys_error();
     if (S_ISDIR(in.st_mode)) return failure(strerror(EISDIR));
