@@ -237,7 +237,7 @@ private def packetLength (size : Nat) : UInt8 × UInt8 :=
 
 private theorem packetLength_exact (size : Nat) (lo : 1 ≤ size) (hi : size ≤ 65536) :
     (packetLength size).1.toNat * 256 + (packetLength size).2.toNat + 1 = size := by
-  simp only [packetLength, UInt8.toNat_ofNat]
+  change (size - 1) / 256 % 256 * 256 + (size - 1) % 256 + 1 = size
   omega
 
 /-- Each compressed packet starts a fresh dictionary and models (0xe0).
