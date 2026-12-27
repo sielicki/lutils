@@ -47,7 +47,29 @@ private def ipSettings (names : List String) : Except String (Nat × Nat) := do
     | _, _ => throw "use prefix or netmask, not both"
   return (ip, mask)
 
-def runIpcalc : Applet := TextApplet.run "ipcalc [-mbnps] ADDRESS[/PREFIX] [NETMASK]" fun args => do
+namespace Ipcalc
+
+def network (ip mask : Nat) : Nat := ip &&& mask
+
+def broadcast (ip mask : Nat) : Nat := network ip mask + (0xffffffff - mask)
+
+/-- A dotted mask need not be contiguous, but its broadcast must still fit IPv4. -/
+theorem broadcast_bounds (ip mask : Nat) (h : mask ≤ 0xffffffff) :
+    network ip mask ≤ broadcast ip mask ∧ broadcast ip mask ≤ 0xffffffff := by
+  have hn : network ip mask ≤ mask := Nat.and_le_right
+  unfold broadcast
+  omega
+
+/-- The inclusive range from network to broadcast spans one full CIDR block. -/
+theorem cidr_size (ip bits : Nat) :
+    broadcast ip (ipv4Mask bits) - network ip (ipv4Mask bits) + 1 = 2 ^ (32 - bits) := by
+  have size : ipv4Mask bits + 2 ^ (32 - bits) = 4294967296 := ipv4Mask_add_blockSize bits
+  have positive := Nat.two_pow_pos (32 - bits)
+  unfold broadcast
+  omega
+
+/-- Compute the complete output before writing it. A silent input error has no diagnostic. -/
+def report (args : List String) : Except (Option String) (List String) := do
   let (before, after) := splitDoubleDash args
   let mut flags := ""
   let mut names := #[]
@@ -64,18 +86,33 @@ def runIpcalc : Applet := TextApplet.run "ipcalc [-mbnps] ADDRESS[/PREFIX] [NETM
   let operands := names.toList ++ after
   if !(flags.toList.all (fun c => "mbnps".contains c)) ||
       !(flags.toList.any (fun c => "bnp".contains c) || (flags.contains 'm' && operands.length == 1)) then
-    throw (IO.userError "expected -m, -b, -n or -p")
+    throw (some "expected -m, -b, -n or -p")
   let (ip, mask) ← match ipSettings operands with
     | .ok value => pure value
-    | .error message =>
-      if flags.contains 's' then return exitFail
-      throw (IO.userError message)
-  let network := ip &&& mask
-  if flags.contains 'm' then IO.println s!"NETMASK={dotted mask}"
-  if flags.contains 'b' then IO.println s!"BROADCAST={dotted (network + (0xffffffff - mask))}"
-  if flags.contains 'n' then IO.println s!"NETWORK={dotted network}"
-  if flags.contains 'p' then IO.println s!"PREFIX={maskBits mask}"
-  return exitOk
+    | .error message => throw (if flags.contains 's' then none else some message)
+  let mut lines := #[]
+  if flags.contains 'm' then lines := lines.push s!"NETMASK={dotted mask}"
+  if flags.contains 'b' then lines := lines.push s!"BROADCAST={dotted (broadcast ip mask)}"
+  if flags.contains 'n' then lines := lines.push s!"NETWORK={dotted (network ip mask)}"
+  if flags.contains 'p' then lines := lines.push s!"PREFIX={maskBits mask}"
+  return lines.toList
+
+#guard (report ["-mbnp", "192.0.2.41/27"]).toOption ==
+  some ["NETMASK=255.255.255.224", "BROADCAST=192.0.2.63", "NETWORK=192.0.2.32", "PREFIX=27"]
+#guard (report ["-bn", "10.1.2.3/0"]).toOption == some ["BROADCAST=255.255.255.255", "NETWORK=0.0.0.0"]
+#guard match report ["-sn", "10.0.0.1/33"] with
+  | .error none => true
+  | _ => false
+
+end Ipcalc
+
+def runIpcalc : Applet := TextApplet.run "ipcalc [-mbnps] ADDRESS[/PREFIX] [NETMASK]" fun args => do
+  match Ipcalc.report args with
+  | .error none => return exitFail
+  | .error (some message) => throw (IO.userError message)
+  | .ok lines =>
+    for line in lines do IO.println line
+    return exitOk
 
 abbrev IpcalcApplet := AppletTag "ipcalc" runIpcalc
 

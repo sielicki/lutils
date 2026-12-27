@@ -5,76 +5,99 @@ Usage: kill [-s SIGNAL | --signal SIGNAL | -SIGNAL] PID...
 List standard Linux signals or translate a name, number or shell exit status.
 -/
 import Lutils.Shared.Posix
+import Lutils.Shared.Signals
 
 namespace Lutils
 
-open Posix
+namespace Kill
 
--- Standard signals in Linux x86-64 and arm64 number order, starting at 1.
-private def killSignalNames : List String :=
-  ["HUP", "INT", "QUIT", "ILL", "TRAP", "ABRT", "BUS", "FPE", "KILL", "USR1",
-   "SEGV", "USR2", "PIPE", "ALRM", "TERM", "STKFLT", "CHLD", "CONT", "STOP",
-   "TSTP", "TTIN", "TTOU", "URG", "XCPU", "XFSZ", "VTALRM", "PROF", "WINCH",
-   "IO", "PWR", "SYS"]
-
--- Keep aliases alongside their canonical names without shifting signal numbers.
-private def killSignalTable : List (String × Nat) :=
-  killSignalNames.zipIdx.flatMap fun (name, i) =>
-    let aliases := match name with
-      | "ABRT" => ["IOT"]
-      | "CHLD" => ["CLD"]
-      | "IO" => ["POLL"]
-      | _ => []
-    (name :: aliases).map fun key => (key, i + 1)
-
-private def killSignalNumber (raw : String) : Option Nat :=
+def signalNumber? (raw : String) : Option Nat :=
   -- SIG is a prefix for names only. In particular SIG9 must never send KILL.
   if let some n := raw.toNat? then
-    if n <= 64 then some n else none
+    if n ≤ 64 then some n else none
   else
     let name := raw.toUpper
-    let key := if name.startsWith "SIG" then (name.drop 3).toString else name
-    (killSignalTable.find? (fun entry => entry.1 == key)).map Prod.snd
+    let key := if name.startsWith "SIG" then (name.drop 3).copy else name
+    Signals.table.lookup key
 
-private def killSignalHelp : String :=
-  let rows := killSignalTable ++ [("RTMIN", 34), ("RTMAX", 64)]
+private def signalHelp : String :=
+  let rows := Signals.table ++ [("RTMIN", 34), ("RTMAX", 64)]
   "\n".intercalate (rows.map fun (name, n) =>
     padLeft 2 ' ' (toString n) ++ " " ++ name ++ String.ofList (List.replicate (8 - name.length) ' '))
 
-private def listKillSignal (raw : String) : IO Unit := do
-  if let some n := raw.toNat? then
-    let sig := if n >= 128 then n - 128 else n
-    if sig == 0 then invalid "unknown signal"
-    let some name := killSignalNames[sig - 1]? | invalid "unknown signal"
-    IO.println name
-  else
-    let some n := killSignalNumber raw | invalid "unknown signal"
-    IO.println n
+def listedName? (n : Nat) : Option String :=
+  match if 128 ≤ n then n - 128 else n with
+  | 0 => none
+  | i + 1 => Signals.names[i]?
 
-private def sendKillSignal (args : List String) : IO Unit := do
+/-- A standard signal and its shell exit status name the same entry. -/
+theorem listedName_status (i : Nat) (hi : i < Signals.names.length) :
+    listedName? (i + 1) = some Signals.names[i] ∧
+    listedName? (i + 1 + 128) = some Signals.names[i] := by
+  have fits : Signals.names.length < 128 := by decide
+  have small : ¬ 128 ≤ i + 1 := by omega
+  have large : 128 ≤ i + 1 + 128 := by omega
+  unfold listedName?
+  rw [ite_eq_right small, ite_eq_left large, Nat.add_sub_cancel]
+  simp [hi]
+
+private def listSignal? (raw : String) : Option String :=
+  match raw.toNat? with
+  | some n => listedName? n
+  | none => toString <$> signalNumber? raw
+
+inductive Plan where
+  | print (line : String)
+  | send (signal : UInt32) (targets : List UInt32)
+  deriving DecidableEq
+
+private def parseSend (args : List String) : Except String Plan := do
   let (raw, ids, explicitSignal) ← match args with
-    | [] | ["-s"] | ["--signal"] => invalid "not enough arguments"
+    | [] | ["-s"] | ["--signal"] => throw "not enough arguments"
     | "-s" :: raw :: ids | "--signal" :: raw :: ids => pure (raw, ids, true)
     | flag :: ids =>
-      if flag.startsWith "-" then pure ((flag.drop 1).toString, ids, false)
+      if flag.startsWith "-" then pure ((flag.drop 1).copy, ids, false)
       else pure ("TERM", args, false)
-  let some sig := killSignalNumber raw
-    | if explicitSignal then invalid s!"unknown signal {raw}; valid signals:\n{killSignalHelp}"
-      else invalid s!"invalid signal name or number: {raw}"
-  if ids.isEmpty then invalid "not enough arguments"
-  -- Validate every target before the first call to kill(2).
-  let pids ← ids.mapM processId
-  for pid in pids do sendSignal pid sig.toUInt32
+  let some sig := signalNumber? raw
+    | if explicitSignal then throw s!"unknown signal {raw}; valid signals:\n{signalHelp}"
+      else throw s!"invalid signal name or number: {raw}"
+  if ids.isEmpty then throw "not enough arguments"
+  return .send sig.toUInt32 (← ids.mapM Posix.parseProcessId)
+
+def parse (args : List String) : Except String Plan :=
+  match args with
+  | "-l" :: rest | "--list" :: rest =>
+    match rest with
+    | [] => .ok (.print (" ".intercalate Signals.names))
+    | [arg] =>
+      match listSignal? arg with
+      | some line => .ok (.print line)
+      | none => .error "unknown signal"
+    | _ => .error "expected at most one signal"
+  | _ => parseSend args
+
+#guard parse ["-l", "137"] = .ok (.print "KILL")
+#guard parse ["--list", "sigpoll"] = .ok (.print "29")
+#guard parse ["-l", "128"] = .error "unknown signal"
+#guard parse ["-l", "SIG9"] = .error "unknown signal"
+#guard parse ["-l", "bad", "2"] = .error "expected at most one signal"
+#guard parse ["7", "3"] = .ok (.send 15 [7, 3])
+#guard parse ["--signal", "sigterm", "7"] = .ok (.send 15 [7])
+#guard parse ["-0", "1"] = .ok (.send 0 [1])
+#guard parse ["-64", "7"] = .ok (.send 64 [7])
+#guard parse ["-65"] = .error "invalid signal name or number: 65"
+#guard parse ["-SIG9", "7"] = .error "invalid signal name or number: SIG9"
+#guard parse ["-s", "SIG9"] = .error s!"unknown signal SIG9; valid signals:\n{signalHelp}"
+#guard parse ["-s", "TERM"] = .error "not enough arguments"
+#guard parse ["-TERM", "7", "bad"] = .error "expected a positive PID"
+
+end Kill
 
 def runKill : Applet :=
-  command "kill [-s SIGNAL | --signal SIGNAL | -SIGNAL] PID...\n       kill -l|--list [NAME|NUMBER|STATUS]" fun args => do
-    match args with
-    | "-l" :: rest | "--list" :: rest =>
-      match rest with
-      | [] => IO.println (" ".intercalate killSignalNames)
-      | [arg] => listKillSignal arg
-      | _ => invalid "expected at most one signal"
-    | _ => sendKillSignal args
+  Posix.command "kill [-s SIGNAL | --signal SIGNAL | -SIGNAL] PID...\n       kill -l|--list [NAME|NUMBER|STATUS]" fun args => do
+    match ← IO.ofExcept (Kill.parse args) with
+    | .print line => IO.println line
+    | .send sig pids => for pid in pids do Posix.sendSignal pid sig
 
 /-- Standalone entry point for `kill`. -/
 abbrev KillApplet := AppletTag "kill" runKill

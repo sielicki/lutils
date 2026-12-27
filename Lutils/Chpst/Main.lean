@@ -3,36 +3,48 @@ import Lutils.Shared.Envdir
 
 namespace Lutils
 
+namespace Chpst
+
+structure Command where
+  directory : Option String
+  newSession : Bool
+  program : String
+  args : List String
+
+/-- Finish validating the wrapper flags before reading any environment files. -/
+def parse (args : List String) (directory : Option String := none)
+    (newSession : Bool := false) : Except String Command := do
+  match args with
+  | [] | ["--"] => throw "missing command"
+  | "--" :: program :: tail => return ⟨directory, newSession, program, tail⟩
+  | "-P" :: tail => parse tail directory true
+  | "-e" :: dir :: tail => parse tail (some dir) newSession
+  | arg :: tail =>
+    if arg.startsWith "-e" && arg.length > 2 then
+      return ← parse tail (some (arg.drop 2).copy) newSession
+    if arg.startsWith "-" then throw s!"unsupported or incomplete option: {arg}"
+    return ⟨directory, newSession, arg, tail⟩
+
+/-- Setting a new directory overrides the earlier one without losing -P or child flags. -/
+theorem parse_last_directory (first second program : String) (args : List String) :
+    parse ("-e" :: first :: "-P" :: "-e" :: second :: "--" :: program :: args) =
+      .ok ⟨some second, true, program, args⟩ := rfl
+
+example : parse ["-P", "--"] = .error "missing command" := rfl
+#guard (parse ["-e", "env", "-u", "root", "cmd"]).toOption.isNone
+#guard ((parse ["-eenv", "cmd", "-P"]).toOption.bind (·.directory)) == some "env"
+
+end Chpst
+
 def runChpst : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "chpst [-P] [-e DIR] COMMAND [ARG]..." (args.take 1) then
     return code
-  let mut rest := args
-  let mut directory := none
-  let mut newSession := false
-  repeat
-    match rest with
-    | "--" :: tail =>
-      rest := tail
-      break
-    | "-P" :: tail =>
-      newSession := true
-      rest := tail
-    | "-e" :: dir :: tail =>
-      directory := some dir
-      rest := tail
-    | arg :: tail =>
-      if !arg.startsWith "-" then break
-      if arg.startsWith "-e" && arg.length > 2 then
-        directory := some (arg.drop 2).copy
-        rest := tail
-      else
-        reportError prog s!"unsupported or incomplete option: {arg}"
-        return exitFail
-    | [] => break
-  let cmd :: argv := rest | do
-    reportError prog "missing command"
+  match Chpst.parse args with
+  | .error message =>
+    reportError prog message
     return exitFail
-  launchWithEnvdir prog directory newSession cmd argv
+  | .ok command =>
+    launchWithEnvdir prog command.directory command.newSession command.program command.args
 
 abbrev ChpstApplet := AppletTag "chpst" runChpst
 
