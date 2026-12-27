@@ -1,18 +1,20 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- setfacl (-m ACL | --modify=ACL | --set=ACL | --set-file=SOURCE) FILE...
    Modify or replace access ACLs. Use SOURCE "-" to read from standard input. -/
-import Lutils.Shared.Posix
+import Lutils.Shared.Acl
 
 namespace Lutils
 
 open Posix
 
-@[extern "lu_modify_access_acl"] private opaque modifyAccessAcl (path spec : @& String) : IO Unit
+private def replaceAcl (spec : String) (paths : List String) : IO Unit := do
+  if spec.isEmpty || spec.startsWith "-" then invalid "expected a complete access ACL"
+  forPaths paths fun path => Acl.replaceAccess path spec
 
 private def modifyAcl (spec : String) (paths : List String) : IO Unit := do
   if spec.isEmpty || spec.contains '#' || spec.endsWith "," then invalid "invalid ACL modification"
   if paths.contains "-" then invalid "file lists from stdin are unsupported"
-  forPaths paths fun path => modifyAccessAcl path spec
+  forPaths paths fun path => Acl.modifyAccess path spec
 
 private def replaceAclFromFile (source : String) (paths : List String) : IO Unit := do
   if paths.isEmpty || paths == ["--"] then invalid "missing file operand"

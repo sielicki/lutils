@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Filesystem
 import Lutils.Tar.Options
 
 namespace Lutils.Tar
@@ -16,7 +17,6 @@ private structure Attributes where
   mtime : Nat
 
 @[extern "lu_tar_attributes"] private opaque attributes (name : @& String) : IO Attributes
-@[extern "lu_readlink"] private opaque linkBytes (name : @& String) : IO ByteArray
 
 private def zeroes (count : Nat) : ByteArray := ByteArray.mk (Array.replicate count 0)
 
@@ -113,7 +113,7 @@ private partial def addEntry (opts : Options) (name : String) (archive : ByteArr
   | .file => contents ← IO.FS.readBinFile path
   | .symlink =>
       tag := 50
-      link ← linkBytes path.toString
+      link ← Filesystem.readLinkBytes path.toString
       if !opts.transforms.isEmpty then
         let some target := String.fromUTF8? link | throw (IO.userError "invalid UTF-8 link")
         link := (← opts.transform target).toUTF8
@@ -140,6 +140,6 @@ def create (opts : Options) : IO ByteArray := do
     data ← addEntry opts name data
   data := data ++ zeroes 1024
   data := data ++ padding data.size 10240
-  opts.codec.apply data true
+  IO.ofExcept (opts.codec.encode data)
 
 end Lutils.Tar

@@ -1,10 +1,15 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- pr utility implementation. -/
-import Lutils.Shared.TextApplet
+import Lutils.Shared.Calendar
+import Lutils.Shared.LocalTime
 
 namespace Lutils
 
-@[extern "lu_pr_timestamp"] private opaque prTimestamp (file : @& String) : IO String
+@[extern "lu_mtime"] private opaque modificationTime (file : @& String) : IO Int64
+
+private def prTimestamp (file : String) : IO String := do
+  let seconds ← if file == "-" then Int.toInt64 <$> Calendar.now else modificationTime file
+  return (← LocalTime.ofSeconds seconds).render
 
 private def prHeader (timestamp title : String) (page : Nat) : String :=
   let label := s!"Page {page}"

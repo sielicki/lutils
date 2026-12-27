@@ -1,9 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Shared.Common
+import Lutils.Shared.Sessions
 
 namespace Lutils
-
-@[extern "lu_runlevel"] private opaque runlevelRecord (file : @& String) : IO (Option UInt32)
 
 /-- The high byte holds the previous level, or zero when there was none. -/
 def runRunlevel : Applet := fun prog args => do
@@ -12,7 +10,7 @@ def runRunlevel : Applet := fun prog args => do
     reportError prog "expected a single login database"
     return exitFail
   let path := args.headD "/var/run/utmp"
-  let some record ← runlevelRecord path | do
+  let some record ← Posix.Utmp.runlevelRecord path | do
     IO.println "unknown"
     return exitFail
   let prev := (record >>> 8).toUInt8

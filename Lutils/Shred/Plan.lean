@@ -41,6 +41,13 @@ where
 
 def maxOffset : Nat := 2 ^ 63 - 1
 
+/-- Fall back to 512 bytes when the filesystem reports no usable block size. -/
+def blockSize (reported : Int) : Nat := if 0 < reported then reported.toNat else 512
+
+theorem blockSize_pos (reported : Int) : 0 < blockSize reported := by
+  unfold blockSize
+  split <;> omega
+
 def overwriteSizes (size block : Nat) (exactSize : Bool) : List Nat :=
   if exactSize || size == 0 then [size]
   else
@@ -48,9 +55,8 @@ def overwriteSizes (size block : Nat) (exactSize : Bool) : List Nat :=
     -- GNU overwrites small files at their original size before extending them.
     if size < block then [size, target] else [target]
 
-/-- The descriptor supplies a nonnegative signed file size and a positive
-block size. Each planned pass covers the file, adds less than a block and
-fits the native signed offset even when rounding would exceed that limit. -/
+/-- Each planned pass covers the file, adds less than a block and fits
+the native signed offset even when rounding would exceed that limit. -/
 theorem overwriteSizes_bounds (size block target : Nat) (exactSize : Bool)
     (fits : size ≤ maxOffset) (positive : 0 < block)
     (planned : target ∈ overwriteSizes size block exactSize) :
@@ -61,6 +67,16 @@ theorem overwriteSizes_bounds (size block target : Nat) (exactSize : Bool)
   · simp at planned
     omega
   · split at planned <;> simp at planned <;> omega
+
+/-- Only the bytes already written in this pass can extend the expected length. -/
+def expectedSize (initial position : Nat) : Nat := max initial position
+
+/-- A short write grows the file only by the portion past its original end. -/
+theorem expectedSize_growth (initial position written : Nat) :
+    expectedSize initial (position + written) =
+      expectedSize initial position + (written - (initial - position)) := by
+  unfold expectedSize
+  omega
 
 def chunkSize (size offset : Nat) : Nat := min 65536 (size - offset)
 
@@ -77,6 +93,11 @@ theorem chunk_bounds (size offset : Nat) (more : offset < size) :
 #guard (parse ["--iterations=-1", "-z", "file"]).toOption.isNone
 #guard (parse ["-x", "-z"]).toOption.isNone
 #guard (parse ["first", "second"]).toOption.isNone
+#guard blockSize (-1) == 512
+#guard blockSize 0 == 512
+#guard blockSize 4096 == 4096
+#guard expectedSize 65537 17 == 65537
+#guard expectedSize 4 17 == 17
 #guard overwriteSizes 0 4096 false == [0]
 #guard overwriteSizes 3 4096 false == [3, 4096]
 #guard overwriteSizes 4096 4096 false == [4096]

@@ -6,7 +6,7 @@ namespace Lutils
 
 open Posix
 
-def runHostid : Applet := fieldCommand "hostid" "host"
+def runHostid : Applet := fieldCommand "hostid" .host
 
 /-- Standalone entry point for `hostid`. -/
 abbrev HostidApplet := AppletTag "hostid" runHostid

@@ -30,8 +30,6 @@ def _object(ctx, src, stem, headers = [], system = False):
     obj = ctx.actions.declare_file("obj/" + stem + ".o")
     args = ["-c", src.path, "-o", obj.path, "-O2", "-DNDEBUG", "-fPIC",
             "-ffunction-sections", "-fdata-sections"]
-    if stem.startswith("ScalarArray"):
-        args.append("-falign-loops=64")
     env = {}
     if src.extension == "cpp":
         args.extend([CXX_STANDARD or "-std=c++23", "-fno-exceptions", "-fno-rtti"])
@@ -59,7 +57,7 @@ _native_objects = rule(
     }),
 )
 
-def _compile(ctx, src, stem, imports, split = False, data = []):
+def _compile(ctx, src, stem, imports, split = False):
     # Sandbox sources are symlinks outside the execroot. Assign the module
     # name explicitly so Lean never has to infer it from a resolved path.
     setup = ctx.actions.declare_file("ir/" + stem + ".setup.json")
@@ -79,7 +77,7 @@ def _compile(ctx, src, stem, imports, split = False, data = []):
             outputs.append(ctx.actions.declare_file("lib/" + stem + suffix))
     _run(ctx, ctx.file._lean, "LeanCompile", [
         "-j1", "--setup=" + setup.path, "-o", outputs[0].path, "-c", c.path, src.path,
-    ], depset([src, setup] + data, transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
+    ], depset([src, setup], transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
     return outputs, c
 
 def _module(ctx):
@@ -87,7 +85,7 @@ def _module(ctx):
     src = ctx.file.src
     deps = [dep[LeanInfo] for dep in ctx.attr.deps]
     imports = [dep.imports for dep in deps]
-    outputs, c = _compile(ctx, src, stem, imports, ctx.attr.split, ctx.files.data)
+    outputs, c = _compile(ctx, src, stem, imports, ctx.attr.split)
     obj = _object(ctx, c, stem)
     sources = [t[OutputGroupInfo].c_sources for t in ctx.attr.deps + ctx.attr.native_objects]
     return [
@@ -105,7 +103,6 @@ _lean_module = rule(
         "src": attr.label(allow_single_file = [".lean"]),
         "deps": attr.label_list(providers = [LeanInfo]),
         "native_objects": attr.label_list(),
-        "data": attr.label_list(allow_files = True),
         "split": attr.bool(),
     }),
 )
@@ -161,6 +158,14 @@ _lean_binary = rule(
     }),
 )
 
+def applet_stem(command):
+    """Return the file stem for tests and generated target names."""
+    return {"[": "bracket", "[[": "double_bracket"}.get(command, command)
+
+def applet_target(command):
+    """Keep the existing //:rpm package target distinct from bin/rpm."""
+    return "rpm_cli" if command == "rpm" else applet_stem(command)
+
 def lutils_binaries(modules, libraries, applets):
     """Generate public command targets and private, shared module targets."""
     bindings = {}
@@ -178,7 +183,12 @@ def lutils_binaries(modules, libraries, applets):
         )
         bindings[module] = ":" + target
 
-    _native_objects(name = "filter_objects", srcs = ["native/tar_filter.cpp"], system = True)
+    _native_objects(
+        name = "pipe_objects",
+        srcs = ["native/pipe_reader.cpp"],
+        headers = ["native/fd.hpp", "native/ffi.hpp"],
+        system = True,
+    )
     _native_objects(
         name = "tar_objects",
         srcs = ["native/tar_attributes.cpp", "native/tar_extract.cpp"],
@@ -188,48 +198,39 @@ def lutils_binaries(modules, libraries, applets):
     _native_objects(
         name = "posix_objects",
         srcs = [
-            "native/accounts.c",
-            "native/acl.c",
-            "native/copy.c",
-            "native/devices.c",
-            "native/filesystem.c",
-            "native/find.c",
-            "native/process.c",
-            "native/regex.c",
-            "native/shred.c",
-            "native/timestamps.c",
+            "native/accounts.cpp",
+            "native/copy.cpp",
+            "native/devices.cpp",
+            "native/filesystem.cpp",
+            "native/find.cpp",
+            "native/process.cpp",
+            "native/shred.cpp",
+            "native/timestamps.cpp",
+            "native/xattr.cpp",
         ],
-        headers = ["native/posix.h"],
+        headers = ["native/posix.h", "native/fd.hpp", "native/ffi.hpp"],
         system = True,
-    )
-    _native_objects(
-        name = "unicode_objects",
-        srcs = ["@lean_packages//:unicode_c"],
-        headers = ["@lean_packages//:UnicodeBasic/UnicodeCLib/basic.h"],
     )
     for name, (imports, split, posix) in (modules | libraries).items():
         prefix = "" if name in modules else "@lean_packages//:" + name.split(".")[0] + "/"
         objects = [":posix_objects"] if posix else []
         if name in bindings:
             objects.append(bindings[name])
-        if name == "Lutils.Shared.Compression":
-            objects.append(":filter_objects")
+        if name == "Lutils.Shared.PipeReader":
+            objects.append(":pipe_objects")
         if name == "Lutils.Tar.Main":
             objects.append(":tar_objects")
-        if name == "UnicodeBasic":
-            objects.append(":unicode_objects")
         _lean_module(
             name = name,
             src = prefix + name.replace(".", "/") + ".lean",
             deps = [":" + dep for dep in imports],
             native_objects = objects,
-            data = ["@lean_packages//:unicode_data"] if name == "UnicodeBasic.TableLookup" else [],
             split = split,
         )
 
     commands = []
     for command, (module, tag) in applets.items():
-        target = {"[": "bracket", "[[": "double_bracket"}.get(command, command)
+        target = applet_target(command)
         _lean_binary(
             name = target,
             module = ":" + module,

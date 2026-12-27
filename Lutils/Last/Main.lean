@@ -3,6 +3,7 @@
    logins first. A count of zero leaves the output unlimited. -/
 import Batteries.Data.Except
 import Lutils.Shared.Posix
+import Lutils.Shared.Sessions
 
 namespace Lutils
 
@@ -71,7 +72,7 @@ def runLast : Applet := command "last [-f FILE | --file FILE] [-n COUNT | --limi
   let (path, limit) ← IO.ofExcept (lastArgs args)
   let rows ← try sessions path.toList true catch e =>
     let some file := path | throw e
-    -- The native reader reports read errors separately from fopen's strerror.
+    -- Keep database read errors distinct from open errors.
     if let .userError "cannot read login records" := e then
       invalid s!"cannot read {file}"
     invalid s!"cannot open {file}: {describeError e}"

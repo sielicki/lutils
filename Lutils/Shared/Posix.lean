@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
+import Lutils.Shared.Accounts
 import Lutils.Shared.Common
+import Lutils.Shared.Owner
 import Lutils.Shared.ProofGuard
 
 namespace Lutils.Posix
-
-@[extern "lu_identity"] opaque identity (field : @& String) : IO String
 
 /-- Centralize help, version, and reporting of errors from the OS. -/
 def command (usage : String) (body : List String → IO Unit) : Applet := fun prog args => do
@@ -19,12 +19,11 @@ def command (usage : String) (body : List String → IO Unit) : Applet := fun pr
 
 def invalid {α : Type} (message : String) : IO α := throw (IO.userError message)
 
-def fieldCommand (name field : String) : Applet :=
+def fieldCommand (name : String) (field : IdentityField) : Applet :=
   command name fun args => do
     if !args.isEmpty then invalid "unexpected operand"
     IO.println (← identity field)
 
-@[extern "lu_chown"] opaque setOwner (path user group : @& String) : IO Unit
 @[extern "lu_chmod"] opaque setMode (path : @& String) (mode : UInt32) : IO Unit
 @[extern "lu_fifo"] opaque makeFifo (path : @& String) : IO Unit
 
@@ -36,24 +35,8 @@ def forPaths (args : List String) (act : String → IO Unit) : IO Unit := do
     try act path
     catch e => invalid s!"{path}: {describeError e}"
 
-@[extern "lu_groups"] opaque groupIds : IO String
-@[extern "lu_group_name"] opaque groupName (id : UInt32) : IO String
-@[extern "lu_statvfs"] opaque fsInfo (path : @& String) : IO String
 @[extern "lu_sync_all"] opaque syncAll : IO Unit
 @[extern "lu_fsync"] opaque syncFile (path : @& String) : IO Unit
-
-@[extern "lu_account_info"] opaque accountInfo (name : @& String) : IO String
-@[extern "lu_sessions"] opaque readSessions (path : @& String) : IO (Array String)
-
-def sessions (args : List String) (history : Bool) : IO (List String) := do
-  let path ← match args with
-    | [] =>
-        let file : System.FilePath := if history then "/var/log/wtmp" else "/var/run/utmp"
-        if !(← file.pathExists) then return []
-        pure file.toString
-    | [file] => pure file
-    | _ => invalid "expected a single login database"
-  return (← readSessions path).toList
 
 @[extern "lu_kill"] opaque sendSignal (pid sig : UInt32) : IO Unit
 @[extern "lu_priority"] opaque setPriority (pid shifted : UInt32) : IO Unit
@@ -162,25 +145,67 @@ theorem parseSignalNumber_iff (raw : String) (sig : UInt32) :
 
 #guard_proofs parseProcessId_iff, parsePriority_iff, parseSignalNumber_iff
 
-@[extern "lu_nice"] opaque currentNice : IO String
-@[extern "lu_launch"] private opaque exec (op option : @& String) (args : @& Array String) : IO Unit
+@[extern "lu_get_priority"] opaque getPriority (pid : UInt32) : IO Int
 
-def launch (op option : String) (args : List String) : IO Unit := do
-  let cmd := if args.head? == some "--" then args.drop 1 else args
-  if cmd.isEmpty then invalid "missing command"
-  exec op option cmd.toArray
+inductive Launch where
+  | nice (shifted : UInt32)
+  | setsid (forceFork : Bool)
+  | setpgid (foreground : Bool)
+  | nohup
+  | chroot (dir : String)
 
-@[extern "lu_blockdev"] opaque deviceQuery (query dev : @& String) : IO String
-@[extern "lu_mount_op"] opaque mountOp (op path : @& String) : IO Unit
+-- For chroot, option parsing already ended at NEWROOT.
+private def Launch.operands : Launch → List String → List String
+  | .chroot _, args => args
+  | _, "--" :: cmd => cmd
+  | _, args => args
 
-@[extern "lu_terminal"] opaque terminal (op : @& String) : IO String
+private def Launch.validPriority : Launch → Bool
+  | .nice shifted => shifted ≤ 39
+  | _ => true
 
-@[extern "lu_access_acl"] opaque accessAcl (path spec : @& String) : IO String
+def Launch.argv (request : Launch) (args : List String) : Except String (Array String) :=
+  match request.operands args with
+  | [] => .error "missing command"
+  | program :: rest =>
+    if request.validPriority then .ok (program :: rest).toArray
+    else .error "bad priority adjustment"
 
-def replaceAcl (spec : String) (paths : List String) : IO Unit := do
-  if spec.isEmpty || spec.startsWith "-" then invalid "expected a complete access ACL"
-  forPaths paths fun path => discard (accessAcl path spec)
+/-- Every successful launch supplies argv[0], including after a separator. -/
+theorem Launch.argv_nonempty (request : Launch) (args : List String) (cmd : Array String)
+    (h : request.argv args = .ok cmd) : 0 < cmd.size := by
+  unfold Launch.argv at h
+  split at h
+  · contradiction
+  · split at h
+    · cases h
+      simp
+    · contradiction
 
-@[extern "lu_account_shell"] opaque accountShell (mode name cmd : @& String) : IO Unit
+#guard_proofs Launch.argv_nonempty
+#guard Launch.nohup.argv [] = .error "missing command"
+#guard (Launch.setsid true).argv ["--"] = .error "missing command"
+#guard (Launch.setpgid false).argv ["--", "cmd", "--"] = .ok #["cmd", "--"]
+#guard (Launch.nice 20).argv ["--", "--", ""] = .ok #["--", ""]
+#guard (Launch.nice 40).argv ["cmd"] = .error "bad priority adjustment"
+#guard (Launch.nice 40).argv [] = .error "missing command"
+#guard (Launch.chroot "/").argv ["--", "cmd"] = .ok #["--", "cmd"]
+
+@[extern "lu_exec_nice"] private opaque execNice (shifted : UInt32) (args : @& Array String) : IO Unit
+@[extern "lu_exec_setsid"] private opaque execSetsid
+    (forceFork : Bool) (args : @& Array String) : IO Unit
+@[extern "lu_exec_setpgid"] private opaque execSetpgid
+    (foreground : Bool) (args : @& Array String) : IO Unit
+@[extern "lu_exec_nohup"] private opaque execNohup (args : @& Array String) : IO Unit
+@[extern "lu_exec_chroot"] private opaque execChroot (dir : @& String) (args : @& Array String) : IO Unit
+
+def launch (request : Launch) (args : List String) : IO Unit := do
+  let cmd ← IO.ofExcept (request.argv args)
+  match request with
+  | .nice shifted => execNice shifted cmd
+  | .setsid forceFork => execSetsid forceFork cmd
+  | .setpgid foreground => execSetpgid foreground cmd
+  | .nohup => execNohup cmd
+  | .chroot dir => execChroot dir cmd
 
 end Lutils.Posix

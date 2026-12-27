@@ -3,6 +3,7 @@
 
 import gzip
 import io
+import os
 from pathlib import Path
 import stat
 import subprocess
@@ -121,6 +122,33 @@ with tempfile.TemporaryDirectory() as tmp:
             assert (folder / "hard").samefile(item)
             assert folder.stat().st_mtime == 42
             folder.chmod(0o755)
+
+    # Normalize descriptor lookups and hard-link sources, preserving symlink text.
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as out:
+        item = tarfile.TarInfo("./data//./é")
+        item.size = len(binary)
+        out.addfile(item, io.BytesIO(binary))
+        for name, kind, target in [
+            ("links/./hard", tarfile.LNKTYPE, "./data//é"),
+            ("links//sym", tarfile.SYMTYPE, ".././data//é"),
+        ]:
+            link = tarfile.TarInfo(name)
+            link.type, link.linkname = kind, target
+            out.addfile(link)
+    extract(applet, work, "-", data=buf.getvalue())
+    assert (work / "links/hard").samefile(work / "data/é")
+    assert os.readlink(work / "links/sym") == ".././data//é"
+    assert (work / "links/sym").read_bytes() == binary
+
+    # An embedded NUL in a PAX override must fail before any directory is created.
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as out:
+        item = tarfile.TarInfo("fallback")
+        item.pax_headers = {"path": "unsafe/short\0suffix"}
+        out.addfile(item)
+    extract(applet, work, "-", data=buf.getvalue(), status=1)
+    assert not (work / "unsafe").exists() and not (work / "fallback").exists()
 
     # No symlink or hard link can escape the archive directory.
     for link_type in [tarfile.SYMTYPE, tarfile.LNKTYPE]:

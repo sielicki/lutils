@@ -16,7 +16,9 @@ bazel-bin/bin/cat README.md
 ```
 
 Use `bazel build //:applets` for the full set in `bazel-bin/bin/`. The
-targets for `[` and `[[` are `//:bracket` and `//:double_bracket`. Renaming a binary leaves its behavior unchanged.
+targets for `[` and `[[` are `//:bracket` and `//:double_bracket`.
+Build the `rpm` command with `//:rpm_cli`. The `//:rpm` target builds the Linux package.
+Renaming a binary leaves its behavior unchanged.
 Build and run all commands with ordinary user permissions.
 
 The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
@@ -322,7 +324,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `arping` | No | — |
 | BusyBox | `ascii` | Yes | Behavior cases |
 | BusyBox | `ash` | No | — |
-| BusyBox | `awk` | No | — |
+| BusyBox | `awk` | Yes | Behavior cases |
 | BusyBox | `base32` | Yes | GNU/uutils corpus |
 | BusyBox | `base64` | Yes | GNU/uutils corpus |
 | BusyBox | `basename` | Yes | GNU suite; uutils cases; GNU/uutils corpus; NetBSD cases |
@@ -590,7 +592,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `readprofile` | No | — |
 | BusyBox | `realpath` | Yes | GNU/uutils corpus |
 | BusyBox | `reboot` | No | — |
-| BusyBox | `reformime` | No | — |
+| BusyBox | `reformime` | Yes | Behavior cases |
 | BusyBox | `remove-shell` | No | — |
 | BusyBox | `renice` | Yes | Basic case |
 | BusyBox | `reset` | Yes | Behavior cases |
@@ -603,7 +605,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `rmdir` | Yes | GNU/uutils corpus |
 | BusyBox | `rmmod` | No | — |
 | BusyBox | `route` | No | — |
-| BusyBox | `rpm` | No | — |
+| BusyBox | `rpm` | Yes | Behavior cases |
 | BusyBox | `rpm2cpio` | Yes | Behavior cases |
 | BusyBox | `rtcwake` | No | — |
 | BusyBox | `run-init` | No | — |

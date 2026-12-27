@@ -52,8 +52,8 @@ end Nice
 
 def runNice : Applet := command "nice [-n ADJUSTMENT] [COMMAND...]" fun args => do
   match ← IO.ofExcept (Nice.parse args) with
-  | .current => IO.println (← currentNice)
-  | .launch shifted cmd => launch "nice" (toString shifted) cmd
+  | .current => IO.println (← getPriority 0)
+  | .launch shifted cmd => launch (.nice shifted) cmd
 
 /-- Standalone entry point for `nice`. -/
 abbrev NiceApplet := AppletTag "nice" runNice

@@ -10,10 +10,10 @@ open Posix
 By default only TERM is inherited. With `-p`, preserve the caller's environment
 except for HOME, USER, LOGNAME and SHELL, which come from the current account. -/
 def runLogin : Applet := command "login [-p] -f [--] CURRENT_USER" fun args => do
-  let (mode, operands) ← match args with
+  let (preserve, operands) ← match args with
     | "-p" :: "-f" :: rest | "-f" :: "-p" :: rest
-    | "-pf" :: rest | "-fp" :: rest => pure ("login-preserve", rest)
-    | "-f" :: rest => pure ("login", rest)
+    | "-pf" :: rest | "-fp" :: rest => pure (true, rest)
+    | "-f" :: rest => pure (false, rest)
     | _ => invalid "only preauthenticated login [-p] -f [--] CURRENT_USER is supported"
   let user ← match operands with
     | [] | ["--"] | [""] | ["--", ""] => invalid "missing user name"
@@ -22,7 +22,7 @@ def runLogin : Applet := command "login [-p] -f [--] CURRENT_USER" fun args => d
         if name.startsWith "-" then invalid "unsupported option"
         pure name
     | _ => invalid "expected a single user name"
-  accountShell mode user ""
+  accountShell (.login user preserve)
 
 /-- Standalone entry point for `login`. -/
 abbrev LoginApplet := AppletTag "login" runLogin

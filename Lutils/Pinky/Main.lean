@@ -1,13 +1,22 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- pinky lists selected login sessions or long account information. -/
 import Lutils.Shared.Posix
+import Lutils.Shared.Sessions
 import Lutils.Shared.Calendar
 
 namespace Lutils
 
 open Posix
 
-@[extern "lu_pinky_name"] private opaque pinkyName (login : @& String) : IO String
+private def pinkyName (gecos : String) : String :=
+  let name := gecos.toList.takeWhile (· != ',')
+  String.ofList (name.map fun c => if c.toNat < 32 || c.toNat == 127 then '?' else c)
+
+private def pinkyAccount (a : Account) : String :=
+  s!"Login name: {a.name}\nReal name: {a.gecos}\nDirectory: {a.home}\nShell: {a.shell}"
+
+#guard pinkyName "A\tB\x7f,office" == "A?B?"
+#guard pinkyName "Zoë,office" == "Zoë"
 
 private def pinkyShortTime : IO Bool := do
   for key in ["LC_ALL", "LC_TIME", "LANG"] do
@@ -50,7 +59,7 @@ def runPinky : Applet := command "pinky [-sfwiq] [--] [USER...] | -l USER..." fu
       | _ => invalid s!"invalid option -- '{c}'\nTry 'pinky --help' for more information."
   if long then
     if names.isEmpty then invalid "expected user name"
-    for user in names do IO.println (← accountInfo user)
+    for user in names do IO.println (pinkyAccount (← accountInfo user))
     return
   let rows ← sessions [] false
   let shortTime ← pinkyShortTime
@@ -66,8 +75,8 @@ def runPinky : Applet := command "pinky [-sfwiq] [--] [USER...] | -l USER..." fu
     if !names.isEmpty && !names.contains login then continue
     let mut name := ""
     if fullName then
-      match ← (pinkyName login).toBaseIO with
-      | .ok value => name := (value.take 19).copy
+      match ← (accountInfo login).toBaseIO with
+      | .ok a => name := ((pinkyName a.gecos).take 19).copy
       | .error _ => name := padLeft 19 ' ' "???"
     -- The session reader does not supply terminal permissions or idle time.
     let stamp := if shortTime then pinkyTime stamp else stamp

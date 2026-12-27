@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- who [-q|--count] [--] [FILE] lists login sessions, or their names and total count. -/
 import Lutils.Shared.Posix
+import Lutils.Shared.Sessions
 
 namespace Lutils
 

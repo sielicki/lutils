@@ -1,22 +1,23 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Shared.Posix
+import Lutils.Shared.Common
+import Lutils.Shared.Terminal
 
 namespace Lutils
 
-/-- Posix.terminal returns rows first. ttysize prints columns first and
-accepts width and height selectors in any order. -/
+/-- ttysize prints columns first by default and accepts selectors in any order. -/
+private def ttyDimensions (rows columns : Nat) (args : List String) : String :=
+  let fields := if args.isEmpty then ["w", "h"] else args
+  " ".intercalate (fields.filterMap fun field =>
+    if field.startsWith "w" then some (toString columns)
+    else if field.startsWith "h" then some (toString rows) else none)
+
+#guard ttyDimensions 43 117 [] == "117 43"
+#guard ttyDimensions 43 117 ["height", "?", "w", "h"] == "43 117 43"
+
 def runTtysize : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "ttysize [w|h]..." args then return code
-  let (width, height) ← try
-    let [h, w] := wordsOf (← Posix.terminal "size") | throw (IO.userError "invalid terminal size")
-    pure (w, h)
-  catch _ => pure ("80", "24")
-  let fields := if args.isEmpty then ["w", "h"] else args
-  let mut values := #[]
-  for field in fields do
-    if field.startsWith "w" then values := values.push width
-    if field.startsWith "h" then values := values.push height
-  IO.println (" ".intercalate values.toList)
+  let (rows, columns) ← try Terminal.size catch _ => pure (24, 80)
+  IO.println (ttyDimensions rows columns args)
   return exitOk
 
 abbrev TtysizeApplet := AppletTag "ttysize" runTtysize

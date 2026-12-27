@@ -2,13 +2,11 @@
 /- Mkdir utility implementation. -/
 import Batteries.Data.Except
 import Lutils.Shared.Cli
+import Lutils.Shared.Filesystem
 import Lutils.Shared.Link
 import Lutils.Shared.Path
 
 namespace Lutils
-
-@[extern "lu_mkdir_mode"] private opaque mkdirMode (path : @& String)
-    (mode : UInt32) (parents : Bool) : IO Unit
 
 namespace Mkdir
 
@@ -112,7 +110,7 @@ private def create (prog : String) (opts : Options) : IO UInt32 := do
           -- Only the leaf gets the explicit mode, even with trailing slashes.
           let path : System.FilePath := stripTrailingSlashes d
           if let some parent := path.parent then IO.FS.createDirAll parent
-        mkdirMode d bits opts.parents
+        Filesystem.createDirMode d bits opts.parents
       else if opts.parents then IO.FS.createDirAll d
       else IO.FS.createDir d
     catch e =>

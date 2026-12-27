@@ -6,7 +6,7 @@ namespace Lutils
 
 open Posix
 
-def runLogname : Applet := fieldCommand "logname" "login"
+def runLogname : Applet := fieldCommand "logname" .login
 
 /-- Standalone entry point for `logname`. -/
 abbrev LognameApplet := AppletTag "logname" runLogname

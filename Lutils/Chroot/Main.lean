@@ -21,7 +21,7 @@ def runChroot : Applet := fun prog args => do
     return 125
   try
     -- Option parsing ends at NEWROOT. Preserve even a literal "--" command.
-    Posix.launch "chroot" dir ("--" :: cmd)
+    Posix.launch (.chroot dir) cmd
     return exitOk
   catch e =>
     let name := dir.replace "'" "'\\''"
