@@ -576,7 +576,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `printf` | Yes | GNU/uutils corpus |
 | BusyBox | `ps` | Yes | Basic case |
 | BusyBox | `pscan` | No | — |
-| BusyBox | `pstree` | No | — |
+| BusyBox | `pstree` | Yes | Behavior cases |
 | BusyBox | `pwd` | Yes | GNU/uutils corpus |
 | BusyBox | `pwdx` | Yes | Basic case |
 | BusyBox | `raidautorun` | No | — |
