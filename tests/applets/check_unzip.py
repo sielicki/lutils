@@ -174,6 +174,10 @@ with tempfile.TemporaryDirectory() as temporary:
         extract(zip_members(("ok", b"first"), (unsafe, b"../outside")), code=1)
         assert not list(out.iterdir()) and not (root / "outside").exists()
 
+    for names in [("a", "a-", "a/b"), ("a/b", "a-", "a")]:
+        extract(zip_members(*[(name, b"conflict") for name in names]), code=1)
+        assert not list(out.iterdir())
+
     extract(stored.replace(b"newdir/member", b"newdir/\0ember"), code=1)
     extract(stored.replace(b"payload", b"changed"), code=1)
     assert not list(out.iterdir())
@@ -203,5 +207,11 @@ with tempfile.TemporaryDirectory() as temporary:
     assert (out / "fresh").stat().st_mode & 0o777 == 0o750
     assert (out / "fresh/tool").stat().st_mode & 0o7777 == 0o755
     assert (out / "fresh/tool").read_bytes() == binary
+    extract(zip_members(("private/sub/file", b"data"),
+                        (unix_member("private/sub/", 0o040750), b""),
+                        (unix_member("private/", 0o040700), b"")))
+    assert (out / "private").stat().st_mode & 0o777 == 0o700
+    assert (out / "private/sub").stat().st_mode & 0o777 == 0o750
+    assert (out / "private/sub/file").read_bytes() == b"data"
     extract(streamed, "雪")
     assert (out / "雪").read_bytes() == b"last"

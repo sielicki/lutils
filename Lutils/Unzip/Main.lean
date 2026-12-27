@@ -9,6 +9,7 @@ import Lutils.Shared.LegacySum
 import Lutils.Shared.ProofGuard
 import Lutils.Shared.TextApplet
 import Lutils.Unzip.Output
+import Std.Data.HashSet
 
 namespace Lutils
 namespace Unzip
@@ -95,21 +96,23 @@ private def install (target : Target) (stamp : UInt64) (op : Operation) : IO Boo
     | .finishDirectory => (4, ByteArray.empty)
   installRaw target.path.parts.toArray #[] "" bytes target.mode stamp kind
 
-private def extract (data : ByteArray) (outputs : Array Target) (quiet : Bool) : IO Unit := do
+private def extract (data : ByteArray) (plan : Plan) (quiet : Bool) : IO Unit := do
   let stamp := (← Calendar.now).toNat.toUInt64
-  let mut dirs : List Target := []
-  for target in outputs do
-    let bytes ← IO.ofExcept (target.entry.contents data target.start)
+  let mut created : Std.HashSet String := {}
+  -- Create explicit directories privately before any implicit parent lookup
+  -- could create them with broader permissions. Keep progress in archive order.
+  for dir in plan.directories do
+    discard <| IO.ofExcept (dir.entry.contents data dir.start)
+    if ← install dir stamp .directory then created := created.insert dir.name
+  for target in plan.entries do
     if target.directory then
-      if ← install target stamp .directory then
-        dirs := target :: dirs
-        unless quiet do IO.println s!"   creating: {target.name}"
+      if !quiet && created.contains target.name then IO.println s!"   creating: {target.name}"
     else
+      let bytes ← IO.ofExcept (target.entry.contents data target.start)
       discard <| install target stamp (.file bytes)
       unless quiet do IO.println s!"  inflating: {target.name}"
-  -- Defer restrictive permissions until the children exist. Leave preexisting
-  -- directories untouched, including those created implicitly by earlier paths.
-  for dir in dirs do discard <| install dir stamp .finishDirectory
+  for dir in plan.directories.reverse do
+    if created.contains dir.name then discard <| install dir stamp .finishDirectory
 
 private def listEntries (entries : Array (Member × Nat)) (count : Nat) (summary : Bool) : IO Unit := do
   if summary then

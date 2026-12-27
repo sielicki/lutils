@@ -2,7 +2,6 @@
 import Lutils.Shared.Common
 import Lutils.Tar.Path
 import Lutils.Unzip.Archive
-import Std.Data.HashSet
 
 namespace Lutils.Unzip
 
@@ -56,17 +55,18 @@ structure Target where
   directory : Bool
   mode : UInt32
 
+structure Plan where
+  entries : Array Target
+  directories : List Target
+
 /-- Validate every selected name before creating anything. Normalized aliases
 share a destination. Only regular files and directories have a write operation. -/
-def targets (entries : Array (Member × Nat)) : Except String (Array Target) := do
-  let mut seen : Std.HashSet (List String) := {}
+def targets (entries : Array (Member × Nat)) : Except String Plan := do
   let mut result : Array Target := #[]
   for (entry, start) in entries do
     let some name := String.fromUTF8? entry.name | throw "invalid ZIP filename"
     if name.contains ':' || name.endsWith "/." then throw "unsafe ZIP filename"
     let .ok (some path) := Tar.memberPath name | throw "unsafe ZIP filename"
-    if seen.contains path.parts then throw "duplicate ZIP destination"
-    seen := seen.insert path.parts
     let directory := name.endsWith '/'
     let mode := entry.unixMode.getD (if directory then 0o777 else 0o666)
     let kind := mode &&& 0o170000
@@ -74,7 +74,14 @@ def targets (entries : Array (Member × Nat)) : Except String (Array Target) := 
       throw "unsupported ZIP member type"
     if directory && entry.size != 0 then throw "nonempty ZIP directory"
     result := result.push (Target.mk entry start name path directory (mode &&& 0o777).toUInt32)
-  return result
+  -- In component order a parent immediately precedes its first descendant.
+  -- This also puts explicit directories before any children that need them.
+  let ordered := result.toList.mergeSort fun a b => compare a.path.parts b.path.parts != .gt
+  for parent in ordered, child in ordered.drop 1 do
+    if parent.path.parts == child.path.parts then throw "duplicate ZIP destination"
+    if !parent.directory && parent.path.parts.isPrefixOf child.path.parts then
+      throw "ZIP file used as a directory"
+  return ⟨result, ordered.filter (·.directory)⟩
 
 #guard (parse ["-lqq", "archive", "--", "-p"]).toOption.any fun opts =>
   opts.action == .listing && opts.quiet == 2 && opts.names == ["-p".toUTF8]
@@ -85,8 +92,15 @@ def targets (entries : Array (Member × Nat)) : Except String (Array Target) := 
 
 #guard
   let entry : Member := ⟨"a".toUTF8, 0, 0, 0, 0, 0, 0, some 0o106755⟩
-  (targets #[(entry, 0)]).toOption.any (fun xs => (xs[0]?).any (·.mode == 0o755)) &&
+  (targets #[(entry, 0)]).toOption.any (fun p => (p.entries[0]?).any (·.mode == 0o755)) &&
     (targets #[(entry, 0), ({ entry with name := "./a".toUTF8 }, 1)]).toOption.isNone &&
     (targets #[({ entry with unixMode := some 0o120777 }, 0)]).toOption.isNone
+
+#guard
+  let file : Member := ⟨"a".toUTF8, 0, 0, 0, 0, 0, 0, none⟩
+  let child := { file with name := "a/b".toUTF8 }
+  (targets #[(file, 0), (child, 1)]).toOption.isNone &&
+    (targets #[(child, 0), (file, 1)]).toOption.isNone &&
+    (targets #[(child, 0), ({ file with name := "a/".toUTF8 }, 1)]).toOption.isSome
 
 end Lutils.Unzip
