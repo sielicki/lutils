@@ -172,76 +172,86 @@ private def addGlob (opts : GrepOptions) (arg value : String) : GrepOptions :=
   if arg == "--exclude-dir" then { opts with excludeDirs := glob :: opts.excludeDirs }
   else { opts with fileRules := (arg == "--include", glob) :: opts.fileRules }
 
-private partial def grepParse (args : List String) : Except String GrepOptions :=
-  go {} false args
+private inductive GrepShort where
+  | done (opts : GrepOptions)
+  | needsValue (flag : Char) (setValue : String → Except String GrepOptions)
+
+/-- Only the outer parser consumes argv. A short-option group recurses on its
+own remaining characters and may request one more argument from its caller. -/
+def grepParse (args : List String) : Except String GrepOptions :=
+  go {} args
 where
-  go (opts : GrepOptions) (literal : Bool) : List String → Except String GrepOptions
+  go (opts : GrepOptions) : List String → Except String GrepOptions
     | [] => .ok opts
     | arg :: rest =>
-      if literal then go { opts with operands := opts.operands ++ [arg] } true rest
-      else if arg == "--" then go opts true rest
+      if arg == "--" then .ok { opts with operands := opts.operands ++ rest }
       else if arg == "-" || !arg.startsWith "-" then
-        go { opts with operands := opts.operands ++ [arg] } false rest
-      else if arg == "--fixed-strings" then go { opts with mode := .fixed } false rest
-      else if arg == "--basic-regexp" then go { opts with mode := .basic } false rest
-      else if arg == "--perl-regexp" then go { opts with mode := .perl } false rest
-      else if arg == "--extended-regexp" then go { opts with mode := .extended } false rest
-      else if arg == "--ignore-case" then go { opts with ignoreCase := true } false rest
-      else if arg == "--invert-match" then go { opts with invert := true } false rest
-      else if arg == "--line-number" then go { opts with lineNumber := true } false rest
-      else if arg == "--byte-offset" then go { opts with byteOffset := true } false rest
-      else if arg == "--count" then go { opts with count := true } false rest
-      else if arg == "--files-with-matches" then go { opts with filesWithMatches := true } false rest
-      else if arg == "--files-without-match" then go { opts with filesWithoutMatch := true } false rest
-      else if arg == "--quiet" || arg == "--silent" then go { opts with quiet := true } false rest
-      else if arg == "--no-messages" then go { opts with noMessages := true } false rest
-      else if arg == "--with-filename" then go { opts with showFilename := some true } false rest
-      else if arg == "--no-filename" then go { opts with showFilename := some false } false rest
-      else if arg == "--line-regexp" then go { opts with wholeLine := true } false rest
-      else if arg == "--word-regexp" then go { opts with wholeWord := true } false rest
-      else if arg == "--only-matching" then go { opts with onlyMatching := true } false rest
-      else if arg == "--null-data" then go { opts with zeroTerminated := true } false rest
-      else if arg == "--null" then go { opts with nullNames := true } false rest
-      else if arg == "--recursive" then go { opts with recurse := true, followLinks := false } false rest
+        go { opts with operands := opts.operands ++ [arg] } rest
+      else if arg == "--fixed-strings" then go { opts with mode := .fixed } rest
+      else if arg == "--basic-regexp" then go { opts with mode := .basic } rest
+      else if arg == "--perl-regexp" then go { opts with mode := .perl } rest
+      else if arg == "--extended-regexp" then go { opts with mode := .extended } rest
+      else if arg == "--ignore-case" then go { opts with ignoreCase := true } rest
+      else if arg == "--invert-match" then go { opts with invert := true } rest
+      else if arg == "--line-number" then go { opts with lineNumber := true } rest
+      else if arg == "--byte-offset" then go { opts with byteOffset := true } rest
+      else if arg == "--count" then go { opts with count := true } rest
+      else if arg == "--files-with-matches" then go { opts with filesWithMatches := true } rest
+      else if arg == "--files-without-match" then go { opts with filesWithoutMatch := true } rest
+      else if arg == "--quiet" || arg == "--silent" then go { opts with quiet := true } rest
+      else if arg == "--no-messages" then go { opts with noMessages := true } rest
+      else if arg == "--with-filename" then go { opts with showFilename := some true } rest
+      else if arg == "--no-filename" then go { opts with showFilename := some false } rest
+      else if arg == "--line-regexp" then go { opts with wholeLine := true } rest
+      else if arg == "--word-regexp" then go { opts with wholeWord := true } rest
+      else if arg == "--only-matching" then go { opts with onlyMatching := true } rest
+      else if arg == "--null-data" then go { opts with zeroTerminated := true } rest
+      else if arg == "--null" then go { opts with nullNames := true } rest
+      else if arg == "--recursive" then go { opts with recurse := true, followLinks := false } rest
       else if arg == "--dereference-recursive" then
-        go { opts with recurse := true, followLinks := true } false rest
+        go { opts with recurse := true, followLinks := true } rest
       else if ["--include", "--exclude", "--exclude-dir"].contains arg then
         match rest with
         | [] => .error s!"option '{arg}' requires an argument"
-        | value :: tail => go (addGlob opts arg value) false tail
+        | value :: tail => go (addGlob opts arg value) tail
       else if arg.startsWith "--include=" || arg.startsWith "--exclude=" ||
               arg.startsWith "--exclude-dir=" then
         let flag := (arg.takeWhile (· != '=')).copy
-        go (addGlob opts flag (arg.drop (flag.length + 1)).copy) false rest
+        go (addGlob opts flag (arg.drop (flag.length + 1)).copy) rest
       else if arg == "--regexp" then
         match rest with
         | [] => .error "option '--regexp' requires an argument"
-        | value :: tail => go { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] } false tail
+        | value :: tail => go { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] } tail
       else if arg.startsWith "--regexp=" then
-        go { opts with patterns := opts.patterns ++ [{ bytes := (arg.drop 9).toString.toUTF8 }] } false rest
+        go { opts with patterns := opts.patterns ++ [{ bytes := (arg.drop 9).toString.toUTF8 }] } rest
       else if arg == "--file" then
         match rest with
         | [] => .error "option '--file' requires an argument"
-        | value :: tail => go { opts with patternFiles := opts.patternFiles ++ [value] } false tail
+        | value :: tail => go { opts with patternFiles := opts.patternFiles ++ [value] } tail
       else if arg.startsWith "--file=" then
-        go { opts with patternFiles := opts.patternFiles ++ [(arg.drop 7).toString] } false rest
+        go { opts with patternFiles := opts.patternFiles ++ [(arg.drop 7).toString] } rest
       else if arg == "--max-count" then
         match rest with
         | [] => .error "option '--max-count' requires an argument"
         | value :: tail =>
           match value.toNat? with
-          | some n => go { opts with maxCount := some n } false tail
+          | some n => go { opts with maxCount := some n } tail
           | none => .error s!"invalid max count '{value}'"
       else if arg.startsWith "--max-count=" then
         let value := (arg.drop 12).toString
         match value.toNat? with
-        | some n => go { opts with maxCount := some n } false rest
+        | some n => go { opts with maxCount := some n } rest
         | none => .error s!"invalid max count '{value}'"
       else if arg.startsWith "--" then .error s!"unrecognized option '{arg}'"
-      else applyShort opts (arg.drop 1).toString.toList rest
-  applyShort (opts : GrepOptions) : List Char → List String → Except String GrepOptions
-    | [], rest => go opts false rest
-    | c :: chars, rest =>
+      else do
+        match ← applyShort opts (arg.drop 1).toString.toList with
+        | .done updated => go updated rest
+        | .needsValue flag setValue =>
+          let value :: tail := rest | throw s!"option requires an argument -- '{flag}'"
+          go (← setValue value) tail
+  applyShort (opts : GrepOptions) : List Char → Except String GrepShort
+    | [] => .ok (.done opts)
+    | c :: chars =>
       let next : Option GrepOptions := match c with
         | 'F' => some { opts with mode := .fixed }
         | 'G' => some { opts with mode := .basic }
@@ -266,22 +276,34 @@ where
         | 'r' => some { opts with recurse := true, followLinks := false }
         | 'R' => some { opts with recurse := true, followLinks := true }
         | _ => none
-      if let some updated := next then applyShort updated chars rest
+      if let some updated := next then applyShort updated chars
       else if c == 'e' || c == 'f' || c == 'm' then
-        let valueAndRest := if chars.isEmpty then
-          match rest with
-          | [] => none
-          | value :: tail => some (value, tail)
-          else some (String.ofList chars, rest)
-        match valueAndRest with
-        | none => .error s!"option requires an argument -- '{c}'"
-        | some (value, tail) =>
-          if c == 'e' then go { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] } false tail
-          else if c == 'f' then go { opts with patternFiles := opts.patternFiles ++ [value] } false tail
+        let setValue (value : String) : Except String GrepOptions :=
+          if c == 'e' then .ok { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] }
+          else if c == 'f' then .ok { opts with patternFiles := opts.patternFiles ++ [value] }
           else match value.toNat? with
-            | some n => go { opts with maxCount := some n } false tail
+            | some n => .ok { opts with maxCount := some n }
             | none => .error s!"invalid max count '{value}'"
+        if chars.isEmpty then .ok (.needsValue c setValue)
+        else GrepShort.done <$> setValue (String.ofList chars)
       else .error s!"invalid option -- '{c}'"
+
+/-- A separator preserves all flags and appends its suffix literally, in order. -/
+theorem grepParse_separator (opts : GrepOptions) (args : List String) :
+    grepParse.go opts ("--" :: args) = .ok { opts with operands := opts.operands ++ args } := rfl
+
+#guard match grepParse ["-inm2", "-e", "--", "-fpat", "old", "--", "-v", "--", "tail"] with
+  | .ok o => o.ignoreCase && o.lineNumber && o.maxCount == some 2 &&
+      o.patterns.map (·.bytes) == ["--".toUTF8] && o.patternFiles == ["pat"] &&
+      o.operands == ["old", "-v", "--", "tail"]
+  | _ => false
+#guard match grepParse ["-im", "3", "-eone", "file"] with
+  | .ok o => o.maxCount == some 3 && o.patterns.map (·.bytes) == ["one".toUTF8] &&
+      o.operands == ["file"]
+  | _ => false
+#guard match grepParse ["-if"] with
+  | .error msg => msg == "option requires an argument -- 'f'"
+  | _ => false
 
 private def grepSplitPatterns (data : ByteArray) : List GrepPattern :=
   if data.isEmpty then [] else Id.run do
