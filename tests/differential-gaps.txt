@@ -25,10 +25,6 @@ fmt/spacing-split-only [C.UTF-8] status,stderr
 fmt/spacing-split-only [C] status,stderr
 fmt/spacing-uniform [C.UTF-8] status,stderr
 fmt/spacing-uniform [C] status,stderr
-fold/columns-spaces [C.UTF-8] status,stdout,stderr
-fold/columns-spaces [C] status,stdout,stderr
-fold/wide-spaces [C.UTF-8] status,stdout,stderr
-fold/wide-spaces [C] status,stderr
 head/verbose-nul [C.UTF-8] status,stderr
 head/verbose-nul [C] status,stderr
 readlink/canonical-chain-missing-leaf [C.UTF-8] status,stdout,stderr
