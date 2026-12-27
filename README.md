@@ -435,7 +435,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `gunzip` | No | — |
 | BusyBox | `gzip` | No | — |
 | BusyBox | `halt` | No | — |
-| BusyBox | `hd` | No | — |
+| BusyBox | `hd` | Yes | Behavior cases |
 | BusyBox | `hdparm` | No | — |
 | BusyBox | `head` | Yes | GNU suite; GNU/uutils corpus; FreeBSD cases |
 | BusyBox | `hexdump` | Yes | Behavior cases |
