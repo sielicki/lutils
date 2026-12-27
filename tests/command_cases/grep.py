@@ -60,4 +60,6 @@ CASES = [
          stdin=b"key: first second\nx value\n"),
     Case("gnu", "grep", "perl-empty-alternative", ("-Po", r"(?:|abc)"),
          stdin=b"abc xyz abc\n"),
+    Case("gnu", "grep", "perl-skip-empty", ("-Po", r"a*"),
+         stdin=b"baabca\n"),
 ]

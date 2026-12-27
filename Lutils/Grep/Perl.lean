@@ -266,8 +266,12 @@ def search (program : Program) (line : ByteArray) (offset : Nat)
           checkpoints := checkpoints.push ⟨pc, pos, pos, captures⟩
           pc := pc - (back + 1)
       else
-        if (!nonempty || pos > start) && (!wholeLine || pos == line.size) &&
-            (!wholeWord || !wordAfter line pos) then return some (start, pos)
+        if (!wholeLine || pos == line.size) && (!wholeWord || !wordAfter line pos) then
+          -- With -o an empty match wins its ordered alternative, but
+          -- prints nothing. Resume at the next byte rather than retrying
+          -- later branches at this same position.
+          if nonempty && pos == start then break
+          return some (start, pos)
         failed := true
       if failed then
         let some choice := checkpoints.back? | break
