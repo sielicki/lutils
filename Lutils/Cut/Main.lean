@@ -82,9 +82,9 @@ theorem cutUnits_sublist (ranges : List CutRange) (complement : Bool) (units : L
   | cons x xs ih =>
     simp only [List.zipIdx_cons, List.filterMap_cons]
     by_cases h : cutSelected ranges start ≠ complement
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       exact .cons_cons x (ih (start + 1))
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       exact .cons x (ih (start + 1))
 
 theorem cutUnits_length_add_complement (ranges : List CutRange) (units : List α) :
