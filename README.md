@@ -377,7 +377,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `dirname` | Yes | GNU suite; uutils cases; GNU/uutils corpus; NetBSD cases |
 | BusyBox | `dmesg` | Yes | Basic case |
 | BusyBox | `dnsd` | No | — |
-| BusyBox | `dnsdomainname` | No | — |
+| BusyBox | `dnsdomainname` | Yes | Behavior cases |
 | BusyBox | `dos2unix` | No | — |
 | BusyBox | `dpkg` | No | — |
 | BusyBox | `dpkg-deb` | No | — |
@@ -405,7 +405,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `fdformat` | No | — |
 | BusyBox | `fdisk` | Yes | Basic case |
 | BusyBox | `fgconsole` | No | — |
-| BusyBox | `fgrep` | No | — |
+| BusyBox | `fgrep` | Yes | Behavior cases |
 | BusyBox | `find` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `findfs` | No | — |
 | BusyBox | `flash_eraseall` | No | — |
@@ -467,7 +467,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `ipaddr` | No | — |
 | BusyBox | `ipcalc` | No | — |
 | BusyBox | `ipcrm` | No | — |
-| BusyBox | `ipcs` | No | — |
+| BusyBox | `ipcs` | Yes | Behavior cases |
 | BusyBox | `iplink` | No | — |
 | BusyBox | `ipneigh` | No | — |
 | BusyBox | `iproute` | No | — |
@@ -479,7 +479,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `killall5` | No | — |
 | BusyBox | `klogd` | No | — |
 | BusyBox | `last` | Yes | Basic case |
-| BusyBox | `less` | No | — |
+| BusyBox | `less` | Yes | Behavior cases |
 | BusyBox | `link` | Yes | GNU/uutils corpus |
 | BusyBox | `linux32` | No | — |
 | BusyBox | `linux64` | No | — |
@@ -565,7 +565,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `pidof` | Yes | Basic case |
 | BusyBox | `ping` | No | — |
 | BusyBox | `ping6` | No | — |
-| BusyBox | `pipe_progress` | No | — |
+| BusyBox | `pipe_progress` | Yes | Behavior cases |
 | BusyBox | `pivot_root` | No | — |
 | BusyBox | `pkill` | Yes | Basic case |
 | BusyBox | `pmap` | Yes | Basic case |
@@ -582,7 +582,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `raidautorun` | No | — |
 | BusyBox | `rdate` | No | — |
 | BusyBox | `rdev` | Yes | Behavior cases |
-| BusyBox | `readahead` | No | — |
+| BusyBox | `readahead` | Yes | Behavior cases |
 | BusyBox | `readlink` | Yes | Basic case |
 | BusyBox | `readprofile` | No | — |
 | BusyBox | `realpath` | Yes | GNU/uutils corpus |
