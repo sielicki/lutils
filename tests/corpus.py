@@ -68,21 +68,49 @@ def duration_error(case: Case, elapsed: float) -> str | None:
     return None
 
 
+def utility_rows(readme: Path | None = None) -> list[tuple[str, str, str]]:
+    """Read the project inventory, including commands with no executable yet."""
+    if readme is None:
+        # Keep Bazel runfiles together even when this module is a symlink.
+        readme = Path(__file__).absolute().parents[1] / "README.md"
+    rows = []
+    seen = set()
+    status = {}
+    for line in readme.read_text().splitlines():
+        if not line.startswith("| ") or " | `" not in line:
+            continue
+        match = re.fullmatch(r"\| ([^|]+) \| `([^`]+)` \| (Yes|No) \| [^|]+ \|", line)
+        if not match:
+            raise RuntimeError(f"invalid README utility row: {line}")
+        project, util, implemented = match.groups()
+        if (project, util) in seen:
+            raise RuntimeError(f"duplicate README row for {project}/{util}")
+        if status.setdefault(util, implemented) != implemented:
+            raise RuntimeError(f"conflicting implementation status for {util}")
+        seen.add((project, util))
+        rows.append(match.groups())
+    if not rows:
+        raise RuntimeError("no utility rows found in README.md")
+    return rows
+
+
 def tracked_utilities() -> set[str]:
-    # Keep Bazel runfiles together even when the module itself is a symlink.
-    readme = Path(__file__).absolute().parents[1] / "README.md"
-    return {match.group(1) for line in readme.read_text().splitlines()
-            if (match := re.match(r"^\| [^|]+ \| `([^`]+)` \| (?:Yes|No) \|", line))}
+    return {util for _, util, _ in utility_rows()}
+
+
+def implemented_utilities() -> set[str]:
+    return {util for _, util, status in utility_rows() if status == "Yes"}
 
 
 def validate_coverage(binary: Path, corpus: list[Case]) -> None:
     registered = registered_utilities(binary)
-    tracked = tracked_utilities()
+    implemented = implemented_utilities()
     tested = {case.util for case in corpus}
-    if not registered == tracked == tested:
+    if not registered == implemented == tested:
         raise RuntimeError("utility coverage mismatch: "
                            f"registered without tests={sorted(registered-tested)}, "
-                           f"README without tests={sorted(tracked-tested)}, "
+                           f"README Yes without tests={sorted(implemented-tested)}, "
+                           f"registered without README Yes={sorted(registered-implemented)}, "
                            f"tested without applet={sorted(tested-registered)}")
 
 
@@ -249,8 +277,8 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
     from implemented_cases import implemented_cases
     out.extend(family_cases())
     out.extend(implemented_cases())
-    tracked = tracked_utilities()
-    out.extend(basic_cases(tracked - {case.util for case in out}))
+    implemented = implemented_utilities()
+    out.extend(basic_cases(implemented - {case.util for case in out}))
     return permute_locales(extend_corpus(out), locales)
 
 

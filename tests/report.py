@@ -14,23 +14,20 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import sys
 
 from command_cases import extend_corpus
 from commands import DEFAULT_BIN, command, resolve_binary
 from conformance import GNU_SCRIPTS, run_gnu
-from corpus import Case, cases, duration_error, expected_result, validate_coverage
+from corpus import Case, cases, duration_error, expected_result, utility_rows, validate_coverage
 from coverage_depth import render as render_depth, summarize
 from family_cases import family_cases
 from implemented_cases import implemented_cases
 from reference import describe_difference, execute, reference_command
 
-ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent
 SOURCES = Path(os.environ.get("LUTILS_TEST_SOURCES", "/nonexistent/lutils-test-sources"))
 FAMILIES = ("gnu", "uutils", "netbsd", "freebsd", "behavior", "basic", "imported", "suite")
-ROW = re.compile(r"^\| ([^|]+) \| `([^`]+)` \| (Yes|No) \| ([^|]+) \|$")
 
 
 def check_case(case: Case, binary: Path) -> bool:
@@ -139,17 +136,7 @@ def case_key(case: Case) -> tuple:
 
 def render(counts: dict, suite_cases: dict[str, int],
            locale_counts: dict[str, list[int]]) -> str:
-    rows = []
-    for line in (ROOT / "README.md").read_text().splitlines():
-        match = ROW.match(line)
-        if match:
-            rows.append(match.groups()[:3])
-    if not rows:
-        raise RuntimeError("no utility rows found in README.md")
-    tracked_lines = [line for line in (ROOT / "README.md").read_text().splitlines()
-                     if line.startswith("| ") and " | `" in line]
-    if len(rows) != len(tracked_lines):
-        raise RuntimeError("README utility table has a row that report.py cannot parse")
+    rows = utility_rows()
     totals = [0, 0]
     for util in counts:
         for passed, total in counts[util].values():

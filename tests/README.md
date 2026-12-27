@@ -18,7 +18,12 @@ Remove the entry when fixing a case. Timeouts, signals and broken references
 always fail. The unfiltered CLI run is strict unless passed
 `--known-failures tests/known-failures.txt`.
 
-Each command has a Bazel test for its complete reference matrix. On Linux run
+The README tracks planned commands alongside implemented ones. Only names
+marked `Yes` receive baseline cases and require executables. CI checks
+that the implemented names, built commands and tested commands match.
+The full report includes the `No` rows as untested.
+
+Each implemented command has a Bazel test for its reference matrix. On Linux run
 
 ```sh
 nix develop --command bazel test //:basenc_test --test_output=all
