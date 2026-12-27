@@ -182,7 +182,7 @@ Result compress_bytes(void *lib, Filter filter, Bytes source) noexcept {
 extern "C" Result lu_tar_filter(Arg input, uint8_t codec, uint8_t encode) noexcept {
     Bytes source{lean_sarray_cptr(input), lean_sarray_size(input)};
     if (!encode && codec == 1) return gunzip(source);
-    static const char *filters[] = {"none", "gzip", "bzip2", "xz", "zstd"};
+    static const char *filters[] = {"none", "gzip", "bzip2", "xz", "zstd", "lzma"};
     if (!codec || codec >= sizeof filters / sizeof filters[0]) return failure("unknown filter");
     std::unique_ptr<void, int (*)(void *)> lib(
         dlopen("libarchive.so.13", RTLD_NOW | RTLD_LOCAL), dlclose);
