@@ -31,8 +31,11 @@ def runCp : Applet := fun prog args => do
         | "timestamps" => attrs := { attrs with timestamps := enabled }
         | "links" => attrs := { attrs with hardLinks := if enabled then some hardLinks else none }
         | "all" =>
-            attrs := { attrs with mode := enabled, owner := enabled, timestamps := enabled,
-                       hardLinks := if enabled then some hardLinks else none }
+            attrs := { attrs with
+              mode := enabled
+              owner := enabled
+              timestamps := enabled
+              hardLinks := if enabled then some hardLinks else none }
         | _ =>
             reportError prog s!"unsupported attribute '{name}'"
             return exitFail
