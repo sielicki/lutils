@@ -1,7 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.FileStat
 import Lutils.Shared.Filesystem
+import Lutils.Shared.Glob
 import Lutils.Shared.Path
+import Lutils.Shared.Regex
 
 namespace Lutils.Find
 
@@ -26,16 +28,6 @@ def targetMetadata (path : FilePath) : IO IO.FS.Metadata := do
   | .error (.noFileOrDirectory ..) | .error (.inappropriateType _ 20 _) => path.symlinkMetadata
   | .error e => throw e
 
-@[extern "lu_find_glob"] private opaque glob (pattern path : @& String)
-    (insensitive : Bool) : IO Bool
-
-private opaque RegexImpl : NonemptyType.{0}
-private def Regex := RegexImpl.type
-private instance : Nonempty Regex := RegexImpl.property
-
-@[extern "lu_find_compile"] private opaque compile (pattern : @& String)
-    (insensitive : Bool) : IO Regex
-@[extern "lu_find_match"] private opaque matchPath (regex : @& Regex) (path : @& String) : IO Bool
 @[extern "lu_find_access"] private opaque accessible (path : @& String) (mode : UInt8) : IO Bool
 
 /-- Keep physical and dangling links on the lstat path, including under -L. -/
@@ -60,19 +52,29 @@ private def emacsPattern (raw : String) : String := Id.run do
     out := out.push c
   return if escaped then out.push '\\' else out
 
+#guard match PosixRegex.compile (emacsPattern "lib/.*\\.\\(so\\|a\\)") true true with
+  | .ok re => re.matches "lib/x.SO".toUTF8 && re.matches "lib/x.a".toUTF8 &&
+      !re.matches "a/lib/x.a".toUTF8 && !re.matches "lib/x.so.1".toUTF8
+  | .error _ => false
+
 def patternTest (op raw : String) (extended : Bool) : IO Test := do
   let insensitive := op.startsWith "-i"
   if op.endsWith "lname" then
+    let pattern := Glob.compile raw insensitive
     return fun e => do
       if e.md.type != .symlink then return false
       let some target := String.fromUTF8? (← Filesystem.readLinkBytes e.path.toString)
         | throw (IO.userError "expected UTF-8 link target")
-      glob raw target insensitive
+      return pattern.matches target.toUTF8
   if op.endsWith "regex" then
-    let regex ← compile (if extended then raw else emacsPattern raw) insensitive
-    return fun e => matchPath regex e.path.toString
+    let pattern := if extended then raw else emacsPattern raw
+    let regex ← IO.ofExcept (PosixRegex.compile pattern true insensitive)
+    return fun e => pure (regex.matches e.path.toString.toUTF8)
   let full := op.endsWith "path" || op.endsWith "wholename"
-  return fun e => glob raw (if full then e.path.toString else baseNameOf e.path.toString) insensitive
+  let pattern := Glob.compile raw insensitive
+  return fun e =>
+    let name := if full then e.path.toString else baseNameOf e.path.toString
+    pure (pattern.matches name.toUTF8)
 
 def kindTest (raw : String) (alternate : Bool) : IO Test := do
   let kinds ← (raw.splitOn ",").mapM fun s => do

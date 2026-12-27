@@ -208,10 +208,4 @@ def launch (request : Launch) (args : List String) : IO Unit := do
   | .nohup => execNohup cmd
   | .chroot dir => execChroot dir cmd
 
-@[extern "lu_access_acl"] opaque accessAcl (path spec : @& String) : IO String
-
-def replaceAcl (spec : String) (paths : List String) : IO Unit := do
-  if spec.isEmpty || spec.startsWith "-" then invalid "expected a complete access ACL"
-  forPaths paths fun path => discard (accessAcl path spec)
-
 end Lutils.Posix
