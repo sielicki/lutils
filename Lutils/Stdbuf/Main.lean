@@ -9,10 +9,41 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
-private structure BufferModes where
-  input : Option String := none
-  output : Option String := none
-  error : Option String := none
+namespace Stdbuf
+
+abbrev Size := Fin UInt64.size
+
+inductive OutputMode where
+  | line
+  | bytes (size : Size)
+
+def OutputMode.render : OutputMode → String
+  | .line => "L"
+  | .bytes n => toString n.val
+
+structure Modes where
+  input : Option Size := none
+  output : Option OutputMode := none
+  error : Option OutputMode := none
+
+structure Command where
+  modes : Modes
+  cmd : String
+  args : List String
+
+inductive Error where
+  | invalidOption (arg : String)
+  | missingValue (arg : String)
+  | invalidMode (value : String)
+  | noMode
+  | missingOperand
+
+def Error.message : Error → String
+  | .invalidOption arg => s!"invalid option '{arg}'"
+  | .missingValue arg => s!"missing argument for '{arg}'"
+  | .invalidMode value => s!"invalid mode '{value}'"
+  | .noMode => "you must specify a buffering mode option"
+  | .missingOperand => "missing operand"
 
 private def bufferMultiplier (unit : List Char) : Option Nat := do
   let letter :: ending := unit | return 1
@@ -25,45 +56,83 @@ private def bufferMultiplier (unit : List Char) : Option Nat := do
     | _ => none
   return base ^ (index + 1)
 
-private def parseBufferSize (s : String) : Option String := do
+def checkedSize (bytes : Nat) : Option Size :=
+  if h : bytes < UInt64.size then some ⟨bytes, h⟩ else none
+
+/-- Overflow is rejected, so an accepted suffix product is never truncated. -/
+theorem checkedSize_exact (bytes : Nat) (size : Size) :
+    checkedSize bytes = some size ↔ bytes = size.val := by
+  unfold checkedSize
+  rcases size with ⟨n, hn⟩
+  split <;> simp <;> omega
+
+private def parseBufferSize (s : String) : Option Size := do
   let (digits, unit) := s.toList.span Char.isDigit
   let value ← if digits.isEmpty && !unit.isEmpty then some 1 else (String.ofList digits).toNat?
   let multiplier ← bufferMultiplier unit
-  let bytes := value * multiplier
-  if bytes > UInt64.size - 1 then none else some (toString bytes)
+  checkedSize (value * multiplier)
+
+private inductive Stream where
+  | input | output | error
+
+private def setMode (m : Modes) (stream : Stream) (value : String) : Except Error Modes := do
+  let bytes : Except Error Size := match parseBufferSize value with
+    | some n => .ok n
+    | none => .error (.invalidMode value)
+  let output : Except Error OutputMode :=
+    if value == "L" then .ok OutputMode.line else OutputMode.bytes <$> bytes
+  match stream with
+  | .input => return { m with input := some (← bytes) }
+  | .output => return { m with output := some (← output) }
+  | .error => return { m with error := some (← output) }
+
+def Modes.configured (m : Modes) : Bool :=
+  m.input.isSome || m.output.isSome || m.error.isSome
+
+private def finish (m : Modes) (rest : List String) : Except Error Command :=
+  if m.configured then
+    match rest with
+    | cmd :: tail => .ok ⟨m, cmd, tail⟩
+    | [] => .error .missingOperand
+  else .error .noMode
 
 /-- Stop at the first operand so the child receives all its arguments unchanged. -/
-private def parseStdbuf (args : List String) : IO (BufferModes × String × List String) := do
-  let mut modes : BufferModes := {}
-  let mut rest := args
-  while !rest.isEmpty do
-    let arg := rest.headD ""
-    if arg == "--" then
-      rest := rest.drop 1
-      break
-    if arg == "-" || !arg.startsWith "-" then break
-    let names := [("-i", "--input"), ("-o", "--output"), ("-e", "--error")]
-    let some (short, long) := names.find? (fun (s, l) =>
+def parse (args : List String) (m : Modes := {}) : Except Error Command :=
+  match args with
+  | [] => finish m []
+  | "--" :: rest => finish m rest
+  | arg :: rest => do
+    if arg == "-" || !arg.startsWith "-" then return ← finish m args
+    let names := [("-i", "--input", Stream.input), ("-o", "--output", Stream.output),
+                  ("-e", "--error", Stream.error)]
+    let some (short, long, stream) := names.find? (fun (s, l, _) =>
         arg.startsWith s || arg == l || arg.startsWith (l ++ "="))
-      | throw (IO.userError s!"invalid option '{arg}'")
-    rest := rest.drop 1
-    let mut value := ""
+      | throw (Error.invalidOption arg)
     if arg == short || arg == long then
-      let next :: tail := rest | throw (IO.userError s!"missing argument for '{arg}'")
-      value := next
-      rest := tail
-    else
-      value := (arg.drop (if arg.startsWith short then 2 else long.length + 1)).copy
-    let mode := if value == "L" && short != "-i" then some "L" else parseBufferSize value
-    let some normalized := mode | throw (IO.userError s!"invalid mode '{value}'")
-    match short with
-    | "-i" => modes := { modes with input := some normalized }
-    | "-o" => modes := { modes with output := some normalized }
-    | _ => modes := { modes with error := some normalized }
-  if modes.input.isNone && modes.output.isNone && modes.error.isNone then
-    throw (IO.userError "you must specify a buffering mode option")
-  let cmd :: tail := rest | throw (IO.userError "missing operand")
-  return (modes, cmd, tail)
+      let value :: tail := rest | throw (Error.missingValue arg)
+      return ← parse tail (← setMode m stream value)
+    let value := (arg.drop (if arg.startsWith short then 2 else long.length + 1)).copy
+    parse rest (← setMode m stream value)
+
+theorem parse_separator (m : Modes) (h : m.configured = true) (cmd : String) (args : List String) :
+    parse ("--" :: cmd :: args) m = .ok ⟨m, cmd, args⟩ := by
+  change finish m (cmd :: args) = _
+  simp [finish, h]
+
+#guard (parseBufferSize "18446744073709551615").map Fin.val == some 18446744073709551615
+#guard (parseBufferSize "16EiB").isNone
+#guard (parseBufferSize "0QB").map Fin.val == some 0
+#guard match parse ["-i", "1KiB", "--output=L", "-o2kB", "-eL", "cmd", "--", "-iL"] with
+  | .ok c => c.modes.input.map Fin.val == some 1024 &&
+      c.modes.output.map OutputMode.render == some "2000" &&
+      c.modes.error.map OutputMode.render == some "L" && c.args == ["--", "-iL"]
+  | _ => false
+#guard match parse ["-iL", "cmd"] with
+  | .error (.invalidMode "L") => true
+  | _ => false
+example : parse [] = .error .noMode := rfl
+
+end Stdbuf
 
 /-- Look only in system installation directories, independent of PATH and cwd. -/
 private def stdbufLibrary : IO String := do
@@ -75,13 +144,15 @@ private def stdbufLibrary : IO String := do
         if md.type == .file then return path.toString
   throw (IO.userError "system libstdbuf.so is unavailable")
 
-private def runBuffered (prog : String) (modes : BufferModes) (cmd : String)
-    (args : List String) : IO UInt32 := do
+private def runBuffered (prog : String) (command : Stdbuf.Command) : IO UInt32 := do
+  let ⟨modes, cmd, args⟩ := command
   let helper ← stdbufLibrary
   let inherited := (← IO.getEnv "LD_PRELOAD").getD ""
   let preload := if inherited.isEmpty then helper else inherited ++ ":" ++ helper
-  let env := #[("LD_PRELOAD", some preload), ("_STDBUF_I", modes.input),
-               ("_STDBUF_O", modes.output), ("_STDBUF_E", modes.error)]
+  let env := #[("LD_PRELOAD", some preload),
+               ("_STDBUF_I", modes.input.map (fun size => toString size.val)),
+               ("_STDBUF_O", modes.output.map Stdbuf.OutputMode.render),
+               ("_STDBUF_E", modes.error.map Stdbuf.OutputMode.render)]
   try
     let child ← IO.Process.spawn { cmd, args := args.toArray, env }
     child.wait
@@ -94,8 +165,11 @@ def runStdbuf : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "stdbuf [-i MODE] [-o MODE] [-e MODE] COMMAND [ARG]..."
       (args.take 1) then return code
   try
-    let (modes, cmd, tail) ← parseStdbuf args
-    runBuffered prog modes cmd tail
+    match Stdbuf.parse args with
+    | .error e =>
+      reportError prog e.message
+      return 125
+    | .ok c => runBuffered prog c
   catch e =>
     reportError prog (describeError e)
     return 125
