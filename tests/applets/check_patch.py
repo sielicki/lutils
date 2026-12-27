@@ -59,6 +59,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ([], creation),
         ([], creation.replace(b"text", b"dangling")),
         ([], creation.replace(b"text", b"new")[:-2]),
+        (["-p1"], creation.replace(b"text", b'"b/quoted"')),
+        ([], creation.replace(b"text", b"hidden\r")),
         ([], edit("leaf")),
         (["-p0"], edit("parent/text")),
         (["parent/text"], valid),

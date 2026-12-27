@@ -33,6 +33,11 @@ def lines (bytes : ByteArray) : Except String (List String) := do
   return (text.dropEnd 1).copy.splitOn "\n"
 
 private def pathParts (raw : String) (strip : Option Nat) : Except String (List String) := do
+  -- Stripping a quoted path could discard its opening quote and select a
+  -- different file. Reject unsupported labels before removing any prefix.
+  if raw.startsWith "\"" || raw.startsWith "'" ||
+      raw.toList.any (fun c => c.toNat < 32 || (127 ≤ c.toNat && c.toNat < 160)) then
+    throw "unsupported patch filename"
   let parts := raw.splitOn "/"
   if raw.startsWith "/" || parts.contains ".." || parts.contains "" then throw "unsafe patch path"
   let kept := parts.drop (strip.getD (parts.length - 1))
@@ -137,6 +142,11 @@ def execute (job : Plan) (dryRun : Bool) : IO Unit :=
   | .ok _ => false
 #guard (pathParts "a/path/text" (some 1)).toOption == some ["path", "text"]
 #guard (pathParts "a/../text" (some 1)).toOption.isNone
+#guard (pathParts "\"a/dir/file\"" (some 1)).toOption.isNone
+#guard (pathParts "b/file\r" (some 1)).toOption.isNone
+#guard ((plan ⟨some 1, none, "-", false⟩
+    "--- a/file\told time\n+++ b/file\tnew time\n".toUTF8).toOption.map Plan.parts) ==
+  some ["file"]
 #guard (lines "missing newline".toUTF8).toOption.isNone
 
 end Patch
