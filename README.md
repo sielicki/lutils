@@ -658,7 +658,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `sv` | No | — |
 | BusyBox | `svc` | No | — |
 | BusyBox | `svlogd` | No | — |
-| BusyBox | `svok` | No | — |
+| BusyBox | `svok` | Yes | Behavior cases |
 | BusyBox | `swapoff` | No | — |
 | BusyBox | `swapon` | No | — |
 | BusyBox | `switch_root` | No | — |
