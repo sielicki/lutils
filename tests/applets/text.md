@@ -16,7 +16,7 @@ as UTF-8 using the repository's fallback for malformed data.
 - `fold -w WIDTH` tracks Unicode column widths, tabs, CR and backspace. `-b` counts bytes.
   `-s` or `--spaces` breaks after the last blank that fits and keeps the blank.
 
-- `nl` supports nonblank, all or no numbering and custom width, separator, start and increment.
+- `nl` numbers all lines, nonblank lines, no lines or lines matching a basic regular expression (`-b pBRE`). It supports left alignment (`-n ln`), right alignment (`-n rn`), zero padding (`-n rz`) and custom width, separator, start and increment.
 - `pr` provides single-column pages with simple titles and numbering, `-t`, `-d`, `-f` and page length.
 - `more` streams redirected input before named files, with file headers for multiple inputs. Terminal paging is pending.
 
