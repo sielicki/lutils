@@ -645,7 +645,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `slattach` | No | — |
 | BusyBox | `sleep` | Yes | GNU/uutils corpus; Behavior cases |
 | BusyBox | `smemcap` | No | — |
-| BusyBox | `softlimit` | No | — |
+| BusyBox | `softlimit` | Yes | Behavior cases |
 | BusyBox | `sort` | Yes | GNU/uutils corpus |
 | BusyBox | `split` | Yes | Basic case |
 | BusyBox | `ssl_client` | No | — |
