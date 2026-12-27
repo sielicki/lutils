@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Usage: diff [-ibwBZqr] [-u|-U N|-c|-C N] [-L NAME]... [-I REGEXP]... [-x GLOB]... FILE1 FILE2 -/
 import Lutils.Diff.Options
-import Lutils.Shared.Calendar
+import Lutils.Shared.DateFormat
+import Lutils.Shared.Locale
 
 namespace Lutils
 
@@ -158,11 +159,21 @@ private def diffFile (a b : String) (opts : Diff.Options) (heading : String) : I
   else
     if !heading.isEmpty then IO.println s!"diff {heading} {a} {b}"
     if opts.style != .normal then
+      -- GNU context headers use the traditional timestamp only in the C locale.
+      let traditional ←
+        if opts.style == .context && opts.labels.length < 2 then do
+          let locale := selectLocale [← IO.getEnv "LC_ALL", ← IO.getEnv "LC_TIME", ← IO.getEnv "LANG"]
+          pure (locale == "C" || locale == "POSIX")
+        else pure false
       let label := fun (name : String) (i : Nat) => do
         if let some s := opts.labels[i]? then return s
         if name == "-" then return name
         let timestamp := (← (FilePath.mk name).metadata).modified
-        return name ++ "\t" ++ Calendar.fileTime timestamp
+        let stamp ←
+          if traditional then
+            IO.ofExcept (formatDate timestamp.sec "" (dateFormat% "%a %b %e %T %Y"))
+          else pure (Calendar.fileTime timestamp)
+        return name ++ "\t" ++ stamp
       let original ← label a 0
       let revised ← label b 1
       if opts.style == .context then putStr s!"*** {original}\n--- {revised}\n"
