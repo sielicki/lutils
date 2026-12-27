@@ -3,7 +3,7 @@
 import Lutils.Shared.Common
 import Lutils.Shared.Locale
 import Lutils.Shared.ProofGuard
-import UnicodeBasic
+import Lutils.Wc.ZeroWidth
 
 namespace Lutils
 
@@ -237,9 +237,7 @@ theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
 private def wcUnicodeWidth (c : Nat) : Nat :=
   if c < 32 || (c >= 0x7f && c < 0xa0) then 0
   else if c < 0x7f then 1
-  else if Unicode.GeneralCategory.isNonspacingMark (Char.ofNat c) ||
-      Unicode.GeneralCategory.isEnclosingMark (Char.ofNat c) ||
-      Unicode.GeneralCategory.isFormat (Char.ofNat c) then 0
+  else if wcZeroCellCategory c then 0
   else if c >= 0x1100 && (
       c <= 0x115f || c == 0x2329 || c == 0x232a ||
       (c >= 0x2e80 && c <= 0xa4cf) ||
@@ -262,6 +260,10 @@ private theorem wcUnicodeWidth_le_two (c : Nat) : wcUnicodeWidth c ≤ 2 := by
     · split
       · omega
       · split <;> omega
+
+#guard wcUnicodeWidth 0x00ad == 0 && wcUnicodeWidth 0x0903 == 1
+#guard wcUnicodeWidth 0x3099 == 0 && wcUnicodeWidth 0x309b == 2
+#guard wcUnicodeWidth 0xe01ef == 0 && wcUnicodeWidth 0xe01f0 == 1
 
 /-- The text scan keeps only a decoder, counters, and the current line width. -/
 structure WcTextState where
@@ -388,6 +390,8 @@ def wcWidthChunk (locale : WcLocale) (state : WcWidthState)
       decoder := next
       if let some c := scalar then column := column + wcUnicodeWidth c
   return { column := column, maximum := max maximum column, decoder := decoder }
+
+#guard (wcWidthChunk .utf8 {} "e\u0301\u20dd\u200d界".toUTF8).maximum == 3
 
 private def wcWidthFile (locale : WcLocale) (file : String) : IO WcCounts := do
   let transducer : ByteStreamTransducer WcWidthState WcCounts :=

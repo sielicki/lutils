@@ -175,12 +175,6 @@ def launch (op option : String) (args : List String) : IO Unit := do
 
 @[extern "lu_terminal"] opaque terminal (op : @& String) : IO String
 
-@[extern "lu_access_acl"] opaque accessAcl (path spec : @& String) : IO String
-
-def replaceAcl (spec : String) (paths : List String) : IO Unit := do
-  if spec.isEmpty || spec.startsWith "-" then invalid "expected a complete access ACL"
-  forPaths paths fun path => discard (accessAcl path spec)
-
 @[extern "lu_account_shell"] opaque accountShell (mode name cmd : @& String) : IO Unit
 
 end Lutils.Posix
