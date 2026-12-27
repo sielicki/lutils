@@ -206,7 +206,6 @@ def lutils_binaries(modules, libraries, applets):
             "native/filesystem.c",
             "native/find.c",
             "native/process.c",
-            "native/regex.c",
             "native/shred.c",
             "native/timestamps.c",
         ],
