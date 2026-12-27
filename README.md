@@ -54,6 +54,12 @@ multiple projects share one folder. `[` uses `Lutils/Bracket`.
 For OS functions missing from Lean IO, [native/posix.c](native/posix.c)
 provides bindings to the host C library and Linux services.
 
+For example, [basenc](Lutils/Basenc/Main.lean) shares its
+[option parser](Lutils/Shared/BaseCommand.lean) and
+[codecs](Lutils/Shared/BaseEncoding.lean) with `base32` and `base64`.
+The [alphabet tests](tests/command_cases/basenc.py) use bytes that encode
+as `+///` in Base64 and `-___` in Base64URL.
+
 ## Supported operations
 
 All tracked commands have an implementation. Many support a subset of
