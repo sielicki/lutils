@@ -6,7 +6,7 @@ executable and a fixed entry point.
 
 ## Build on Linux
 
-Install Bazelisk as `bazel`, a system C compiler and Linux development headers.
+Install Bazelisk as `bazel`, system C and C++ compilers and Linux development headers.
 Bazel downloads the pinned Lean SDK and source dependencies. To build only
 `cat` and the modules it imports, run
 
@@ -23,10 +23,10 @@ The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
 The [Bazel rules](bazel/lean.bzl) invoke `lean` and `leanc` directly.
 They share module outputs across targets and link each executable separately.
 The [module definition](MODULE.bazel) pins the Linux and macOS SDKs and Lean source
-archives. The native helpers use the host C compiler. Remote execution is
-unsupported.
+archives. Native bindings use the host C compiler and, for tar, C++26
+with a C++23 fallback. Remote execution is unsupported.
 
-For another target, run `bazel build //:c_sources` and use its C compiler
+For another target, run `bazel build //:c_sources` and use its compilers
 and Lean runtime. See the [cross-compilation instructions](docs/portability.md)
 for the archive layout and the status of each platform.
 

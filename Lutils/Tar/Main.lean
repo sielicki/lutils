@@ -51,8 +51,23 @@ private def tarDisplayName (name : String) : String := Id.run do
       else out := out.push c
   return out
 
-@[extern "lu_tar_member"] private opaque tarMember (name target : @& String)
+-- Keep the operation independent of the USTAR tag. The two directory
+-- operations have different ownership and metadata rules.
+private inductive TarOperation where
+  | file | hardLink | symlink | directory | finishDirectory
+  deriving BEq
+
+@[extern "lu_tar_member"] private opaque tarMemberRaw (name target : @& String)
     (contents : @& ByteArray) (mode : UInt32) (mtime : UInt64) (kind : UInt8) : IO Bool
+
+private def tarMember (name target : String) (contents : ByteArray)
+    (mode : UInt32) (mtime : UInt64) (op : TarOperation) : IO Bool :=
+  tarMemberRaw name target contents mode mtime (match op with
+    | .file => 0
+    | .hardLink => 1
+    | .symlink => 2
+    | .directory => 3
+    | .finishDirectory => 4)
 
 private def checkTarName (name : String) : IO Unit := do
   if name.isEmpty || name.startsWith "/" || name.contains '\\' ||
@@ -114,7 +129,7 @@ private def readTar (opts : Tar.Options) (data : ByteArray) : IO Unit := do
   let mut missing := opts.names
   let mut overrides : TarOverrides := {}
   let mut dirs : List (String × UInt32 × UInt64) := []
-  let mut links : Array (String × String × UInt8) := #[]
+  let mut links : Array (String × String × TarOperation) := #[]
   let mut extracted : Std.HashMap String UInt8 := {}
   repeat
     if offset + 512 > data.size then throw (IO.userError "truncated tar header")
@@ -158,26 +173,26 @@ private def readTar (opts : Tar.Options) (data : ByteArray) : IO Unit := do
       throw (IO.userError "empty member name")
     if tag == 49 || tag == 50 then
       let value := target.getD (← checkedTarText header 157 100)
-      links := links.push (path, value, tag - 48)
+      links := links.push (path, value, if tag == 49 then .hardLink else .symlink)
       continue
     let mode := (← tarOctal (← tarText header 100 8)).toUInt32
     let stamp := (← tarOctal (← tarText header 136 12)).toUInt64
     if tag == 53 then
-      if ← tarMember path "" ByteArray.empty mode stamp 5 then
+      if ← tarMember path "" ByteArray.empty mode stamp .directory then
         dirs := (path, mode, stamp) :: dirs
     else
-      discard <| tarMember path "" (data.extract start (start + length)) mode stamp 0
+      discard <| tarMember path "" (data.extract start (start + length)) mode stamp .file
     extracted := extracted.insert path tag
   if let first :: _ := missing then throw (IO.userError s!"{first}: not in archive")
   -- No archive-provided symlink can redirect the extraction of a regular file.
   for (name, target, kind) in links do
-    let resolved ← if kind == 1 then tarPath target else tarLinkTarget name target
+    let resolved ← if kind == .hardLink then tarPath target else tarLinkTarget name target
     unless extracted.contains resolved do
       throw (IO.userError s!"{name}: link target was not extracted")
-    let target := if kind == 1 then resolved else target
+    let target := if kind == .hardLink then resolved else target
     discard <| tarMember name target ByteArray.empty 0 0 kind
   for (name, mode, stamp) in dirs do
-    discard <| tarMember name "" ByteArray.empty mode stamp 6
+    discard <| tarMember name "" ByteArray.empty mode stamp .finishDirectory
 
 def runTar : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "tar -c|-x|-t [-f ARCHIVE] [MEMBER]..." args then return code
@@ -193,8 +208,8 @@ def runTar : Applet := fun prog args => do
         if opts.archive == "-" then writeStdout data else IO.FS.writeBinFile file data
       else
         let bytes ← if opts.archive == "-" then readStdinBytes else IO.FS.readBinFile file
-        let codec := if opts.codec == 0 then Tar.compression bytes else opts.codec
-        let data ← if codec == 0 then pure bytes else Tar.filterBytes bytes codec false
+        let codec := if opts.codec == .raw then Compression.detect bytes else opts.codec
+        let data ← codec.apply bytes false
         readTar opts data
     finally
       if opts.directory.isSome then IO.Process.setCurrentDir cwd
