@@ -44,7 +44,7 @@ private def factor (s : String) : Option Nat := do
         | [] | ['i', 'B'] => some 1024
         | ['B'] => some 1000
         | _ => none
-      return base ^ (index + 1)
+      pure (base ^ (index + 1))
   return n * scale
 
 def quantity (s : String) : Option Nat := do
