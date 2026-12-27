@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Common
 import Lutils.Shared.CopyFile
+import Lutils.Shared.PipeReader
 
 namespace Lutils
 namespace Dd
@@ -122,13 +123,13 @@ theorem refuse_input_alias (source target : CopyFile.Stat)
 
 @[extern "lu_dd_open"] private opaque openOutput (path : @& String) (create : Bool) : IO UInt32
 @[extern "lu_dd_position"] private opaque position (fd : UInt32) (bytes : UInt64) (trim : Bool) : IO Unit
-@[extern "lu_dd_read"] private opaque readOnce (fd size : UInt32) : IO ByteArray
 
+/-- Count short reads as individual input records unless fullblock was requested. -/
 private def readRecord (input : UInt32) (opts : Options) : IO ByteArray := do
-  let mut block ← readOnce input opts.inputSize.toUInt32
+  let mut block ← Descriptor.readOnce input opts.inputSize.toUInt32
   if !opts.fullblock || block.isEmpty then return block
   while block.size < opts.inputSize do
-    let part ← readOnce input (opts.inputSize - block.size).toUInt32
+    let part ← Descriptor.readOnce input (opts.inputSize - block.size).toUInt32
     if part.isEmpty then break
     block := block.fastAppend part
   return block

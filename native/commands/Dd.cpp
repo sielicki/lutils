@@ -24,20 +24,3 @@ extern "C" lean_obj_res lu_dd_position(uint32_t fd, uint64_t bytes, uint8_t trim
     if (trim && ::ftruncate(fd, offset)) return lutils::io_error();
     return lutils::io_done();
 }
-
-// Buffered stdio hides short reads from pipes. Each read is a distinct
-// input record unless Lean requests more bytes for iflag=fullblock.
-extern "C" lean_obj_res lu_dd_read(uint32_t fd, uint32_t size) noexcept {
-    auto bytes = lean_alloc_sarray(1, 0, size);
-    ssize_t n;
-    do {
-        n = ::read(fd, lean_sarray_cptr(bytes), size);
-    } while (n < 0 && errno == EINTR);
-    if (n < 0) {
-        int error = errno;
-        lean_dec(bytes);
-        return lutils::io_error(error);
-    }
-    lean_sarray_set_size(bytes, static_cast<size_t>(n));
-    return lean_io_result_mk_ok(bytes);
-}
