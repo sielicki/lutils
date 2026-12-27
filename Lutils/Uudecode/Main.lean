@@ -2,13 +2,11 @@
 import Batteries.Data.Except
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Cli
+import Lutils.Shared.CopyFile
 import Lutils.Shared.ProofGuard
 import Lutils.Shared.TextApplet
 
 namespace Lutils
-
-@[extern "lu_install_new"] private opaque saveDecoded (src dest : @& String)
-    (mode : UInt32) (timestampsFrom : @& String) : IO Unit
 
 namespace Uudecode
 
@@ -156,10 +154,7 @@ def runUudecode : Applet := TextApplet.run "uudecode [-o OUTFILE] [INFILE]" fun 
   if Uudecode.stdoutTarget output.target then writeStdout output.data
   else
     -- Apply permissions via the descriptor. Never replace an existing output path.
-    IO.FS.withTempDir fun dir => do
-      let staged := dir / "decoded"
-      IO.FS.writeBinFile staged output.data
-      saveDecoded staged.toString output.target output.mode ""
+    CopyFile.save output.target output.mode output.data
   return exitOk
 
 /-- Standalone entry point for `uudecode`. -/

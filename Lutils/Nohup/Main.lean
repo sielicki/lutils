@@ -6,7 +6,7 @@ namespace Lutils
 
 open Posix
 
-def runNohup : Applet := command "nohup COMMAND..." (launch "nohup" "")
+def runNohup : Applet := command "nohup COMMAND..." (launch .nohup)
 
 /-- Standalone entry point for `nohup`. -/
 abbrev NohupApplet := AppletTag "nohup" runNohup

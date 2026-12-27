@@ -1,9 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.FileStat
 import Lutils.Shared.Walk
 
 namespace Lutils
-
-@[extern "lu_du_blocks"] private opaque allocatedBlocks (path : @& String) : IO UInt64
 
 namespace Du
 
@@ -77,7 +76,7 @@ def runDu : Applet := fun prog args => do
       let total ← IO.mkRef 0
       walkEntries root fun path md => do
         let size ← match mode with
-          | .allocated => UInt64.toNat <$> allocatedBlocks path.toString
+          | .allocated => FileStat.blocks <$> FileStat.read path.toString false
           | _ => pure (Du.apparentBytes md.type md.byteSize.toNat)
         total.modify (· + size)
       let n ← total.get
