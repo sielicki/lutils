@@ -92,7 +92,7 @@ def applet_tests(applets):
     differential = [":grep_differential"]
     fuzz = []
     for command in applets:
-        target = "bracket" if command == "[" else command
+        target = {"[": "bracket", "[[": "double_bracket"}.get(command, command)
         case_file = "tests/command_cases/" + target + ".py"
         inputs = common + ([case_file] if case_file in extra else [])
         tags = ["no-remote-exec"] + ([] if command in _CACHEABLE else ["external"])

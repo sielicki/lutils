@@ -235,7 +235,7 @@ def lutils_binaries(modules, libraries, applets):
 
     commands = []
     for command, (module, tag) in applets.items():
-        target = "bracket" if command == "[" else command
+        target = {"[": "bracket", "[[": "double_bracket"}.get(command, command)
         _lean_binary(
             name = target,
             module = ":" + module,
