@@ -605,8 +605,8 @@ private def wcInputs (source : WcSource) (unicode : Bool) : IO WcInputs := do
     catch e =>
       throw (IO.userError s!"cannot open {shellQuotePath path unicode} for reading: {describeError e}")
     -- A buffered read on a FIFO can block while the producer waits for output.
-    let mut reader : DelimitedReader := { handle, terminator := 0,
-      chunkSize := if regular.isSome then 65536 else 1 }
+    let mut reader : DelimitedReader :=
+      { handle, terminator := 0, chunkSize := if regular.isSome then 65536 else 1 }
     let some md := regular | return .stream label reader
     if md.byteSize > 10 * 1024 * 1024 then return .stream label reader
     let mut names : Array (Except String String) := #[]
