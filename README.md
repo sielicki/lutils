@@ -668,7 +668,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `tac` | Yes | GNU/uutils corpus |
 | BusyBox | `tail` | Yes | GNU/uutils corpus; FreeBSD cases |
 | BusyBox | `tar` | Yes | Behavior cases |
-| BusyBox | `taskset` | No | — |
+| BusyBox | `taskset` | Yes | Behavior cases |
 | BusyBox | `tc` | No | — |
 | BusyBox | `tcpsvd` | No | — |
 | BusyBox | `tee` | Yes | GNU/uutils corpus |
