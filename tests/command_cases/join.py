@@ -2,6 +2,7 @@
 """Reference cases for join field selection and matching sorted records."""
 
 from command_cases import coreutils
+from corpus import Case
 
 
 CASES = [
@@ -28,4 +29,34 @@ CASES = [
                       ("right", b"aa\nb\nbb\n"))),
     *coreutils("join", "empty-right", ("left", "right"),
                files=(("left", b"a one\na two\n"), ("right", b""))),
+]
+
+
+ORDERED = (("a", b"a 1\nb 2\n"), ("b", b"b 3\nc 4\n"))
+
+CASES += [
+    *coreutils("join", "include-left", ("-a1", "a", "b"), files=ORDERED),
+    *coreutils("join", "only-unmatched-right", ("-v2", "a", "b"), files=ORDERED),
+    *coreutils("join", "outer-auto", ("-a1", "-a2", "-e", "X", "-o", "auto", "a", "b"),
+               files=ORDERED),
+    *coreutils("join", "different-headers", ("--header", "a", "b"), files=ORDERED),
+    *coreutils("join", "nocheck-order", ("--nocheck-order", "a", "b"), files=ORDERED),
+    *coreutils("join", "project-fields", ("-o", "1.2,2.2", "a", "b"), files=ORDERED),
+    *coreutils("join", "outer-duplicates", ("-a", "1", "-a", "2", "a", "b"),
+               files=(("a", b"a 1\nd 2\nd 3\ne 4\n"), ("b", b"b X\nc Y\nd Z\nd z\nf W\n"))),
+    *coreutils("join", "both-unmatched", ("-v", "1", "-v", "2", "a", "b"), files=ORDERED),
+    *coreutils("join", "project-outer", ("-a1", "-a2", "-12", "-t:", "-e", "?",
+                                          "-o", "0,2.2,1.1,1.2,1.3,2.1", "a", "b"),
+               files=(("a", b"red:a:\ngreen:c:end\n"), ("b", b"b:B\nc:C\n"))),
+    *coreutils("join", "header-widths", ("--header", "-a1", "-a2", "-oauto", "-eX", "a", "b"),
+               files=(("a", b"id first last\na Ann\nb Bob Bell extra\n"),
+                      ("b", b"key city\nb Paris\nc Rome\n"))),
+    *coreutils("join", "one-empty", ("-a2", "-o", "0 1.2 2.2", "-eX", "a", "b"),
+               files=(("a", b""), ("b", b"b 3\nc 4\n"))),
+    Case("gnu", "join", "strict-order", ("--check-order", "--header", "a", "b"),
+         files=(("a", b"id L\na 1\nc 2\nb 3\n"), ("b", b"key R\na 4\nc 5\n"))),
+    Case("gnu", "join", "warn-order", ("-a1", "a", "b"),
+         files=(("a", b"a 1\nc 2\nb 3\n"), ("b", b"c C\n"))),
+    Case("gnu", "join", "ignore-inversion", ("--nocheck-order", "-a1", "a", "b"),
+         files=(("a", b"a 1\nc 2\nb 3\n"), ("b", b"c C\n"))),
 ]
