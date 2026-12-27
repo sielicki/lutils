@@ -24,3 +24,22 @@ CASES = [
     )
     for case in coreutils("test", name, args, files=FILES, links=LINKS, dirs=("folder",))
 ]
+
+CASES += [
+    case
+    for name, args in (
+        ("same-hard-link", ("src", "-ef", "alias")),
+        ("same-through-symlink", ("via", "-ef", "src")),
+        ("equal-content-distinct-files", ("src", "-ef", "other")),
+        ("dangling-self", ("broken", "-ef", "broken")),
+        ("missing-right", ("src", "-ef", "missing")),
+        ("negated-missing-left", ("!", "missing", "-ef", "src")),
+        ("effective-owner", ("-O", "src")),
+        ("effective-group", ("-G", "src")),
+        ("dangling-owner", ("-O", "broken")),
+        ("negated-dangling-group", ("!", "-G", "broken")),
+    )
+    for case in coreutils("test", name, args, files=(("src", b"x"), ("other", b"x")),
+                          hardlinks=(("alias", "src"),),
+                          links=(("via", "alias"), ("broken", "missing")))
+]
