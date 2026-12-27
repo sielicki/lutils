@@ -707,7 +707,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `uevent` | No | — |
 | BusyBox | `umount` | Yes | Basic case |
 | BusyBox | `uname` | Yes | Basic case |
-| BusyBox | `uncompress` | No | — |
+| BusyBox | `uncompress` | Yes | Behavior cases |
 | BusyBox | `unexpand` | Yes | GNU/uutils corpus |
 | BusyBox | `uniq` | Yes | GNU/uutils corpus |
 | BusyBox | `unit` | No | — |
