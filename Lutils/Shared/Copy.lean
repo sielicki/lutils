@@ -57,6 +57,7 @@ inductive CopyLinks where
   | reject -- Keep the cross-device mv fallback conservative.
   | preserve
   | follow
+  | arguments -- Follow only symlinks supplied on the command line.
   deriving BEq
 
 inductive CopyPolicy where
@@ -75,9 +76,17 @@ private inductive CopyTarget where
 @[extern "lu_copy_target"] private opaque inspectCopyTarget
     (input output : @& IO.FS.Handle) (update : Bool) : IO CopyTarget
 
+/-- Keep constructor order in sync with the mode argument to cp_finish_fd. -/
+inductive CopyMode where
+  | masked -- Source permissions filtered by umask.
+  | preserve
+  | defaults -- --no-preserve=mode uses ordinary creation permissions.
+  deriving BEq, Inhabited
+
 /-- The hard-link table spans all operands in a single cp invocation. -/
 structure CopyAttributes where
-  mode : Bool := false
+  mode : CopyMode := .masked
+  linkSource : Bool := false
   owner : Bool := false
   timestamps : Bool := false
   hardLinks : Option (IO.Ref (Std.HashMap String FilePath)) := none
@@ -96,9 +105,11 @@ private instance : Nonempty CopyStat := CopyStatImpl.property
     (input : @& IO.FS.Handle) (path : @& String) : IO (Option IO.FS.Handle)
 @[extern "lu_cp_clone"] private opaque tryCopyClone (input output : @& IO.FS.Handle) : IO Bool
 @[extern "lu_cp_finish_file"] private opaque finishCopyFile (source : @& CopyStat)
-    (output : @& IO.FS.Handle) (created mode owner timestamps : Bool) : IO Unit
+    (output : @& IO.FS.Handle) (created : Bool) (mode : CopyMode)
+    (owner timestamps : Bool) : IO Unit
 @[extern "lu_cp_finish_dir"] private opaque finishCopyDir (source : @& CopyStat)
-    (path : @& String) (created mode owner timestamps : Bool) : IO Unit
+    (path : @& String) (created : Bool) (mode : CopyMode)
+    (owner timestamps : Bool) : IO Unit
 @[extern "lu_cp_finish_link"] private opaque finishCopyLink (source : @& CopyStat)
     (path : @& String) (owner timestamps : Bool) : IO Unit
 @[extern "lu_mkdir_mode"] private opaque createCopyDir (path : @& String)
@@ -133,7 +144,7 @@ private def copyLinkEntry (prog : String) (src dst : FilePath) (source : IO.FS.M
     throw e
   return exitOk
 
-/-- Link only to previously copied destinations, never to a source inode. -/
+/-- Archive aliases link to a prior destination. Only -l links to the source. -/
 private def linkToPrior (prior dst : FilePath) : IO Bool := do
   try
     IO.FS.hardLink prior dst
@@ -190,20 +201,26 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
     (policy : CopyPolicy := .overwrite) (update : Bool := false)
     (links : CopyLinks := .reject) (recursive : Bool := true)
     (attrs : CopyAttributes := {}) (ancestors : List FilePath := []) : IO UInt32 := do
-  let stat := if links == .follow then src.metadata else src.symlinkMetadata
+  let follow := links == .follow || (links == .arguments && ancestors.isEmpty)
+  let stat := if follow then src.metadata else src.symlinkMetadata
   match ← stat.toBaseIO with
   | .error e =>
       reportError prog s!"cannot stat '{src}': {describeError e}"
       return exitFail
   | .ok md =>
       try
-        if md.type == .symlink && links == .preserve then
+        if md.type == .symlink && links != .reject then
           let source ← copyStatPath src.toString false
           let target := (← copyLinkBytes src.toString).push 0
           return ← copyLinkEntry prog src dst md policy update fun path => do
             unless ← createCopyLink target path.toString do return false
             finishCopyLink source path.toString attrs.owner attrs.timestamps
             return true
+        if md.type == .file && attrs.linkSource then
+          -- A source link shares metadata. Applying copy attributes here would
+          -- change the caller's original file.
+          let prior ← if follow then IO.FS.realPath src else pure src
+          return ← copyLinkEntry prog src dst md policy update (linkToPrior prior)
         if md.type == .dir && !recursive then
           reportError prog s!"-r not specified; omitting directory '{src}'"
           return exitFail
@@ -227,7 +244,7 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
         if md.type == .dir then
           -- The user's directory operand was handled by the caller. A link at
           -- the computed entry must not redirect a recursive merge elsewhere.
-          let source ← copyStatPath src.toString (links == .follow)
+          let source ← copyStatPath src.toString follow
           let created ← match ← dst.symlinkMetadata.toBaseIO with
             | .ok dest =>
                 if dest.type != .dir then

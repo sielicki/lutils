@@ -23,16 +23,17 @@ def runCp : Applet := fun prog args => do
   for flag in opts.flags do
     if flag.startsWith "--preserve=" || flag.startsWith "--no-preserve=" then
       let enabled := flag.startsWith "--preserve="
+      let mode := if enabled then CopyMode.preserve else CopyMode.defaults
       let names := (flag.dropWhile (· != '=')).drop 1
       for name in names.copy.splitOn "," do
         match name with
-        | "mode" => attrs := { attrs with mode := enabled }
+        | "mode" => attrs := { attrs with mode := mode }
         | "ownership" => attrs := { attrs with owner := enabled }
         | "timestamps" => attrs := { attrs with timestamps := enabled }
         | "links" => attrs := { attrs with hardLinks := if enabled then some hardLinks else none }
         | "all" =>
             attrs := { attrs with
-              mode := enabled
+              mode := mode
               owner := enabled
               timestamps := enabled
               hardLinks := if enabled then some hardLinks else none }
@@ -45,13 +46,15 @@ def runCp : Applet := fun prog args => do
     | "-a" | "--archive" =>
         recursive := true
         links := some .preserve
-        attrs := { attrs with mode := true, owner := true, timestamps := true, hardLinks := some hardLinks }
-    | "-p" | "--preserve" => attrs := { attrs with mode := true, owner := true, timestamps := true }
+        attrs := { attrs with mode := .preserve, owner := true, timestamps := true, hardLinks := some hardLinks }
+    | "-p" | "--preserve" => attrs := { attrs with mode := .preserve, owner := true, timestamps := true }
     | "-d" =>
         links := some .preserve
         attrs := { attrs with hardLinks := some hardLinks }
     | "--reflink=auto" => attrs := { attrs with cloneAuto := true }
     | "--reflink=never" => attrs := { attrs with cloneAuto := false }
+    | "-l" | "--link" => attrs := { attrs with linkSource := true }
+    | "-H" => links := some .arguments
     | "-L" | "--dereference" => links := some .follow
     | "-P" | "--no-dereference" => links := some .preserve
     | "-i" | "--interactive" => policy := .interactive
