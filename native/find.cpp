@@ -8,13 +8,14 @@ extern "C" Result lu_find_access(Arg path, uint8_t mode) noexcept {
     return lean_io_result_mk_ok(lean_box(access(lean_string_cstr(path), mode) == 0));
 }
 
-// All FileStat fields are boxed. Keep them in declaration order and
-// collect them with a single syscall, even for a physical symlink.
-extern "C" Result lu_file_stat(Arg path, uint8_t follow) noexcept {
-    struct stat st {};
-    const char *name = lean_string_cstr(path);
-    if (follow ? stat(name, &st) : lstat(name, &st)) return sys_error();
-
+// FileStat.Snapshot contains the ten boxed FileStat fields as its first
+// member, followed by three boxed timestamp components from the same call.
+static Result snapshot(const struct stat& st) noexcept {
+#ifdef __APPLE__
+    const auto at = st.st_atimespec, mt = st.st_mtimespec;
+#else
+    const auto at = st.st_atim, mt = st.st_mtim;
+#endif
     auto fields = lean_alloc_ctor(0, 10, 0);
     lean_ctor_set(fields, 0, lean_uint64_to_nat(st.st_dev));
     lean_ctor_set(fields, 1, lean_uint64_to_nat(st.st_ino));
@@ -24,7 +25,7 @@ extern "C" Result lu_file_stat(Arg path, uint8_t follow) noexcept {
     lean_ctor_set(fields, 5, lean_uint64_to_nat(st.st_gid));
     lean_ctor_set(fields, 6, lean_int64_to_int(st.st_size));
     lean_ctor_set(fields, 7, lean_uint64_to_nat(st.st_blocks));
-    lean_ctor_set(fields, 8, lean_int64_to_int(st.st_mtime));
+    lean_ctor_set(fields, 8, lean_int64_to_int(mt.tv_sec));
 #ifdef __linux__
     auto pair = lean_alloc_ctor(0, 2, 0);
     lean_ctor_set(pair, 0, lean_uint64_to_nat(major(st.st_rdev)));
@@ -35,5 +36,22 @@ extern "C" Result lu_file_stat(Arg path, uint8_t follow) noexcept {
 #else
     lean_ctor_set(fields, 9, lean_box(0));
 #endif
-    return lean_io_result_mk_ok(fields);
+    auto result = lean_alloc_ctor(0, 4, 0);
+    lean_ctor_set(result, 0, fields);
+    lean_ctor_set(result, 1, lean_int64_to_int(at.tv_sec));
+    lean_ctor_set(result, 2, lean_uint64_to_nat(at.tv_nsec));
+    lean_ctor_set(result, 3, lean_uint64_to_nat(mt.tv_nsec));
+    return lean_io_result_mk_ok(result);
+}
+
+extern "C" Result lu_file_stat(Arg path, uint8_t follow) noexcept {
+    struct stat st;
+    const char *name = lean_string_cstr(path);
+    if (follow ? stat(name, &st) : lstat(name, &st)) return sys_error();
+    return snapshot(st);
+}
+
+extern "C" Result lu_file_fstat(uint32_t fd) noexcept {
+    struct stat st;
+    return fstat(fd, &st) ? sys_error() : snapshot(st);
 }

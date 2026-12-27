@@ -2,6 +2,8 @@
 import Lutils.Shared.Descriptor
 
 /- Descriptor operations shared by cp, install and uudecode. -/
+import Lutils.Shared.FileStat
+
 namespace Lutils.CopyFile
 
 /-- Snapshot the open file before reading it, including both subsecond timestamps. -/
@@ -19,8 +21,34 @@ structure Stat where
   regular : Bool
   directory : Bool
 
-@[extern "lu_cp_stat_path"] opaque statPath (path : @& String) (follow : Bool) : IO Stat
-@[extern "lu_cp_fstat"] opaque stat (fd : UInt32) : IO Stat
+/-- Test the type bits explicitly. Unknown modes also display as '-' in find. -/
+def Stat.ofSnapshot (s : FileStat.Snapshot) : Stat :=
+  let file := s.info
+  let kind := FileStat.typeBits file.mode
+  { device := file.device, inode := file.inode, links := file.links, mode := file.permissions,
+    uid := file.uid, gid := file.gid, access := s.access, accessNs := s.accessNs,
+    modified := file.modified, modifiedNs := s.modifiedNs,
+    regular := kind == 0o100000, directory := kind == 0o040000 }
+
+theorem Stat.regular_not_directory (s : FileStat.Snapshot)
+    (h : (Stat.ofSnapshot s).regular = true) : (Stat.ofSnapshot s).directory = false := by
+  simp [Stat.ofSnapshot] at h
+  simp [Stat.ofSnapshot, h]
+
+#guard
+  let info : FileStat := ⟨12, 42, 0o106754, 2, 3, 4, 10, 8, -1, none⟩
+  let snapshot : FileStat.Snapshot := ⟨info, -2, 42, 999999999⟩
+  let src := Stat.ofSnapshot snapshot
+  let classify := fun mode => Stat.ofSnapshot { snapshot with info := { info with mode := mode } }
+  src.regular && src.mode == 0o6754 && src.links == 2 &&
+    src.access == -2 && src.accessNs == 42 && src.modified == -1 && src.modifiedNs == 999999999 &&
+    (classify 0o041755).directory && !(classify 0o120777).regular && !(classify 0o777).regular
+
+def statPath (path : String) (follow : Bool) : IO Stat :=
+  Stat.ofSnapshot <$> FileStat.snapshot path follow
+
+def stat (fd : UInt32) : IO Stat := Stat.ofSnapshot <$> FileStat.fstat fd
+
 @[extern "lu_cp_input"] opaque openInput (path : @& String) (nonblock : Bool) : IO UInt32
 @[extern "lu_cp_directory"] opaque openDirectory (path : @& String) : IO UInt32
 @[extern "lu_cp_existing"] opaque openExisting (path : @& String) : IO UInt32

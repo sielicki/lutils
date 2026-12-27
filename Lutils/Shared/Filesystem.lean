@@ -1,8 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.FileStat
+
 namespace Lutils.Filesystem
 
 @[extern "lu_current_umask"] opaque currentMask : IO UInt32
-@[extern "lu_stat_mode"] opaque fileMode (path : @& String) : IO UInt32
+
+def fileMode (path : String) : IO UInt32 := do
+  return (← FileStat.read path true).mode.toUInt32
 
 @[extern "lu_readlink"] private opaque readLink (path : @& String)
     (capacity : UInt32) : IO ByteArray

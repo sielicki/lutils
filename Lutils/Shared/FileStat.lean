@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 namespace Lutils
 
-/-- One stat or lstat snapshot. Field order matches lu_file_stat.
+/-- Common metadata from stat, lstat or fstat.
 The Linux device-number pair is distinct from the containing filesystem. -/
 structure FileStat where
   device : Nat
@@ -15,12 +15,27 @@ structure FileStat where
   modified : Int
   rdev : Option (Nat × Nat)
 
-@[extern "lu_file_stat"] opaque FileStat.read (path : @& String) (follow : Bool) : IO FileStat
+/-- Both timestamps come from the same syscall as the file identity.
+The boxed fields of this record and FileStat match native/find.cpp. -/
+structure FileStat.Snapshot where
+  info : FileStat
+  access : Int
+  accessNs : Nat
+  modifiedNs : Nat
+
+@[extern "lu_file_stat"] opaque FileStat.snapshot (path : @& String) (follow : Bool) :
+    IO FileStat.Snapshot
+@[extern "lu_file_fstat"] opaque FileStat.fstat (fd : UInt32) : IO FileStat.Snapshot
+
+def FileStat.read (path : String) (follow : Bool) : IO FileStat :=
+  FileStat.Snapshot.info <$> FileStat.snapshot path follow
 
 def FileStat.permissions (st : FileStat) : Nat := st.mode &&& 0o7777
 
+def FileStat.typeBits (mode : Nat) : Nat := mode &&& 0o170000
+
 def FileStat.kind (mode : Nat) : Char :=
-  match mode &&& 0o170000 with
+  match FileStat.typeBits mode with
   | 0o040000 => 'd'
   | 0o120000 => 'l'
   | 0o010000 => 'p'

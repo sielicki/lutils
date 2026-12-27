@@ -28,42 +28,6 @@ extern "C" Result lu_mv_same_file(Arg src, Arg dst, uint8_t follow) noexcept {
     return lean_io_result_mk_ok(lean_box(from.st_dev == to.st_dev && from.st_ino == to.st_ino));
 }
 
-// CopyFile.Stat has ten boxed numbers followed by two Bool fields.
-// Preserve the pre-read times, including negative seconds and nanoseconds.
-static Result snapshot(const struct stat& st) noexcept {
-#ifdef __APPLE__
-    auto at = st.st_atimespec, mt = st.st_mtimespec;
-#else
-    auto at = st.st_atim, mt = st.st_mtim;
-#endif
-    auto fields = lean_alloc_ctor(0, 10, 2);
-    lean_ctor_set(fields, 0, lean_uint64_to_nat(st.st_dev));
-    lean_ctor_set(fields, 1, lean_uint64_to_nat(st.st_ino));
-    lean_ctor_set(fields, 2, lean_uint64_to_nat(st.st_nlink));
-    lean_ctor_set(fields, 3, lean_uint64_to_nat(st.st_mode & 07777));
-    lean_ctor_set(fields, 4, lean_uint64_to_nat(st.st_uid));
-    lean_ctor_set(fields, 5, lean_uint64_to_nat(st.st_gid));
-    lean_ctor_set(fields, 6, lean_int64_to_int(at.tv_sec));
-    lean_ctor_set(fields, 7, lean_uint64_to_nat(at.tv_nsec));
-    lean_ctor_set(fields, 8, lean_int64_to_int(mt.tv_sec));
-    lean_ctor_set(fields, 9, lean_uint64_to_nat(mt.tv_nsec));
-    lean_ctor_set_uint8(fields, 10 * sizeof(void*), S_ISREG(st.st_mode));
-    lean_ctor_set_uint8(fields, 10 * sizeof(void*) + 1, S_ISDIR(st.st_mode));
-    return lean_io_result_mk_ok(fields);
-}
-
-extern "C" Result lu_cp_stat_path(Arg path, uint8_t follow) noexcept {
-    struct stat st;
-    auto name = lean_string_cstr(path);
-    if (follow ? stat(name, &st) : lstat(name, &st)) return sys_error();
-    return snapshot(st);
-}
-
-extern "C" Result lu_cp_fstat(uint32_t fd) noexcept {
-    struct stat st;
-    return fstat(fd, &st) ? sys_error() : snapshot(st);
-}
-
 static Result opened(int fd) noexcept {
     return fd < 0 ? sys_error() : lean_io_result_mk_ok(lean_box_uint32(fd));
 }
