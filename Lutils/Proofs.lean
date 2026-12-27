@@ -10,6 +10,7 @@ import Lutils.Setfacl.Main
 import Lutils.Shared.Acl.Entries
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
+import Lutils.Shared.Dhcp.Field
 import Lutils.Shared.Dhcp.Wire
 import Lutils.Shared.Mode
 import Lutils.Shared.Posix
@@ -27,6 +28,10 @@ open scoped Lutils
 
 #guard_proofs Lutils.Dhcp.Codec.exact_iff, Lutils.Dhcp.Header.size, Lutils.Dhcp.Header.roundtrip,
   Lutils.Dhcp.Header.consumed, Lutils.Dhcp.Header.hardware_length
+#guard_proofs Lutils.Dhcp.Item.positive, Lutils.Dhcp.Step.roundtrip, Lutils.Dhcp.Step.lossless,
+  Lutils.Dhcp.Step.truncated, Lutils.Dhcp.Field.body_bound, Lutils.Dhcp.Field.size,
+  Lutils.Dhcp.Field.scan_encode, Lutils.Dhcp.Field.roundtrip, Lutils.Dhcp.Field.scan_lossless,
+  Lutils.Dhcp.Field.parse_iff, Lutils.Dhcp.Field.terminated
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
