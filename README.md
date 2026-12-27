@@ -662,7 +662,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `svlogd` | No | — |
 | BusyBox | `svok` | Yes | Behavior cases |
 | BusyBox | `swapoff` | No | — |
-| BusyBox | `swapon` | No | — |
+| BusyBox | `swapon` | Yes | Behavior cases |
 | BusyBox | `switch_root` | No | — |
 | BusyBox | `sync` | Yes | Basic case |
 | BusyBox | `sysctl` | Yes | Behavior cases |
