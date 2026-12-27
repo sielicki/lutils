@@ -17,14 +17,27 @@ def ofNanos? (total : Int) : Option UnixTime :=
     some ⟨s, ⟨(total % 1000000000).toNat, by omega⟩, h⟩
   else none
 
+/-- Before the epoch, seconds still round down and the fraction is the remainder. -/
+theorem ofNanos_fields (total : Int) (stamp : UnixTime) :
+    ofNanos? total = some stamp ↔
+      stamp.seconds = total / 1000000000 ∧ stamp.nanos.val = (total % 1000000000).toNat := by
+  constructor
+  · intro h
+    dsimp only [ofNanos?] at h
+    split at h
+    · cases h
+      exact ⟨rfl, rfl⟩
+    · contradiction
+  · obtain ⟨s, ⟨n, _⟩, fits⟩ := stamp
+    dsimp only [ofNanos?]
+    rintro ⟨rfl, rfl⟩
+    rw [dite_eq_left fits]
+
 theorem ofNanos_exact (total : Int) (t : UnixTime) (h : ofNanos? total = some t) :
     t.seconds * 1000000000 + t.nanos.val = total := by
-  dsimp only [ofNanos?] at h
-  split at h
-  · cases h
-    change total / 1000000000 * 1000000000 + ((total % 1000000000).toNat : Int) = total
-    omega
-  · contradiction
+  obtain ⟨hs, hn⟩ := (ofNanos_fields total t).mp h
+  rw [hs, hn]
+  omega
 
 theorem ofNanos_defined (total : Int) :
     (ofNanos? total).isSome = true ↔
@@ -35,26 +48,15 @@ theorem ofNanos_defined (total : Int) :
 def toNanos (stamp : UnixTime) : Int :=
   stamp.seconds * 1000000000 + stamp.nanos.val
 
+theorem ofNanos_toNanos (stamp : UnixTime) : ofNanos? stamp.toNanos = some stamp := by
+  rw [ofNanos_fields]
+  unfold toNanos
+  omega
+
 /-- A normalized timestamp is the unique representation of its nanosecond count. -/
 theorem toNanos_injective {a b : UnixTime} (h : a.toNanos = b.toNanos) : a = b := by
-  obtain ⟨sa, na, ha⟩ := a
-  obtain ⟨sb, nb, hb⟩ := b
-  dsimp [toNanos] at h
-  have hs : sa = sb := by omega
-  have hn : na = nb := Fin.ext (by omega)
-  subst sb
-  subst nb
-  rfl
-
-theorem ofNanos_toNanos (stamp : UnixTime) : ofNanos? stamp.toNanos = some stamp := by
-  have valid : (ofNanos? stamp.toNanos).isSome = true := by
-    rw [ofNanos_defined]
-    have bounds := stamp.fits
-    unfold toNanos
-    omega
-  cases h : ofNanos? stamp.toNanos with
-  | none => simp [h] at valid
-  | some value => exact congrArg some (toNanos_injective (ofNanos_exact _ _ h))
+  apply Option.some.inj
+  rw [← ofNanos_toNanos a, ← ofNanos_toNanos b, h]
 
 private def digits (cs : List Char) (width : Nat) : Option (Nat × List Char) := do
   let (part, rest) := cs.span Char.isDigit
@@ -153,6 +155,9 @@ private def parsedNanos (input : String) : Option Int := do
   let .fixed stamp ← (parse input).toOption | none
   return stamp.toNanos
 
+#guard match parse "@-1.25" with
+  | .ok (.fixed stamp) => stamp.seconds == (-2) && stamp.nanos.val == 750000000
+  | _ => false
 #guard parsedNanos "@-0.000000001" == some (-1)
 #guard parsedNanos "1970-01-01T01:00:00+01:00" == some 0
 #guard parsedNanos "1969-12-31T23:59:59.5Z" == some (-500000000)
