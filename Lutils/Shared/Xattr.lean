@@ -19,4 +19,19 @@ def read? (path name : String) (noFollow : Bool) : IO (Option ByteArray) := do
 @[extern "lu_xattr_write"] opaque write
     (path name : @& String) (value : @& Option ByteArray) (noFollow : Bool) : IO Unit
 
+@[extern "lu_xattr_read_fd"] private opaque readDescriptor
+    (fd : UInt32) (name : @& Option ByteArray) : IO (Except String ByteArray)
+@[extern "lu_xattr_write_fd"] private opaque writeDescriptor
+    (fd : UInt32) (name : @& ByteArray) (value : @& Option ByteArray) : IO (Except String Unit)
+
+/-- Preserve raw attribute names and the identity of the open file. As with
+`readRaw`, a missing value or unavailable xattr support is returned separately. -/
+def readFd (fd : UInt32) (name : Option ByteArray) : IO (Except String ByteArray) :=
+  readDescriptor fd (name.map (·.push 0))
+
+/-- Set the value or ensure it is absent. Unsupported filesystems return
+`.error` so that the caller can select the requested preservation policy. -/
+def writeFd (fd : UInt32) (name : ByteArray) (value : Option ByteArray) : IO (Except String Unit) :=
+  writeDescriptor fd (name.push 0) value
+
 end Lutils.Xattr

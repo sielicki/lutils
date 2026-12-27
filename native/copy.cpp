@@ -38,8 +38,10 @@ extern "C" Result lu_cp_input(Arg path, uint8_t nonblock) noexcept {
     return opened(open(lean_string_cstr(path), flags));
 }
 
-extern "C" Result lu_cp_directory(Arg path) noexcept {
-    return opened(open(lean_string_cstr(path), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+extern "C" Result lu_cp_directory(Arg path, uint8_t follow) noexcept {
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    if (!follow) flags |= O_NOFOLLOW;
+    return opened(open(lean_string_cstr(path), flags));
 }
 
 // Never create a dangling link's referent or truncate before comparing open files.
