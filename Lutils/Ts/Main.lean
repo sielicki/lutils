@@ -43,7 +43,7 @@ end Ts
 private def microseconds : IO Int := do
   return (← Std.Time.Timestamp.now).toNanosecondsSinceUnixEpoch.toInt / 1000
 
-private def stampLine (us : Int) (fmt : String) : IO String := do
+private def stampLine (us : Int) (fmt : String) : Except String String := do
   let micros := padLeft 6 '0' (toString (us % 1000000))
   let frac := fmt.endsWith "%.S" || fmt.endsWith "%.s"
   let fmt := if frac then (fmt.dropEnd 3).copy ++ (if fmt.endsWith "S" then "%S" else "%s") else fmt
@@ -63,15 +63,15 @@ private def readTsLine (input : IO.FS.Stream) : IO ByteArray := do
 
 /-- Prefix lines with UTC, time since startup, or time since the previous line. -/
 def runTs : Applet := TextApplet.run "ts [-is] [FORMAT]" fun args => do
-  let opts ← TextApplet.parse args ["-i", "-s", "-is", "-si"] []
-  let (mode, fmt) ← IO.ofExcept (Ts.settings opts)
+  let (mode, fmt) ← IO.ofExcept do
+    Ts.settings (← TextApplet.parseArgs args ["-i", "-s", "-is", "-si"] [])
   let stdin ← IO.getStdin
   let mut base ← microseconds
   repeat
     let line ← readTsLine stdin
     if line.isEmpty then break
     let (next, value) := Ts.tick mode base (← microseconds)
-    let label ← stampLine value fmt
+    let label ← IO.ofExcept (stampLine value fmt)
     base := next
     writeStdout ((label ++ " ").toUTF8 ++ line)
   return exitOk
