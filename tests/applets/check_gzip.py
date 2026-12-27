@@ -27,10 +27,14 @@ with tempfile.TemporaryDirectory() as work:
 
 
 valid = gzip.compress(b"hello", mtime=0)
-for data in (b"\x1f\x8b", valid[:-1], valid[:-8] + bytes(4) + valid[-4:], valid[:-4] + bytes(4)):
+empty = gzip.compress(b"", mtime=0)
+bad_crc = valid[:-8] + bytes(4) + valid[-4:]
+for data in (b"\x1f\x8b", valid[:-1], bad_crc, valid[:-4] + bytes(4),
+             valid + bad_crc, valid + empty[:-1]):
     for flag in ("-t", "-dc"):
         bad = subprocess.run([*command, flag], input=data, capture_output=True, timeout=10)
         assert bad.returncode and bad.stderr and not bad.stdout, bad
-for data, expected in ((valid + valid, b"hellohello"), (gzip.compress(valid), valid)):
+for data, expected in ((valid + valid, b"hellohello"), (gzip.compress(valid), valid),
+                       (empty * 128 + valid + empty, b"hello")):
     result = subprocess.run([*command, "-dc"], input=data, capture_output=True, timeout=10)
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
