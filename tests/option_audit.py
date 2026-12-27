@@ -7,11 +7,68 @@ import json
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import tarfile
+import tempfile
+import zipfile
 
 from commands import DEFAULT_BIN, command
 from corpus import Case, cases, implemented_utilities
 from reference import ExecutionTimeout, REFERENCE_ENV, describe_difference, execute, reference_command
+
+
+def zip_fixture():
+    data = BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr(zipfile.ZipInfo("item", (2000, 1, 1, 0, 0, 0)), b"abc\n")
+    return data.getvalue()
+
+
+def copy_attrs(source, args):
+    """Exercise real xattrs independently of the harness's ACL-only snapshot."""
+    key = "user.audit"
+    with tempfile.TemporaryDirectory(prefix="copy-attrs-") as tmp:
+        root = Path(tmp)
+        src, dst = root / "src", root / "dst"
+        src.write_bytes(b"payload\n")
+        os.setxattr(src, key, b"preserve-me")
+        prep = subprocess.run([*reference_command("acl", "setfacl"), "-m", "u:12345:r--", "src"],
+                              cwd=root, capture_output=True, timeout=4)
+        if prep.returncode or "system.posix_acl_access" not in os.listxattr(src):
+            raise RuntimeError("ACL setup unavailable")
+        result = subprocess.run([*source, *args], cwd=root, capture_output=True, timeout=4,
+                                env={**os.environ, "LC_ALL": "C"})
+        attrs = {}
+        if dst.exists():
+            for name in (key, "system.posix_acl_access"):
+                attrs[name] = (name in os.listxattr(dst) and
+                               os.getxattr(dst, name) == os.getxattr(src, name))
+        return result.returncode, result.stdout, result.stderr, attrs
+
+
+def metadata_cases():
+    for option in ("-a", "-p", "--preserve=mode", "--preserve=all", "--preserve=xattr"):
+        args = [option, "src", "dst"]
+        row = dict(provider="gnu", util="cp", args=shlex.join(args), fixture="xattr and access ACL")
+        try:
+            ref = reference_command("gnu", "cp")
+            local = command(DEFAULT_BIN.resolve(), "cp")
+            expected = copy_attrs(ref, args)
+            actual = copy_attrs(local, args)
+            if expected[0]:
+                yield dict(row, category="reference status", reason=repr(expected))
+            elif expected == actual:
+                yield dict(row, category="match")
+            elif expected != copy_attrs(ref, args) or actual != copy_attrs(local, args):
+                yield dict(row, category="unstable")
+            else:
+                fields = [key for key, a, b in zip(("status", "stdout", "stderr", "xattrs"), expected, actual)
+                          if a != b]
+                category = "different status" if actual[0] else "same status, different files"
+                yield dict(row, category=category, fields=fields, upstream=repr(expected),
+                           lutils=repr(actual), detail="Compared user.audit and system.posix_acl_access")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            yield dict(row, category="unavailable", reason=str(error))
 
 
 def examples():
@@ -86,7 +143,7 @@ def examples():
     add("sort", "-k2,2n", "-k2nr", "-s -k1,1", "-k1,1 -k2,2n", "--parallel=2", "-S 1M",
         "--buffer-size=1M", "-T .", "--output=result", "-u -k1,1", "--sort=numeric", stdin=lines)
     add("sort", "--files0-from=names", files=(("a", lines), ("names", b"a\0")))
-    add("sort", "-m a b", "--merge a b", files=(("a", b"z\na\n"), ("b", b"m\n")))
+    add("sort", "-m a b", "--merge a b", files=(("a", b"a\nz\n"), ("b", b"m\n")))
     add("uniq", "-D", "--all-repeated=separate", "--group", "--group=prepend", "-f1",
         "-w5", "-s2", "--check-chars=5", "-c", stdin=lines)
     add("cut", "-b1-2,3-4 --output-delimiter=:", "-b2-3 --complement", "-c1,3",
@@ -237,6 +294,68 @@ def examples():
     add("getopt", "-o ab: -- -a -b val", "-o a -l all -- --all", "-u -o a -- -a",
         provider="busybox")
     add("uuencode", "-m example", provider="busybox", stdin=b"abc")
+    # Include metadata-sensitive and file-writing cases in addition to streams.
+    add("cp", "-f src dst", "--force src dst", files=pair, modes=(("dst", 0o444),))
+    add("cp", "--update=older src dst", "-a --no-preserve=ownership src dst",
+        "--preserve=timestamps src dst", files=pair, mtimes_ns=times, check_mtimes=("dst",))
+    add("cp", "--preserve=links src other out", "-a src other out",
+        files=pair, hardlinks=(("other", "src"),), dirs=("out",))
+    add("mv", "-u src dst", files=pair, mtimes_ns=(("src", 1700000000000000002),
+        ("dst", 1700000000000000001)), check_mtimes=("dst",))
+    for util in ("ls", "dir", "vdir"):
+        add(util, "-l src", "-1F src", "-1F link", "-1L link", "-1 --color=never src",
+            files=pair, modes=(("src", 0o755),), links=(("link", "src"),), mtimes_ns=times)
+    add("ls", "-1F bin", "-1 --indicator-style=classify bin",
+        files=(("bin/tool", b"abc"),), modes=(("bin/tool", 0o755),))
+    add("du", "-b tree", "-sb tree", "--apparent-size tree", "-s tree",
+        files=(("tree/sub/file", b"abc"),), hardlinks=(("tree/alias", "tree/sub/file"),))
+    add("du", "-b root", "-sb root", files=(("root/a", b"a"),))
+    add("touch", "-h -d @946684800 link", files=pair, links=(("link", "src"),),
+        mtimes_ns=times, check_mtimes=("src",))
+    add("truncate", "--size=2 dst", "-s2 dst", "-s 1K dst", "-s 2 -- dst", files=pair)
+    add("dd", "if=src of=dst conv=notrunc status=none", "if=src of=dst seek=1 bs=1 status=none",
+        "if=src of=dst conv=sync bs=8 status=none", "if=src of=dst bs=1K status=none",
+        "if=src of=dst ibs=1 obs=2 status=none", "if=src of=dst iflag=fullblock status=none",
+        files=(("src", b"abc"), ("dst", b"123456")))
+    add("env", "-i -u HOME A=a", "-i -v A=b")
+    add("pathchk", "-p a/b", "-P ./a", "--portability a/b")
+    add("factor", "-h 12", "--exponents 12")
+    add("shuf", "-n 0", "-e only", "--head-count=1 -e only")
+    add("test", "a == a", "-v PATH", "src -ef alias", "-O src", "-G src",
+        files=pair, hardlinks=(("alias", "src"),))
+    add("expr", "length abcd", "substr abcd 2 2", "index abcd d", "match abc 'a.*'")
+    add("printf", "'%q' 'some text'", "'%b' '\\0101'", "'%d' 0x2a")
+    add("pwd", "-L", "--physical", pwd_suffix=".")
+    add("numfmt", "--from=iec", "--from=auto --to=si", stdin=b"1K\n")
+    add("cut", "-d: -f2,3 --output-delimiter=,", "-b1,3 --output-delimiter=,",
+        "-c1-2,3-4 --output-delimiter=,", stdin=b"a:b:c\n")
+    add("sort", "-k2,2V", "-k2,2h", "-k2,2g", stdin=b"a 9\nb 10\n")
+    add("uniq", "-z -c", "--zero-terminated --group", stdin=b"a\0a\0b\0")
+    add("grep", "--after-context=1 match", "--before-context=1 match", "-1 match",
+        "-n -o match", "--line-regexp match", "-F -e match -e seven", stdin=text)
+    add("sed", "-n '2,3!p'", "-n '$='", "'s/match/x/I'", "'/match/,+1d'", "'2i text'",
+        "-n 's/match/ok/p'", "'s/match/ok/;t;d'", stdin=text)
+    add("find", "tree -name a2 -printf '%f\\0'", "tree -name a2 -print -quit",
+        "tree -name a2 -execdir printf '%s\\n' {} +", "tree -xtype f -name a2",
+        "tree -depth -name sub -print", "tree -name a2 -printf '%m %s %p\\n'", files=files)
+    add("xargs", "--max-lines=1 printf '<%s>'", "--eof=STOP printf '<%s>'",
+        "--arg-file=args printf '<%s>'", "--max-chars=50 printf '<%s>'",
+        stdin=b"a\nSTOP\nb\n", files=(("args", b"x\n"),))
+    add("tar", "-xf a.tar --strip=1", "-xf a.tar --no-overwrite-dir",
+        "-xf a.tar --keep-old-files", "-xf a.tar -p",
+        "-xf a.tar --no-recursion", "-xf a.tar --no-anchored --exclude=skip.log",
+        "-xf a.tar --wildcards 'pkg/*'", "-xf a.tar --show-transformed-names", files=tar, provider="tar")
+    for util in ("gzip", "bzip2"):
+        add(util, "-k src", "src", provider="busybox", files=(("src", b"content"),))
+    add("unzip", "-l z.zip", "-p z.zip item", "-t z.zip", "-q z.zip", provider="busybox",
+        files=(("z.zip", zip_fixture()),))
+    add("patch", "-p1", "-p1 --dry-run", "-p1 -N", "-p1 -s", "-p1 -f",
+        provider="busybox", files=(("src", b"old\n"),),
+        stdin=b"--- a/src\n+++ b/src\n@@ -1 +1 @@\n-old\n+new\n")
+    add("getfattr", "-d src", provider="busybox", files=pair)
+    add("awk", "'BEGIN {print 1+2}'", "'BEGIN {print length(\"abc\")}'",
+        "'{print $1, $2}'", "'NR>1 {print $1}'", "'{gsub(/a/,\"A\"); print}'",
+        provider="busybox", stdin=b"abc 2\ndef 3\n")
     return rows
 
 
@@ -275,7 +394,7 @@ def probe(case, accepted):
     if case.family == "gnu" and case.util not in REFERENCE_ENV:
         try:
             other = execute(reference_command("uutils", case.util), case, timeout=4)
-        except (RuntimeError, ExecutionTimeout):
+        except RuntimeError:
             row["uutils"] = "unavailable"
         else:
             row["uutils"] = ("agrees with GNU" if other == expected else
@@ -298,6 +417,10 @@ def main():
         results.append(row)
         if row["category"] != "match":
             print(json.dumps(row, ensure_ascii=True))
+    for row in metadata_cases():
+        row["argv_in_corpus"] = ("cp", tuple(shlex.split(row["args"]))) in known_argv
+        results.append(row)
+        print(json.dumps(row, ensure_ascii=True))
     print(f"Checked {len(results)} examples for {len({r['util'] for r in results})} utilities")
     print(Counter(row["category"] for row in results))
     Path("option-audit.json").write_text(json.dumps(results, indent=2) + "\n")
