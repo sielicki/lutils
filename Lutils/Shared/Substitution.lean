@@ -16,7 +16,7 @@ inductive SedPart where
   | literal (bytes : ByteArray)
   | group (index : Nat)
 
-def sedParts (replacement : String) : IO (Array SedPart × UInt8) := do
+private def parseSedParts (replacement : String) : Except String (Array SedPart × UInt8) := do
   let mut parts : Array SedPart := #[]
   let mut literal := ""
   let mut escaped := false
@@ -40,9 +40,12 @@ def sedParts (replacement : String) : IO (Array SedPart × UInt8) := do
         | _ => c
       literal := literal.push value
     escaped := false
-  if escaped then throw (IO.userError "trailing backslash in replacement")
+  if escaped then throw "trailing backslash in replacement"
   if !literal.isEmpty then parts := parts.push (.literal literal.toUTF8)
   return (parts, lastGroup.toUInt8)
+
+def sedParts (replacement : String) : IO (Array SedPart × UInt8) :=
+  IO.ofExcept (parseSedParts replacement)
 
 /-- Consume one delimited field. Command separators inside a field are data. -/
 def sedField (delim : Char) (chars : List Char) : IO (String × List Char) := do
@@ -61,6 +64,60 @@ def sedField (delim : Char) (chars : List Char) : IO (String × List Char) := do
         rest := tail
   throw (IO.userError "unterminated expression")
 
+/-- Group zero is the whole match. Each group occupies a pair of byte offsets. -/
+def SedPart.expand (input : ByteArray) (bounds : Array Nat) : SedPart → ByteArray
+  | .literal bytes => bytes
+  | .group i => input.extract bounds[2 * i]! bounds[2 * i + 1]!
+
+@[inline] private def appendSlice (input out : ByteArray) (start stop : Nat) : ByteArray :=
+  input.copySlice start out out.size (stop - start) false
+
+private theorem appendSlice_spec (input out : ByteArray) (start stop : Nat) :
+    appendSlice input out start stop = out ++ input.extract start stop := by
+  apply ByteArray.ext
+  rw [ByteArray.data_append, ByteArray.extract]
+  simp [appendSlice, ByteArray.copySlice, ← ByteArray.size_data]
+
+@[inline] private def appendPart (input : ByteArray) (bounds : Array Nat) (out : ByteArray) :
+    SedPart → ByteArray
+  | .literal bytes => out ++ bytes
+  | .group i => appendSlice input out bounds[2 * i]! bounds[2 * i + 1]!
+
+/-- Append a replacement directly to the output buffer without allocating capture slices. -/
+def sedExpand (input : ByteArray) (bounds : Array Nat) (parts : Array SedPart)
+    (out : ByteArray) : ByteArray :=
+  parts.foldl (appendPart input bounds) out
+
+theorem sedExpand_spec (input : ByteArray) (bounds : Array Nat) (parts : Array SedPart)
+    (out : ByteArray) :
+    sedExpand input bounds parts out =
+      out ++ parts.toList.foldr (fun part acc => part.expand input bounds ++ acc) ByteArray.empty := by
+  rw [sedExpand, ← Array.foldl_toList]
+  induction parts.toList generalizing out with
+  | nil => simp
+  | cons part rest ih =>
+    rw [List.foldl_cons, ih, List.foldr_cons]
+    cases part <;> simp only [appendPart, appendSlice_spec, SedPart.expand, ByteArray.append_assoc]
+
+/-- Replacing a match by `&` preserves all input through the end of the match. -/
+theorem sedExpand_whole (input out : ByteArray) (bounds : Array Nat) (copied : Nat)
+    (h₁ : copied ≤ bounds[0]!) (h₂ : bounds[0]! ≤ bounds[1]!) :
+    sedExpand input bounds #[.group 0] (out ++ input.extract copied bounds[0]!) =
+      out ++ input.extract copied bounds[1]! := by
+  rw [sedExpand_spec]
+  change out ++ input.extract copied bounds[0]! ++
+    (input.extract bounds[0]! bounds[1]! ++ ByteArray.empty) = _
+  rw [ByteArray.append_empty, ByteArray.append_assoc,
+    ← ByteArray.extract_eq_extract_append_extract _ h₁ h₂]
+
+#guard match parseSedParts "\\2\\1=\\&\\t&\\3" with
+  | .ok (parts, lastGroup) =>
+    lastGroup == 3 && sedExpand "xéaz".toUTF8 #[1, 4, 1, 3, 3, 4, 0, 0] parts "x".toUTF8 ==
+      "xaé=&\téa".toUTF8
+  | .error _ => false
+#guard (parseSedParts "unfinished\\").toOption.isNone
+#guard sedExpand "abc".toUTF8 #[1, 2] #[] "a".toUTF8 == "a".toUTF8
+
 def sedReplace (line : String) (regex : SedRegex) (parts : Array SedPart)
     (all : Bool) : IO (Option String) := do
   let input := line.toUTF8
@@ -75,20 +132,13 @@ def sedReplace (line : String) (regex : SedRegex) (parts : Array SedPart)
     let stop := bounds[1]!
     -- Skip an empty match immediately after a substitution, and always advance.
     if !matched || stop > copied then
-      out := input.copySlice copied out out.size (first - copied) false
-      for part in parts do
-        match part with
-        | .literal bytes => out := out ++ bytes
-        | .group index =>
-            let start := bounds[2 * index]!
-            let len := bounds[2 * index + 1]! - start
-            out := input.copySlice start out out.size len false
+      out := sedExpand input bounds parts (appendSlice input out copied first)
       copied := stop
       matched := true
       if !all then break
     search := if first == stop then stop + 1 else stop
   if !matched then return none
-  out := input.copySlice copied out out.size (input.size - copied) false
+  out := appendSlice input out copied input.size
   let some result := String.fromUTF8? out | throw (IO.userError "invalid UTF-8 after substitution")
   return some result
 
