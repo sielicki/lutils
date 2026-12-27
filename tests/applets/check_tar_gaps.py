@@ -72,6 +72,33 @@ with tempfile.TemporaryDirectory() as tmp:
             assert stat.S_IMODE(info.st_mode) == mode
             assert before <= info.st_mtime <= time.time() + 2
 
+    # Explicit parents can come after their children. Do not confuse such
+    # parents with directories already present before extraction.
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as out:
+        item = tarfile.TarInfo("private/sub/item")
+        item.mode, item.size = 0o644, len(binary)
+        out.addfile(item, io.BytesIO(binary))
+        for name, mode in [("private/sub/", 0o710), ("private/", 0o700)]:
+            folder = tarfile.TarInfo(name)
+            folder.type, folder.mode, folder.mtime = tarfile.DIRTYPE, mode, 42
+            out.addfile(folder)
+    for preexisting in [False, True]:
+        dest = root / f"child-first-{preexisting}"
+        dest.mkdir()
+        folder = dest / "private"
+        if preexisting:
+            folder.mkdir()
+            folder.chmod(0o750)
+        extract(applet, dest, "-", "-p", data=buf.getvalue(), mask=0o777)
+        assert stat.S_IMODE(folder.stat().st_mode) == (0o750 if preexisting else 0o700)
+        if not preexisting:
+            assert folder.stat().st_mtime == 42
+        assert stat.S_IMODE((folder / "sub").stat().st_mode) == 0o710
+        assert (folder / "sub").stat().st_mtime == 42
+        assert stat.S_IMODE((folder / "sub/item").stat().st_mode) == 0o644
+        assert (folder / "sub/item").read_bytes() == binary
+
     extract(applet, work, "-", "-pm", data=archive("hello.txt", b"replace", 0o7777), status=1)
     assert (work / "hello.txt").read_bytes() == b"hello\n"
     assert stat.S_IMODE((work / "hello.txt").stat().st_mode) == 0o640

@@ -73,9 +73,16 @@ struct Parent {
         if (target.contains('\0')) return failure(EINVAL);
         if (::symlinkat(target.data(), dir.value, leaf)) return failure();
         return false;
-    case Operation::directory:
-        if (!::mkdirat(dir.value, leaf, 0700)) return true;
-        if (errno != EEXIST) return failure();
+    case Operation::directory: {
+        // Even a mask denying owner access must allow private construction
+        // and descriptor-based finalization. Restore it before any other work.
+        mode_t saved = ::umask(0077);
+        int rc = ::mkdirat(dir.value, leaf, 0700);
+        int err = errno;
+        ::umask(saved);
+        if (!rc) return true;
+        if (err != EEXIST) return failure(err);
+    }
         [[fallthrough]];
     case Operation::finish_directory:
         flags |= O_DIRECTORY | O_RDONLY;

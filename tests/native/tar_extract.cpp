@@ -44,14 +44,17 @@ int main() {
     assert(!member(Operation::finish_directory, {"absent", "dir"}));
     assert(access("absent", F_OK) < 0 && errno == ENOENT);
 
+    umask(0777);
     auto dir = member(Operation::directory, {"dir"});
     assert(dir && *dir);
     auto again = member(Operation::directory, {"dir"});
     assert(again && !*again);
+    assert(umask(0027) == 0777);
+    struct stat st {};
+    assert(stat("dir", &st) == 0 && (st.st_mode & 07777) == 0700);
     assert(file({"dir", "file"}));
     auto duplicate = file({"dir", "file"});
     assert(!duplicate && duplicate.error().code == EEXIST);
-    struct stat st {};
     assert(stat("dir/file", &st) == 0 && st.st_size == 4 && st.st_mtime == 42);
     assert((st.st_mode & 07777) == 0750);
     assert(!member(Operation::symlink, {"alias"}, {}, "dir\0suffix"sv));
