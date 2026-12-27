@@ -106,7 +106,7 @@ _lean_module = rule(
     }),
 )
 
-def _c_sources(ctx, entry, modules):
+def _c_sources(ctx, entry, modules, imports):
     # Mirror pkg_files' repository-relative paths. The response file lists
     # only this entry point and its transitive objects, one per line.
     sources = depset([entry], transitive = [modules])
@@ -120,7 +120,7 @@ def _c_sources(ctx, entry, modules):
         objects.append(path.removesuffix(".c") + ".o")
     manifest = ctx.actions.declare_file("commands/" + ctx.attr.command + ".rsp")
     ctx.actions.write(manifest, "\n".join(objects) + "\n")
-    return OutputGroupInfo(c_sources = depset([manifest], transitive = [sources]))
+    return OutputGroupInfo(c_sources = depset([manifest], transitive = [sources]), lean_imports = imports)
 
 def _binary(ctx):
     dep = ctx.attr.module[LeanInfo]
@@ -142,7 +142,7 @@ def main (args : List String) : IO UInt32 :=
          [obj.path for obj in objects.to_list()], objects, [exe])
     result = [DefaultInfo(executable = exe)]
     if not ctx.attr.variant:
-        result.append(_c_sources(ctx, c, ctx.attr.module[OutputGroupInfo].c_sources))
+        result.append(_c_sources(ctx, c, ctx.attr.module[OutputGroupInfo].c_sources, dep.imports))
     return result
 
 _lean_binary = rule(
@@ -193,6 +193,7 @@ def lutils_binaries(modules, libraries, applets):
         )
         commands.append(":" + target)
     native.filegroup(name = "applets", srcs = commands, visibility = ["//visibility:public"])
+    native.filegroup(name = "lean_imports", srcs = commands, output_group = "lean_imports")
     native.filegroup(name = "command_sources", srcs = commands, output_group = "c_sources")
 
 def _mutant_src_impl(ctx):

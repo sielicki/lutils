@@ -101,6 +101,7 @@ def render(theorems, bindings, modules, results):
 
 if __name__ == "__main__":
     claims, externs, sources = inventory(Path("Lutils"))
+    subprocess.run(["bazel", "build", "//:lean_imports"], check=True)
     base = subprocess.check_output(["bazel", "info", "output_base"], text=True).strip()
     stamp = subprocess.check_output(
         ["bazel", "cquery", "@lean//:sdk.sha256", "--output=files"], text=True).strip()
