@@ -67,12 +67,14 @@ def _header(text):
             imports[names[0]] = True
     return (sorted(imports), split, '@[extern "lu_' in text)
 
-def write_index(ctx, roots, local = False):
+def write_index(ctx, roots, local = False, omit = []):
     """Keep graph.bzl byte-identical on edits that do not affect dependencies."""
     modules = {}
     applets = {}
     for root in roots:
         for name, path in sorted(_sources(root, local).items()):
+            if name in omit:
+                continue
             text = ctx.read(path, watch = "no")
             modules[name] = _header(text)
             if local and path.basename == "Main.lean":
