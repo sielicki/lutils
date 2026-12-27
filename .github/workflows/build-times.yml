@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/build-times.yml'
       - 'scripts/build_times.py'
+      - 'lakefile.lean'
 
 permissions:
   contents: read
