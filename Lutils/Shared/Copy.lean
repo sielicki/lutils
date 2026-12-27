@@ -391,9 +391,9 @@ private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
         if attrs.verbose then reportCopy prog src dst false saved removed
         if !key.isEmpty then
           if let some table := attrs.hardLinks then
-            let dest ← IO.FS.realPath dst
-            checkEntry dest written
-            table.modify (·.insert key (dest, written))
+            let canonical ← IO.FS.realPath dst
+            checkEntry canonical written
+            table.modify (·.insert key (canonical, written))
         return exitOk
 
 private def copyDirectory (prog : String) (src dst : FilePath) (follow created : Bool)
