@@ -50,7 +50,8 @@ larger files than other implementations.
 
 | Commands | Supported uses |
 | --- | --- |
-| `tree`, `which`, `getopt` | Walk directories, search PATH, or parse short options. |
+| `tree`, `which` | Walk directories or search PATH. |
+| `getopt` | Parse short options and `-l` long options. Use `name:` for required arguments or `name::` for optional ones. Long names accept letters, digits, hyphens, underscores and dots. |
 | `fsync`, `readahead`, `fallocate` | Flush files, request read-ahead, or allocate a byte range. Allocation preserves existing contents. |
 | `getfattr`, `setfattr`, `lsattr` | Inspect extended attributes, set or remove text values under `user.*`, or list Linux inode flags. |
 | `envdir`, `envuidgid` | Start a command with variables from files or with UID and GID environment variables. The latter keeps the caller's credentials. |
