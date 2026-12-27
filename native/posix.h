@@ -38,5 +38,6 @@ static inline Result failure(const char *message) {
 
 static inline Result sys_error(void) { return failure(strerror(errno)); }
 static inline Result done(void) { return lean_io_result_mk_ok(lean_box(0)); }
+static inline Result text(const char *s) { return lean_io_result_mk_ok(lean_mk_string(s)); }
 
 #endif
