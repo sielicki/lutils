@@ -19,17 +19,17 @@ def ofNanos? (total : Int) : Option UnixTime :=
 
 theorem ofNanos_exact (total : Int) (t : UnixTime) (h : ofNanos? total = some t) :
     t.seconds * 1000000000 + t.nanos.val = total := by
-  unfold ofNanos? at h
+  dsimp only [ofNanos?] at h
   split at h
   · cases h
-    dsimp
+    change total / 1000000000 * 1000000000 + ((total % 1000000000).toNat : Int) = total
     omega
   · contradiction
 
 theorem ofNanos_defined (total : Int) :
     (ofNanos? total).isSome = true ↔
     -9223372036854775808000000000 ≤ total ∧ total < 9223372036854775808000000000 := by
-  unfold ofNanos?
+  dsimp only [ofNanos?]
   split <;> simp <;> omega
 
 private def digits (cs : List Char) (width : Nat) : Option (Nat × List Char) := do
