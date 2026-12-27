@@ -23,7 +23,7 @@ private inductive SedPoint where
 private inductive SedAddress where
   | all
   | single (point : SedPoint)
-  | range (first last : SedPoint) (opened : IO.Ref (Option Nat))
+  | range (start stop : SedPoint) (opened : IO.Ref (Option Nat))
 
 private def SedPoint.test (point : SedPoint) (number first : Nat) (last : Bool)
     (line : String) (history : IO.Ref (Option SedRegex)) : IO Bool := do
@@ -79,11 +79,11 @@ private def sedPoint (extended closing : Bool) (chars : List Char) : IO (SedPoin
 private def sedAddress (extended : Bool) (chars : List Char) : IO (SedAddress × List Char) := do
   let c := chars.headD ' '
   if c != '/' && c != '$' && !c.isDigit then return (.all, chars)
-  let (first, rest) ← sedPoint extended false chars
+  let (start, rest) ← sedPoint extended false chars
   if let ',' :: tail := rest.dropWhile isAsciiSpace then
-    let (last, more) ← sedPoint extended true (tail.dropWhile isAsciiSpace)
-    return (.range first last (← IO.mkRef none), more)
-  return (.single first, rest)
+    let (stop, more) ← sedPoint extended true (tail.dropWhile isAsciiSpace)
+    return (.range start stop (← IO.mkRef none), more)
+  return (.single start, rest)
 
 /-- GNU a/i/c consume the rest of their line, including literal semicolons. -/
 private def sedText (tail : List Char) : String × List Char := Id.run do
