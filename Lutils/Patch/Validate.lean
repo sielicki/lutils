@@ -61,9 +61,26 @@ private def parseHeader (size : Nat) (prev : Position) (header : String) : Excep
   if h.pos == h.stop then throw "empty change"
   return h
 
+inductive Policy where
+  | strict | forward | force
+  deriving BEq
+
+inductive Outcome where
+  | updated (lines : Array String)
+  | rejected (diagnostic : String)
+  deriving BEq
+
+private structure Candidate where
+  start : Position
+  hunk : Hunk
+  oldMatches : Bool := true
+  newMatches : Bool := true
+  insertionFirst : Bool := false
+  rows : Array String := #[]
+
 private inductive Scan where
   | header (prev : Position)
-  | body (hunk : Hunk)
+  | body (candidate : Candidate)
 
 inductive Marker where
   | context | deletion | insertion
@@ -101,36 +118,87 @@ theorem Marker.emit_size (kind : Marker) (out : Array String) (text : String) (p
     (kind.emit out text).size = (kind.advance p).dst := by
   cases kind <;> simp [Marker.emit, Marker.advance, aligned]
 
-private def consume (source : Array String) (h : Hunk) (kind : Marker) (text : String) :
-    Except String Scan := do
+private def Candidate.consume (c : Candidate) (source : Array String) (cursor : Nat)
+    (policy : Policy) (kind : Marker) (row text : String) : Except String Candidate := do
+  let h := c.hunk
   let pos := kind.advance h.pos
-  if pos.src > h.stop.src || (kind != .insertion && source[h.pos.src]? != some text) then
+  let oldMatches := c.oldMatches && (kind == .insertion ||
+    source[cursor + (h.pos.src - c.start.src)]? == some text)
+  if pos.src > h.stop.src || (policy == .strict && !oldMatches) then
     throw "source does not match hunk"
   if pos.dst > h.stop.dst then throw "extra result line"
-  let changed := h.changed || kind != .context
-  if pos != h.stop then return .body { h with pos, changed }
-  unless changed do throw "empty change"
-  return .header pos
+  let newMatches := policy != .strict && c.newMatches && (kind == .deletion ||
+    source[cursor + (h.pos.dst - c.start.dst)]? == some text)
+  return { c with
+    hunk := { h with pos, changed := h.changed || kind != .context }
+    oldMatches, newMatches
+    insertionFirst := c.insertionFirst || (!h.changed && kind == .insertion)
+    rows := if policy == .strict then #[] else c.rows.push row }
+
+private def Candidate.failure (c : Candidate) (index size : Nat) (reversed : Bool) : String :=
+  let line := fun start stop : Nat => if start == stop then start else start + 1
+  let a := line c.start.src c.hunk.stop.src
+  let b := line c.start.dst c.hunk.stop.dst
+  let warning := if reversed then s!"Possibly reversed hunk {index} at {size + 1}\n" else ""
+  warning ++ s!"Hunk {index} FAILED {a}/{b}.\n" ++ unlinesOf c.rows.toList false
 
 /-- Reconstruct only from actual rows and bounded source slices. A later invalid
 hunk discards all earlier changes before the caller can write anything. -/
-def checkHunks (source : Array String) (rows : List String) : Except String (Array String) := do
+def applyHunks (source : Array String) (rows : List String) (policy : Policy) :
+    Except String Outcome := do
   if rows.isEmpty then throw "missing hunk"
   let mut scan := Scan.header ⟨0, 0⟩
   let mut out := #[]
+  -- The file may already contain insertions absent from the old line numbers.
+  let mut cursor := 0
+  let mut index := 0
   for row in rows do
     match scan with
     | .header prev =>
       let h ← parseHeader source.size prev row
-      out := out ++ source.extract prev.src h.pos.src
-      scan := .body h
-    | .body h =>
+      let start := cursor + (h.pos.src - prev.src)
+      if start > source.size then throw "inconsistent hunk positions"
+      out := out ++ source.extract cursor start
+      cursor := start
+      index := index + 1
+      scan := .body { start := h.pos, hunk := h }
+    | .body candidate =>
       let kind ← parseMarker row
       let text := (row.drop 1).copy
-      scan ← consume source h kind text
+      let c ← candidate.consume source cursor policy kind row text
       out := kind.emit out text
-  let .header prev := scan | throw "truncated hunk"
-  return out ++ source.extract prev.src source.size
+      let h := c.hunk
+      if h.pos != h.stop then
+        scan := .body c
+        continue
+      unless h.changed do throw "empty change"
+      -- BusyBox detects a reversed hunk at an insertion before the first
+      -- deletion. Require the entire result, including all context, to match.
+      let reversed := c.insertionFirst && c.newMatches
+      if policy == .forward && reversed then
+        cursor := cursor + (h.pos.dst - c.start.dst)
+      else if !c.oldMatches || (policy == .force && reversed) then
+        return .rejected (c.failure index source.size reversed)
+      else
+        cursor := cursor + (h.pos.src - c.start.src)
+      scan := .header h.pos
+  if let .body _ := scan then throw "truncated hunk"
+  return .updated (out ++ source.extract cursor source.size)
+
+def checkHunks (source : Array String) (rows : List String) : Except String (Array String) := do
+  match ← applyHunks source rows .strict with
+  | .updated result => return result
+  | .rejected message => throw message
+
+#guard (applyHunks #["a", "x", "b", "gap", "c"]
+    ["@@ -1,2 +1,3 @@", " a", "+x", " b", "@@ -4 +5 @@", "-c", "+C"] .forward).toOption ==
+  some (.updated #["a", "x", "b", "gap", "C"])
+#guard match applyHunks #["a", "x", "wrong"] ["@@ -1,2 +1,3 @@", " a", "+x", " b"] .forward with
+  | .ok (.rejected _) => true
+  | _ => false
+#guard match applyHunks #["a", "x", "b"] ["@@ -1,2 +1,3 @@", " a", "+x", " b"] .force with
+  | .ok (.rejected _) => true
+  | _ => false
 
 #guard (parseSpan "-3,0" "-").toOption == some ⟨3, 0⟩
 #guard (parseSpan "+3" "+").toOption == some ⟨2, 1⟩

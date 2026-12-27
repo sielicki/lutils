@@ -13,18 +13,21 @@ structure Options where
   target : Option String
   diff : String
   dryRun : Bool
+  policy : Policy
   deriving BEq
 
 open scoped TextApplet in
 def options (args : List String) : Except String Options := do
-  let opts ← cli% args ["--dry-run", "-p" : required, "-i" : required]
+  let opts ← cli% args ["--dry-run", "-N", "-f", "-p" : required, "-i" : required]
   let (target, diff) ← match opts.operands, opts.options.lookup "-i" with
     | [], input => pure (none, input.getD "-")
     | [file], input => pure (some file, input.getD "-")
     | [file, diff], none => pure (some file, diff)
     | _, _ => throw "too many operands"
   let strip ← (opts.options.lookup "-p").mapM TextApplet.parseNatural
-  return { strip, target, diff, dryRun := opts.has "--dry-run" }
+  let policy := if opts.has "-N" then Policy.forward
+    else if opts.has "-f" then Policy.force else Policy.strict
+  return { strip, target, diff, dryRun := opts.has "--dry-run", policy }
 
 def lines (bytes : ByteArray) : Except String (List String) := do
   if bytes.isEmpty then return []
@@ -73,10 +76,10 @@ open System (FilePath)
 
 /-- Open each directory with O_NOFOLLOW. Resolve the next component relative
 to the open descriptor so a swapped parent cannot redirect the write. -/
-private def withTarget (parts : List String) (use : FilePath → IO Unit) : IO Unit :=
+private def withTarget {α : Type} (parts : List String) (use : FilePath → IO α) : IO α :=
   walk "." parts
 where
-  walk (dir : FilePath) : List String → IO Unit
+  walk (dir : FilePath) : List String → IO α
     | [] => throw (IO.userError "missing target path")
     | [name] => use (dir / name)
     | part :: rest => do
@@ -103,7 +106,7 @@ private def sameSource (a b : CopyFile.Stat) : Bool :=
   a.device == b.device && a.inode == b.inode && a.mode == b.mode &&
     a.modified == b.modified && a.modifiedNs == b.modifiedNs && b.regular
 
-def execute (job : Plan) (dryRun : Bool) : IO Unit :=
+def execute (job : Plan) (opts : Options) : IO (Option String) :=
   withTarget job.parts fun path => do
     if job.creating then
       match ← path.symlinkMetadata.toBaseIO with
@@ -111,30 +114,35 @@ def execute (job : Plan) (dryRun : Bool) : IO Unit :=
       | .error (.noFileOrDirectory ..) => pure ()
       | .error e => throw e
       let result ← IO.ofExcept (checkHunks #[] job.hunks)
-      unless dryRun do createFile path (unlinesOf result.toList true).toUTF8
-      return
+      unless opts.dryRun do createFile path (unlinesOf result.toList true).toUTF8
+      return none
     let before ← CopyFile.statPath path.toString false
     unless before.regular do throw (IO.userError "expected a regular file")
-    if !dryRun && before.mode &&& 0o7000 != 0 then
+    if !opts.dryRun && before.mode &&& 0o7000 != 0 then
       throw (IO.userError "cannot preserve special mode bits")
     Descriptor.withFd (← CopyFile.openInput path.toString true) fun fd => do
       unless sameSource before (← CopyFile.stat fd) do throw (IO.userError "target changed")
       let input ← IO.FS.Handle.mk s!"/dev/fd/{fd}" .read
       let bytes ← (IO.FS.Stream.ofHandle input).readBinToEnd
-      let source ← IO.ofExcept (lines bytes)
-      let result ← IO.ofExcept (checkHunks source.toArray job.hunks)
-      unless dryRun do
+      let source := (← IO.ofExcept (lines bytes)).toArray
+      let result ← match ← IO.ofExcept (applyHunks source job.hunks opts.policy) with
+        | .updated result => pure result
+        | .rejected message => return some message
+      unless opts.dryRun || (opts.policy == .forward && result == source) do
         unless sameSource before (← CopyFile.statPath path.toString false) do
           throw (IO.userError "target changed")
         Filesystem.replaceFile input path.toString "" (unlinesOf result.toList true).toUTF8
+      return none
 
-#guard (options ["-p1"]).toOption == some ⟨some 1, none, "-", false⟩
-#guard (options ["--dry-run"]).toOption == some ⟨none, none, "-", true⟩
-#guard (options ["--dry-run", "-i", "diff"]).toOption == some ⟨none, none, "diff", true⟩
+#guard (options ["-p1"]).toOption == some ⟨some 1, none, "-", false, .strict⟩
+#guard (options ["-p1", "-N", "-f"]).toOption == some ⟨some 1, none, "-", false, .forward⟩
+#guard (options ["-f", "--dry-run"]).toOption == some ⟨none, none, "-", true, .force⟩
+#guard (options ["--dry-run"]).toOption == some ⟨none, none, "-", true, .strict⟩
+#guard (options ["--dry-run", "-i", "diff"]).toOption == some ⟨none, none, "diff", true, .strict⟩
 #guard (options ["--dry-run", "-p2", "src", "diff"]).toOption ==
-  some ⟨some 2, some "src", "diff", true⟩
+  some ⟨some 2, some "src", "diff", true, .strict⟩
 #guard (options ["--dry-run", "-p1", "-p", "0", "-iold", "-i", "new", "--", "-f"]).toOption ==
-  some ⟨some 0, some "-f", "new", true⟩
+  some ⟨some 0, some "-f", "new", true, .strict⟩
 #guard (options ["--dry-run", "-i"]).toOption.isNone
 #guard (options ["--dry-run", "-pbad"]).toOption.isNone
 #guard match options ["--dry-run", "-pbad", "-ix", "file", "diff"] with
@@ -144,20 +152,24 @@ def execute (job : Plan) (dryRun : Bool) : IO Unit :=
 #guard (pathParts "a/../text" (some 1)).toOption.isNone
 #guard (pathParts "\"a/dir/file\"" (some 1)).toOption.isNone
 #guard (pathParts "b/file\r" (some 1)).toOption.isNone
-#guard ((plan ⟨some 1, none, "-", false⟩
+#guard ((plan ⟨some 1, none, "-", false, .strict⟩
     "--- a/file\told time\n+++ b/file\tnew time\n".toUTF8).toOption.map Plan.parts) ==
   some ["file"]
 #guard (lines "missing newline".toUTF8).toOption.isNone
 
 end Patch
 
-def runPatch : Applet := TextApplet.run "patch [--dry-run] [-p N] [-i DIFF] [FILE [DIFF]]" fun args => do
-  let opts ← IO.ofExcept (Patch.options args)
-  let bytes ← readOperandBytes opts.diff
-  let job ← IO.ofExcept (Patch.plan opts bytes)
-  Patch.execute job opts.dryRun
-  IO.println ((if job.creating then "creating " else "patching file ") ++ "/".intercalate job.parts)
-  return exitOk
+def runPatch : Applet :=
+  TextApplet.run "patch [--dry-run] [-N] [-f] [-p N] [-i DIFF] [FILE [DIFF]]" fun args => do
+    let opts ← IO.ofExcept (Patch.options args)
+    let bytes ← readOperandBytes opts.diff
+    let job ← IO.ofExcept (Patch.plan opts bytes)
+    let rejected ← Patch.execute job opts
+    IO.println ((if job.creating then "creating " else "patching file ") ++ "/".intercalate job.parts)
+    if let some message := rejected then
+      IO.eprintln message
+      return exitFail
+    return exitOk
 
 abbrev PatchApplet := AppletTag "patch" runPatch
 
