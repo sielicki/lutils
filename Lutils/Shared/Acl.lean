@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Acl.Text
 import Lutils.Shared.Posix
+import Lutils.Shared.Xattr
 
 namespace Lutils.Acl
 
@@ -12,8 +13,6 @@ private structure FileInfo where
 @[extern "lu_acl_stat"] private opaque stat (path : @& String) : IO FileInfo
 @[extern "lu_acl_id"] private opaque lookupId (group : Bool) (name : @& String) : IO UInt32
 @[extern "lu_acl_name"] private opaque lookupName (group : Bool) (id : UInt32) : IO String
-@[extern "lu_acl_getxattr"] private opaque getAttr (path key : @& String) : IO (Option ByteArray)
-@[extern "lu_acl_setxattr"] private opaque setAttr (path key : @& String) (data : @& ByteArray) : IO Unit
 @[extern "lu_acl_pin"] private opaque pin (path : @& String) : IO UInt32
 @[extern "lu_acl_unpin"] private opaque unpin (fd : UInt32) : IO Unit
 
@@ -35,7 +34,7 @@ private def parseSpec (spec : String) : IO Entries := do
 
 private def read (path : String) (isDefault : Bool := false) : IO Entries := do
   let key := if isDefault then "system.posix_acl_default" else accessKey
-  match ← getAttr path key with
+  match ← Xattr.read? path key false with
   | some data =>
     let some entries := decode data | Posix.invalid "Invalid argument"
     return entries
@@ -45,7 +44,7 @@ private def read (path : String) (isDefault : Bool := false) : IO Entries := do
 
 private def write (path : String) (entries : Entries) : IO Unit := do
   let some data := encode entries | Posix.invalid "Invalid argument"
-  setAttr path accessKey data
+  Xattr.write path accessKey (some data) false
 
 def replaceAccess (path spec : String) : IO Unit := do
   write path (← parseSpec spec)

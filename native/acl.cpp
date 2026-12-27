@@ -5,9 +5,6 @@
 #include <grp.h>
 #include <pwd.h>
 #include <sys/stat.h>
-#ifdef __linux__
-#include <sys/xattr.h>
-#endif
 
 using namespace lutils;
 
@@ -55,36 +52,4 @@ extern "C" lean_obj_res lu_acl_pin(b_lean_obj_arg path) noexcept {
 extern "C" lean_obj_res lu_acl_unpin(uint32_t fd) noexcept {
     ::close(fd);
     return io_done();
-}
-
-extern "C" lean_obj_res lu_acl_getxattr(b_lean_obj_arg path, b_lean_obj_arg key) noexcept {
-#ifdef __linux__
-    constexpr size_t capacity = 64 * 1024; // Linux XATTR_SIZE_MAX
-    auto bytes = lean_alloc_sarray(1, 0, capacity);
-    auto n = ::getxattr(lean_string_cstr(path), lean_string_cstr(key),
-                        lean_sarray_cptr(bytes), capacity);
-    if (n < 0) {
-        int code = errno;
-        lean_dec(bytes);
-        if (code == ENODATA || code == ENOTSUP) return lean_io_result_mk_ok(lean_box(0));
-        return io_error(code);
-    }
-    lean_sarray_set_size(bytes, static_cast<size_t>(n));
-    auto some = lean_alloc_ctor(1, 1, 0);
-    lean_ctor_set(some, 0, bytes);
-    return lean_io_result_mk_ok(some);
-#else
-    return io_error(ENOTSUP);
-#endif
-}
-
-extern "C" lean_obj_res lu_acl_setxattr(
-    b_lean_obj_arg path, b_lean_obj_arg key, b_lean_obj_arg bytes) noexcept {
-#ifdef __linux__
-    if (::setxattr(lean_string_cstr(path), lean_string_cstr(key),
-                   lean_sarray_cptr(bytes), lean_sarray_size(bytes), 0)) return io_error();
-    return io_done();
-#else
-    return io_error(ENOTSUP);
-#endif
 }
