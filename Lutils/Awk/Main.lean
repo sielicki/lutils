@@ -29,11 +29,10 @@ def runAwk : Applet :=
           | throw (IO.userError "invalid program encoding")
         pure text
     let program ← IO.ofExcept (Awk.parseProgram script)
-    let (initial, header) := Awk.execute {} opts.vars program.initial
+    let (initial, header) := Awk.execute { vars := opts.vars, separator := opts.separator } program.initial
     if !header.isEmpty then writeStdout header
     if program.rule.isNone && program.ending.isNone then return exitOk
-    let mut vars := initial
-    let mut row : Awk.Record := {}
+    let mut row := initial
     for file in operandsOrStdin opts.files do
       let mut reader ← awkReader file
       row := { row with file, fnr := 0 }
@@ -41,13 +40,11 @@ def runAwk : Applet :=
         let (next, record) ← reader.next
         reader := next
         let some record := record | break
-        row := { file, nr := row.nr + 1, fnr := row.fnr + 1, line := record.bytes,
-                 cols := Awk.fields record.bytes opts.separator }
-        let (updated, bytes) := program.step row vars
-        vars := updated
+        let (updated, bytes) := program.step (row.next record.bytes)
+        row := updated
         if !bytes.isEmpty then writeStdout bytes
     if let some actions := program.ending then
-      let (_, footer) := Awk.execute row vars actions
+      let (_, footer) := Awk.execute row actions
       if !footer.isEmpty then writeStdout footer
     return exitOk
 
