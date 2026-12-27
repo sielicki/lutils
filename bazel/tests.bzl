@@ -66,6 +66,18 @@ def applet_tests(applets):
         "tests/reference.py",
     ]
     extra = native.glob(["tests/command_cases/*.py"])
+    # Explicit runfiles only. The fixture invokes every tool by path.
+    _reference_test(
+        name = "nixpkgs_hooks_test",
+        applet = ":cp",
+        script = "tests/nixpkgs_hooks.py",
+        inputs = ["tests/reference.py"] + [":" + tool for tool in [
+            "chmod", "cut", "find", "install", "ln", "mktemp", "printf",
+            "sed", "sort", "stat", "tar", "touch", "xargs",
+        ]],
+        size = "small",
+        tags = ["no-remote-exec", "external"],
+    )
     tests = []
     differential = []
     fuzz = []
