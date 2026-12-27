@@ -462,7 +462,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `insmod` | No | — |
 | BusyBox | `install` | Yes | GNU/uutils corpus |
 | BusyBox | `ionice` | No | — |
-| BusyBox | `iostat` | No | — |
+| BusyBox | `iostat` | Yes | Behavior cases |
 | BusyBox | `ip` | No | — |
 | BusyBox | `ipaddr` | No | — |
 | BusyBox | `ipcalc` | Yes | Behavior cases |
