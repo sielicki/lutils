@@ -167,6 +167,27 @@ theorem GrepOptions.selects_inverted (opts : GrepOptions) (line : ByteArray) :
     ({ opts with invert := !opts.invert }).selects line = !opts.selects line := by
   cases opts <;> simp [GrepOptions.selects, GrepOptions.matches]
 
+/-- A Perl match may exhaust its budget. Propagate that error even under `-v`. -/
+def GrepOptions.selectRecord (opts : GrepOptions) (line : ByteArray) : Except String Bool :=
+  match opts.program with
+  | none => .ok (opts.selects line)
+  | some program => do
+    let hit ← GrepPerl.search program line 0 false opts.wholeLine opts.wholeWord
+    return hit.isSome != opts.invert
+
+theorem GrepOptions.selectRecord_inverted (opts : GrepOptions) (line : ByteArray) :
+    ({ opts with invert := !opts.invert }).selectRecord line =
+      (!·) <$> opts.selectRecord line := by
+  cases hp : opts.program with
+  | none =>
+    simp only [GrepOptions.selectRecord, hp]
+    exact congrArg Except.ok (opts.selects_inverted line)
+  | some program =>
+    simp only [GrepOptions.selectRecord, hp]
+    cases GrepPerl.search program line 0 false opts.wholeLine opts.wholeWord with
+    | error => rfl
+    | ok hit => cases hit <;> cases opts.invert <;> rfl
+
 private def addGlob (opts : GrepOptions) (arg value : String) : GrepOptions :=
   let glob := grepCompileGlob value
   if arg == "--exclude-dir" then { opts with excludeDirs := glob :: opts.excludeDirs }
@@ -431,12 +452,43 @@ private def grepCanScanLiteral (opts : GrepOptions) (showName : Bool) : Bool :=
   !opts.filesWithoutMatch && !opts.quiet && !opts.wholeLine && !opts.wholeWord &&
   !opts.onlyMatching && opts.maxCount.isNone
 
-/-- Keep a failed match budget distinct from a negative search result. -/
-private def perlSearch (opts : GrepOptions) (program : GrepPerl.Program)
-    (bytes : ByteArray) (start : Nat) (nonempty : Bool) : IO (Option (Nat × Nat)) :=
-  match GrepPerl.search program bytes start nonempty opts.wholeLine opts.wholeWord with
-  | .ok result => pure result
-  | .error why => throw (IO.userError why)
+/-- Append a whole record or its nonempty matches. Prefix offsets are relative
+to the record, and extracted bytes retain their original case. -/
+private def GrepOptions.appendSelected (opts : GrepOptions) (buffer line : ByteArray)
+    (terminator : UInt8) (prefixAt : Nat → ByteArray) : Except String ByteArray := do
+  if !opts.onlyMatching then
+    return ((buffer.fastAppend (prefixAt 0)).fastAppend line).push terminator
+  if opts.invert then return buffer
+  let mut out := buffer
+  let mut cursor := 0
+  for _ in [:line.size + 1] do
+    let hit ← match opts.program with
+      | some p => GrepPerl.search p line cursor true opts.wholeLine opts.wholeWord
+      | none => pure (opts.firstPositive line cursor)
+    let some (start, stop) := hit | break
+    out := ((out.fastAppend (prefixAt start)).fastAppend (line.extract start stop)).push terminator
+    cursor := stop
+  return out
+
+#guard
+  let opts : GrepOptions := {
+    mode := .fixed, ignoreCase := true, onlyMatching := true, byteOffset := true
+    patterns := [{ bytes := "a".toUTF8 }, { bytes := "ab".toUTF8 }]
+  }
+  (opts.appendSelected "old\n".toUTF8 "xAbA".toUTF8 10
+    (fun start => grepPrefix opts "" false 1 (8 + start))).toOption ==
+      some "old\n9:Ab\n11:A\n".toUTF8
+#guard
+  let opts : GrepOptions := { mode := .fixed, invert := true, onlyMatching := true }
+  (opts.selectRecord "x".toUTF8).toOption == some true &&
+    (opts.appendSelected "old".toUTF8 "x".toUTF8 10 (fun _ => .empty)).toOption == some "old".toUTF8
+#guard match GrepPerl.compile "a*".toUTF8 false with
+  | .ok p =>
+    let opts : GrepOptions := { mode := .perl, program := some p, onlyMatching := true }
+    (opts.selectRecord "bb".toUTF8).toOption == some true &&
+      (opts.appendSelected .empty "baaba".toUTF8 0 (fun _ => .empty)).toOption ==
+        some "aa\x00a\x00".toUTF8
+  | .error _ => false
 
 private def grepProcess (opts : GrepOptions) (path label : String) (showName : Bool) :
     IO Bool := do
@@ -456,30 +508,13 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName : B
     reader := next
     let some record := record | break
     lineNumber := lineNumber + 1
-    let keep ← match opts.program with
-      | some p => do
-        let found ← perlSearch opts p record.bytes 0 false
-        pure (found.isSome != opts.invert)
-      | none => pure (opts.selects record.bytes)
+    let keep ← IO.ofExcept (opts.selectRecord record.bytes)
     if keep then
       selected := selected + 1
       if opts.quiet || opts.filesWithMatches || opts.filesWithoutMatch then break
       if !opts.count then
-        if opts.onlyMatching then
-          if !opts.invert then
-            let mut cursor := 0
-            for _ in [:record.bytes.size + 1] do
-              let hit ← match opts.program with
-                | some p => perlSearch opts p record.bytes cursor true
-                | none => pure (opts.firstPositive record.bytes cursor)
-              let some (start, stop) := hit | break
-              buffer := buffer.fastAppend (grepPrefix opts label showName lineNumber
-                (byteOffset + start))
-              buffer := (buffer.fastAppend (record.bytes.extract start stop)).push reader.terminator
-              cursor := stop
-        else
-          buffer := buffer.fastAppend (grepPrefix opts label showName lineNumber byteOffset)
-          buffer := (buffer.fastAppend record.bytes).push reader.terminator
+        buffer ← IO.ofExcept <| opts.appendSelected buffer record.bytes reader.terminator fun start =>
+          grepPrefix opts label showName lineNumber (byteOffset + start)
         if buffer.size >= 64 * 1024 then
           output.write buffer
           buffer := ByteArray.empty
