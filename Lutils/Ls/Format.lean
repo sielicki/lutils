@@ -1,0 +1,177 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Lutils.Ls.Options
+import Lutils.Find.Listing
+import Lutils.Shared.PathQuote
+
+namespace Lutils
+
+open System (FilePath)
+
+/-- Escape a filename the way `ls` does for terminal output: controls as `?`.
+Kept minimal: control characters become `?`. -/
+def displayName (tty : Bool) (name : String) : String :=
+  if !tty then name
+  else String.ofList (name.toList.map fun c =>
+    if c.toNat < 32 && c != '\t' then '?' else c)
+
+/-- Bound the number of columns by the number of names. More columns cannot
+display anything and otherwise make a very wide `COLUMNS` value costly. -/
+def columnCount (entryCount maxLen width : Nat) : Nat :=
+  min entryCount (max 1 (width / (maxLen + 2)))
+
+theorem columnCount_le_entries (entryCount maxLen width : Nat) :
+    columnCount entryCount maxLen width ≤ entryCount := by
+  exact Nat.min_le_left _ _
+
+theorem columnCount_pos {entryCount : Nat} (h : 0 < entryCount)
+    (maxLen width : Nat) : 0 < columnCount entryCount maxLen width := by
+  exact Nat.lt_min.mpr ⟨h, Nat.lt_of_lt_of_le (by decide : 0 < 1)
+    (Nat.le_max_left _ _)⟩
+
+theorem columnCount_eq_uncapped {entryCount maxLen width : Nat}
+    (h : max 1 (width / (maxLen + 2)) ≤ entryCount) :
+    columnCount entryCount maxLen width = max 1 (width / (maxLen + 2)) := by
+  exact Nat.min_eq_right h
+
+theorem columnCount_eq_entries {entryCount maxLen width : Nat}
+    (h : entryCount ≤ max 1 (width / (maxLen + 2))) :
+    columnCount entryCount maxLen width = entryCount := by
+  exact Nat.min_eq_left h
+
+/-- Format entries in columns fitting `width`, GNU-style down-columns order. -/
+def formatColumns (names : List String) (width : Nat) : String := Id.run do
+  if names.isEmpty then
+    return ""
+  let maxLen := names.foldl (fun m s => max m s.length) 0
+  let colWidth := maxLen + 2
+  let entryCount := names.length
+  let cols := columnCount entryCount maxLen width
+  if cols <= 1 then
+    return unlinesOf names true
+  let rows := (entryCount + cols - 1) / cols
+  let arr := names.toArray
+  let mut linesRev : List String := []
+  for r in List.range rows do
+    let mut cellsRev : List String := []
+    for c in List.range cols do
+      let idx := c * rows + r
+      if h : idx < arr.size then
+        let cell := arr[idx]
+        cellsRev := (
+          if c + 1 == cols || (c + 1) * rows + r >= arr.size then cell
+          else cell ++ String.ofList (List.replicate (colWidth - cell.length) ' ')) :: cellsRev
+    linesRev := String.join cellsRev.reverse :: linesRev
+  return unlinesOf linesRev.reverse true
+
+/-- A mode from stat or lstat already encodes whether this is a link or its target. -/
+def classifySuffix (style : LsIndicator) (mode : Nat) : String :=
+  let special := style == .classify || style == .fileType
+  match FileStat.typeBits mode with
+  | 0o100000 => if style = .classify ∧ mode &&& 0o111 ≠ 0 then "*" else ""
+  | 0o040000 => if style == .none then "" else "/"
+  | 0o120000 => if special then "@" else ""
+  | 0o010000 => if special then "|" else ""
+  | 0o140000 => if special then "=" else ""
+  | _ => ""
+
+theorem classifySuffix_regular (style : LsIndicator) (mode : Nat)
+    (h : FileStat.typeBits mode = 0o100000) :
+    classifySuffix style mode = "*" ↔ style = .classify ∧ mode &&& 0o111 ≠ 0 := by
+  unfold classifySuffix
+  rw [h]
+  change (if style = .classify ∧ mode &&& 0o111 ≠ 0 then "*" else "") = "*" ↔ _
+  split <;> simp_all +decide
+
+#guard classifySuffix .classify 0o100010 == "*"
+#guard classifySuffix .classify 0o104644 == ""
+#guard classifySuffix .fileType 0o100755 == ""
+#guard classifySuffix .fileType 0o120777 == "@"
+#guard classifySuffix .slash 0o120777 == ""
+#guard classifySuffix .classify 0o010644 == "|"
+#guard classifySuffix .classify 0o140755 == "="
+
+structure LsEntry where
+  name : String
+  path : FilePath
+  stat : Option FileStat.Snapshot := none
+
+def LsEntry.isDir (e : LsEntry) : Bool :=
+  e.stat.any fun st => FileStat.kind st.info.mode == 'd'
+
+private def extensionKey (name : String) : String :=
+  if name.contains '.' then "." ++ ((name.splitOn ".").getLast?.getD "") else ""
+
+private def sortKey (sortBy : LsSort) (entry : LsEntry) : Int :=
+  match sortBy, entry.stat with
+  | .size, some st => st.info.size
+  | .time, some st => st.info.modified * 1000000000 + st.modifiedNs
+  | _, _ => 0
+
+/-- Use the displayed entry's own metadata for both ordering and indicators. -/
+def orderEntries (opts : LsOpts) (entries : List LsEntry) : List LsEntry :=
+  let sorted := entries.mergeSort fun a b =>
+    if opts.sortBy == .extension then
+      let x := extensionKey a.name
+      let y := extensionKey b.name
+      if x != y then x < y else a.name ≤ b.name
+    else
+      let x := sortKey opts.sortBy a
+      let y := sortKey opts.sortBy b
+      if x != y then x > y else a.name ≤ b.name
+  let ordered := if opts.reverse then sorted.reverse else sorted
+  if opts.groupDirs then
+    let (dirs, files) := ordered.partition LsEntry.isDir
+    dirs ++ files
+  else ordered
+
+def LsOpts.display (opts : LsOpts) (tty : Bool) (name : String) : String :=
+  if opts.shellQuote then shellQuotePath name true else displayName (tty && !opts.zero) name
+
+def LsEntry.display (e : LsEntry) (opts : LsOpts) (tty : Bool) : String :=
+  let name := opts.display tty e.name
+  match e.stat with
+  | none => name
+  | some st => name ++ classifySuffix opts.indicator st.info.mode
+
+namespace Ls
+
+/-- Gregorian half-year cutoff used by GNU ls for recent timestamps. -/
+def stamp (t : LocalTime) (age : Int) : String :=
+  let date := ((Calendar.monthName t.month).take 3).copy ++ " " ++ padLeft 2 ' ' (toString t.day)
+  if age >= 0 && age < 15778476 then
+    date ++ " " ++ padLeft 2 '0' (toString t.hour) ++ ":" ++ padLeft 2 '0' (toString t.minute)
+  else date ++ "  " ++ toString t.year
+
+#guard stamp ⟨2020, 9, 13, 12, 26, 40⟩ 15778476 == "Sep 13  2020"
+#guard stamp ⟨2020, 9, 13, 12, 26, 40⟩ 3600 == "Sep 13 12:26"
+
+structure LongRow where
+  mode : String
+  links : String
+  owner : String
+  group : String
+  size : String
+  time : String
+  name : String
+
+/-- Numeric columns align right, names left. Widths are local to one listing. -/
+def longLines (rows : List LongRow) : List String :=
+  let width := fun field : LongRow → String =>
+    rows.foldl (fun n row => max n (field row).length) 0
+  let links := width LongRow.links
+  let owner := width LongRow.owner
+  let group := width LongRow.group
+  let size := width LongRow.size
+  let left := fun (n : Nat) (s : String) => s ++ TextApplet.spaces (n - s.length)
+  rows.map fun row =>
+    let ids := left owner row.owner ++ " " ++ left group row.group
+    row.mode ++ " " ++ padLeft links ' ' row.links ++ " " ++ ids ++ " " ++
+      padLeft size ' ' row.size ++ " " ++ row.time ++ " " ++ row.name
+
+#guard longLines [
+    ⟨"-rw-r--r--", "1", "me", "staff", "8", "Jan  1  2000", "a"⟩,
+    ⟨"-rwxr-xr-x", "11", "you", "users", "10", "Jan  1  2000", "b*"⟩] ==
+  ["-rw-r--r--  1 me  staff  8 Jan  1  2000 a", "-rwxr-xr-x 11 you users 10 Jan  1  2000 b*"]
+
+end Ls
+end Lutils
