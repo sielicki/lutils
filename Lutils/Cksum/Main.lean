@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Cksum utility implementation (subset: no `blake2b`, `sm3`, or `sha3` yet). -/
+import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Checksum
 import Lutils.Shared.LegacySum
 
@@ -13,13 +14,13 @@ private inductive CksumKind where
   | unsupported (name : String)
   | invalid (name : String)
 
-/-- Split out `-a`/`--algorithm` and `-l`/`--length` (in their separate,
-joined, and `=` forms) from the options preceding `--`. -/
+/-- Extract the cksum-specific options before the first `--`. -/
 private def extractAlg (args : List String) :
-    Option String × Option String × List String := Id.run do
+    Option String × Option String × Bool × List String := Id.run do
   let (before, after) := args.span (· != "--")
   let mut alg : Option String := none
   let mut len : Option String := none
+  let mut raw := false
   let mut rest : List String := []
   let mut i := 0
   let arr := before.toArray
@@ -44,18 +45,13 @@ private def extractAlg (args : List String) :
       len := some (arg.drop 2).toString
       i := i + 1
     else
-      rest := rest ++ [arg]
+      if arg == "--raw" then raw := true else rest := arg :: rest
       i := i + 1
-  let tail := if after.isEmpty then after else after
-  return (alg, len, rest ++ tail)
+  return (alg, len, raw, rest.reverse ++ after)
 
-private def hasCheck (args : List String) : Bool :=
-  let (before, _) := args.span (· != "--")
-  before.any fun arg =>
-    arg == "--check" ||
-      (arg.startsWith "-" && !arg.startsWith "--" && arg.length > 1 &&
-        (arg.drop 1).toString.toList.all (fun c => "bctzw".contains c) &&
-        (arg.drop 1).toString.contains 'c')
+#guard extractAlg ["-asha256", "--raw", "--", "--raw"] ==
+  (some "sha256", none, true, ["--", "--raw"])
+#guard extractAlg ["--", "--raw"] == (none, none, false, ["--", "--raw"])
 
 private def resolveKind (alg : Option String) (len : Option String) : CksumKind :=
   match alg with
@@ -91,40 +87,33 @@ private def invalidAlg (prog name : String) : IO UInt32 := do
   IO.eprintln s!"Try '{prog} --help' for more information."
   return exitFail
 
-/-- The non-digest `cksum` algorithms, whose `--check` GNU does not support
-and whose option surface is only binary/text/tag/zero decoration. -/
-private def runLegacy (kind : CksumKind) (prog : String) (args : List String) :
-    IO UInt32 := do
-  let mut zero := false
-  let mut checkSeen := false
-  let mut files : List String := []
-  let (before, positional) := splitDoubleDash args
-  for arg in before do
-    if arg == "-" || !arg.startsWith "-" then
-      files := files ++ [arg]
-    else if arg.startsWith "--" then
-      match arg with
-      | "--binary" | "--text" | "--tag" | "--untagged" => pure ()
-      | "--zero" => zero := true
-      | "--check" => checkSeen := true
-      | _ =>
-          reportError prog s!"unrecognized option '{arg}'"
-          IO.eprintln s!"Try '{prog} --help' for more information."
-          return exitFail
-    else
-      for c in (arg.drop 1).toString.toList do
-        match c with
-        | 'b' | 't' => pure ()
-        | 'z' => zero := true
-        | 'c' => checkSeen := true
-        | _ =>
-            reportError prog s!"invalid option -- '{c}'"
-            IO.eprintln s!"Try '{prog} --help' for more information."
-            return exitFail
-  if checkSeen then
-    reportError prog "--check is not supported with --algorithm={bsd,sysv,crc,crc32b}"
-    return exitFail
-  let allFiles := files ++ positional
+/-- GNU writes the legacy integer checksums in network byte order. -/
+private def raw16 (n : Nat) : ByteArray :=
+  ByteArray.mk #[(n >>> 8).toUInt8, n.toUInt8]
+
+private def raw32 (n : UInt32) : ByteArray :=
+  ByteArray.mk #[(n >>> 24).toUInt8, (n >>> 16).toUInt8, (n >>> 8).toUInt8, n.toUInt8]
+
+#guard raw16 0xab == ByteArray.mk #[0, 0xab]
+#guard raw32 0x01ff0002 == ByteArray.mk #[1, 255, 0, 2]
+
+/-- The digest frontend supplies hexadecimal text. Decode only that fixed-size
+result, without a filename, size, or record terminator. -/
+private def rawBytes (kind : CksumKind) (data : ByteArray) : Except String ByteArray := do
+  match kind with
+  | .bsd => return raw16 (bsdChecksum data)
+  | .sysv => return raw16 (sysvChecksum data)
+  | .crc => return raw32 (cksumCrc data)
+  | .crc32b => return raw32 (crc32b data)
+  | .digest alg =>
+    let decoded := BaseEncoding.decode .base16 false (alg.digest data).toUTF8
+    unless decoded.valid && decoded.bytes.size * 2 == alg.hexLength do
+      throw "invalid hexadecimal digest"
+    return decoded.bytes
+  | _ => throw "unsupported checksum algorithm"
+
+private def runLegacy (kind : CksumKind) (prog : String) (allFiles : List String)
+    (zero : Bool) : IO UInt32 := do
   let mut good := true
   for file in operandsOrStdin allFiles do
     try
@@ -152,27 +141,56 @@ via `-a`, with tagged output unless `--untagged` is given. -/
 def runCksum : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "cksum [OPTION]... [FILE]..." args then
     return code
-  let (alg, len, rest) := extractAlg args
+  let (alg, len, raw, rest) := extractAlg args
   match alg, len with
   | _, some _ =>
       unless alg == some "blake2b" || alg == some "sha2" || alg == some "sha3" do
         reportError prog "--length is only supported with --algorithm blake2b, sha2, or sha3"
         return exitFail
   | _, none => pure ()
-  match resolveKind alg len with
-  | .invalid name => invalidAlg prog name
+  let kind := resolveKind alg len
+  match kind with
+  | .invalid name => return ← invalidAlg prog name
   | .unsupported "sha2" =>
       reportError prog "--algorithm=sha2 requires specifying --length 224, 256, 384, or 512"
       return exitFail
   | .unsupported name =>
       reportError prog s!"algorithm '{name}' is not yet implemented in lutils"
       return exitFail
-  | .digest algorithm => Checksum.runCksum algorithm prog rest
-  | kind =>
-      if alg.isNone && hasCheck rest then
-        Checksum.runCksumCheckAny prog rest
-      else
-        runLegacy kind prog rest
+  | _ => pure ()
+  if raw && (rest.takeWhile (· != "--")).contains "--base64" then
+    reportError prog "--base64 and --raw are mutually exclusive"
+    IO.eprintln s!"Try '{prog} --help' for more information."
+    return exitFail
+  let some opts ← Checksum.parse prog true rest | return exitFail
+  if opts.check && alg.isSome then
+    match kind with
+    | .digest _ => pure ()
+    | _ =>
+      reportError prog "--check is not supported with --algorithm={bsd,sysv,crc,crc32b}"
+      return exitFail
+  if let some message := opts.usageError true then
+    reportError prog message
+    IO.eprintln s!"Try '{prog} --help' for more information."
+    return exitFail
+  if raw then
+    if opts.files.length > 1 then
+      reportError prog "the --raw option is not supported with multiple files"
+      return exitFail
+    -- Verification still reads a text manifest and prints its usual status.
+    unless opts.check do
+      let file := opts.files.headD "-"
+      try
+        writeStdout (← IO.ofExcept (rawBytes kind (← readOperandBytes file)))
+        return exitOk
+      catch e =>
+        reportFileError prog file e
+        return exitFail
+  match kind with
+  | .digest algorithm => Checksum.runParsed algorithm prog opts
+  | _ =>
+    if opts.check then Checksum.runCksumCheckAny prog opts
+    else runLegacy kind prog opts.files opts.zero
 
 /-- Standalone entry point for `cksum`. -/
 abbrev CksumApplet := AppletTag "cksum" runCksum
