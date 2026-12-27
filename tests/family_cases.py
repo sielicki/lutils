@@ -48,9 +48,11 @@ def family_cases() -> list[Case]:
         files=[("a.txt", b"x")], links=[("alias", "a.txt")])
     add("find", "delete-matches", [".", "-name", "*.tmp", "-delete"],
         files=tree, dirs=["sub"])
-    add("find", "bootstrap-shared-library", ["libs", "-name", "*.so*", "-exec",
+    add("find", "bootstrap-shared-library", ["libs/", "-name", "*.so*", "-exec",
         "printf", "<%s>\\n", "{}", ";"],
         files=[("libs/a b.so.1", b""), ("libs/ignored.a", b"")])
+    add("find", "trailing-slash-path", ["sub/", "-path", "sub/c.txt",
+        "-printf", r"%H\0%p\0%P\0"], files=tree)
     add("find", "exec-test-short-circuit", [".", "-type", "f", "-exec", "test",
         "-s", "{}", ";", "-exec", "printf", "[%s]", "{}", ";"],
         files=[("nonempty", b"x"), ("empty", b"")])
