@@ -78,10 +78,12 @@ def interrupt(command, flag):
             assert proc.stdout.read(len(first)) == first, command
             proc.send_signal(signal.SIGINT)
             out, err = proc.communicate(b"tail", timeout=5)
-            return proc.returncode, out, err, Path(work, "dst").read_bytes()
+            copied = Path(work, "dst").read_bytes()
+            assert copied.startswith(first), (command, flag, len(copied), proc.returncode, err)
+            return proc.returncode, out, err, copied[len(first):]
 
 
 for flag in ("-i", "--ignore-interrupts"):
     expected = interrupt(["tee"], flag)
     actual = interrupt([sys.argv[1], "tee"], flag)
-    assert actual == expected == (0, b"tail", b"", b"x" * 8192 + b"tail"), flag
+    assert actual == expected == (0, b"tail", b"", b"tail"), (flag, actual, expected)

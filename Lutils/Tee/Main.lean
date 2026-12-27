@@ -152,7 +152,12 @@ private def teeFiles (prog : String) (opts : Tee.Options) (files : List String) 
       if opts.mode.onError false = .fail then return exitFail
       status := exitFail
   while !outputs.isEmpty do
-    let chunk ← stdin.read 8192
+    let chunk ← match ← (stdin.read 8192).toBaseIO with
+      | .ok data => pure data
+      | .error (.interrupted ..) => continue
+      | .error e =>
+        reportError prog s!"read error: {describeError e}"
+        return exitFail
     if chunk.isEmpty then break
     let mut i := 0
     while h : i < outputs.size do
