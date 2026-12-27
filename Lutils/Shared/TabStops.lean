@@ -19,6 +19,23 @@ theorem TabWidth.next_gt (width : TabWidth) (column : Nat) :
   have h := Nat.mod_lt column width.positive
   omega
 
+/-- Even at a stop, the next tab advances to the following multiple. -/
+theorem TabWidth.next_eq_mul (width : TabWidth) (column : Nat) :
+    width.next column = width.value * (column / width.value + 1) := by
+  rw [TabWidth.next, Nat.mul_add, Nat.mul_one]
+  have division := Nat.mod_add_div column width.value
+  have bound := Nat.mod_lt column width.positive
+  omega
+
+/-- The next tab never skips a later multiple of the width. -/
+theorem TabWidth.next_le_iff (width : TabWidth) {column stop : Nat}
+    (h : width.value ∣ stop) : width.next column ≤ stop ↔ column < stop := by
+  refine ⟨Nat.lt_of_lt_of_le (width.next_gt column), fun lt => ?_⟩
+  obtain ⟨n, rfl⟩ := h
+  rw [TabWidth.next_eq_mul]
+  rw [Nat.mul_comm width.value n] at lt
+  exact Nat.mul_le_mul_left _ ((Nat.div_lt_iff_lt_mul width.positive).mpr lt)
+
 /-- Explicit stops may end, or continue at an absolute or relative period. -/
 inductive TabRepeat where
   | absolute (width : TabWidth)
@@ -105,11 +122,14 @@ def parseExpandStops (value : String) : Except String ExpandStops := do
   | #[width], none => return .periodic width
   | _, _ => return .listed fixed continuation
 
+#guard ((parseExpandStops "4").toOption.map (·.next 3)) == some 4
 #guard ((parseExpandStops "4").toOption.map (·.next 4)) == some 8
 #guard ((parseExpandStops "2,5").toOption.map (·.next 5)) == some 6
 #guard ((parseExpandStops "2,5").toOption.map (·.hasNext 5)) == some false
 #guard ((parseExpandStops "2,5,+4").toOption.map (·.next 5)) == some 9
 #guard ((parseExpandStops "2,5,/4").toOption.map (·.next 5)) == some 8
+#guard ((parseExpandStops "2,5,+4").toOption.map (·.next 8)) == some 9
+#guard ((parseExpandStops "2,5,/4").toOption.map (·.next 8)) == some 12
 #guard (parseExpandStops "2,2").toOption.isNone
 #guard (parseExpandStops "2,+0").toOption.isNone
 #guard (parseExpandStops "2,/4,8").toOption.isNone
