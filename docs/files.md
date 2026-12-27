@@ -13,6 +13,8 @@ See [the file checks](../tests/applets/check_files.py) and the dedicated
   `-a` and `--preserve=all` attempt the same attribute copy without failing on user attribute errors.
   The latter warns about errors other than unavailable support. Security labels, file capabilities,
   trusted attributes and symlink attributes are outside this subset.
+  Preserving directory metadata keeps the source and destination open until their children
+  have been copied. Deep trees can reach the open file limit when using these options.
 - `ln` creates hard links, with `-P` (default) to link the source symlink itself or `-L` to follow it. `-s` creates symbolic links and `-r` makes them relative to the link directory. Use `-f` to replace existing entries, `-n` to avoid following a destination directory symlink and `-v` to report each link. Supports multiple targets, `-T` and `-t DIR`.
 - `readlink` prints raw symlink targets, including dangling or relative targets, and supports `-z` for NUL output or `-f`, `-e`, `-m` for canonicalization.
 - `mktemp` creates a private file, or a directory with `-d`. It replaces the final run of Xs in a template, which must contain at least three consecutive Xs. Use `-p DIR` or `--tmpdir=DIR` to choose the directory. With `-t` or without a template it uses `$TMPDIR` or `/tmp`.

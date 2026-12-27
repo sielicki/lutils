@@ -2,6 +2,7 @@
 """Compare raw Linux attributes and ACLs and exercise open-descriptor identity."""
 import os
 from pathlib import Path
+import resource
 import select
 import stat
 import struct
@@ -127,3 +128,19 @@ with tempfile.TemporaryDirectory() as tmp:
                                 capture_output=True, timeout=5)
         assert result.returncode == 1 and result.stderr and not result.stdout, result
         assert stat.S_IMODE(dst.stat().st_mode) == 0o555
+
+
+# Ordinary recursion must not keep descriptors open for every ancestor.
+def limit_descriptors():
+    resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    nested = Path(*(["d"] * 36))
+    parent = Path(tmp, "src") / nested
+    parent.mkdir(parents=True)
+    (parent / "leaf").write_bytes(b"deep")
+    result = subprocess.run([*LOCAL, "-R", "src", "dst"], cwd=tmp, capture_output=True,
+                            preexec_fn=limit_descriptors, timeout=5)
+    assert result.returncode == 0 and not result.stderr, result
+    assert (Path(tmp, "dst") / nested / "leaf").read_bytes() == b"deep"
