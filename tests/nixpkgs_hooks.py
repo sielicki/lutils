@@ -79,6 +79,21 @@ def exercise(root: Path, binaries: Path | None):
     run("xargs", "-r", exe("cp"), "-t", "bins", data=programs)
     assert os.access(root / "bins/tool", os.X_OK)
 
+    # Go's getGoDirs discovers packages twice, for all sources and for tests.
+    # Check every pipeline stage so a failed find cannot look like an empty build.
+    for name in ("main.go", "cmd/tool/a.go", "cmd/tool/b.go", "cmd/tool/a_test.go",
+                 "vendor/dep/dep_test.go", "skip/skip_test.go", "docs/notes"):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    for glob, expected in (("*.go", b".\n./cmd/tool\n"), ("*test.go", b"./cmd/tool\n")):
+        dirs = run("find", ".", "-type", "f", "-name", glob,
+                   "-exec", exe("dirname"), "{}", ";")
+        local = run("grep", "-v", "/vendor/", data=dirs)
+        unique = run("sort", "--unique", data=local)
+        packages = run("grep", "-v", "/skip$", data=unique)
+        assert packages == expected, (glob, dirs, packages)
+
     # Record actual matches even when the calling shell would ignore failure.
     (root / "lib/debug").mkdir(parents=True)
     (root / "lib/debug/ignored.a").write_bytes(b"")

@@ -39,10 +39,11 @@ following second. It logs that case and rejects any other discrepancy.
 
 Run `nix develop --command bazel test //:nixpkgs_hooks_test --test_output=all`
 to exercise synthetic directory unpacking, archive copies, shebang rewriting,
-Cargo executable discovery, GCC library selection, strip deduplication and tar
-extraction. The test invokes pinned GNU references and lutils by explicit path
-in separate temporary directories. It checks the resulting trees, selected
-timestamps and the exact files passed to helper commands. It does not run
+Cargo executable discovery, [Go package discovery](https://github.com/NixOS/nixpkgs/blob/885ba4d038f10c3d17d7a92e8c3cc185b99c9158/pkgs/build-support/go/module.nix#L321-L334),
+GCC library selection, strip deduplication and tar extraction.
+The test invokes pinned GNU references and lutils by explicit path in separate
+temporary directories. It checks the resulting trees, selected timestamps and
+the exact files passed to helper commands. It does not run
 package recipes, change PATH or build a Nix system.
 
 ### Source mutation checks
