@@ -77,8 +77,8 @@ private theorem viaParentDirs_resolve (src dst stack : List String) :
     induction rev with
     | nil => rfl
     | cons _ _ ih =>
-      unfold viaParentDirs
-      rw [List.length_cons, List.replicate_succ, List.cons_append, List.foldl_cons]
+      simp only [viaParentDirs, List.length_cons, List.replicate_succ, List.cons_append,
+        List.foldl_cons]
       exact ih
   simpa only [viaParentDirs, List.length_reverse] using climb src.reverse
 
