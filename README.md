@@ -61,6 +61,8 @@ bazel build //:packages
 
 The last command builds both packages under `bazel-bin/`. Each installs
 the same standalone executables in `/usr/libexec/lutils` with mode `0755`.
+The packages place the [stdio hook](docs/stdbuf.md) for `stdbuf` in
+`/usr/libexec/lutils/lib/`.
 Use an explicit path such as `/usr/libexec/lutils/grep` to try a command.
 Installation leaves `/usr/bin` and the system `PATH` unchanged.
 
@@ -105,7 +107,7 @@ The following guides describe their current scope.
 - [Files, archives and command execution](docs/files.md)
 - [Linux system information and process listings](docs/linux.md)
 - [POSIX operations, permissions, sessions and terminal controls](docs/posix.md)
-- [Stream buffering and its Linux library dependency](docs/stdbuf.md)
+- [Stream buffering and the Linux startup hook](docs/stdbuf.md)
 
 Run as an ordinary user. Never install these executables setuid or setgid.
 `login` and `su` support the current account only and do not authenticate.

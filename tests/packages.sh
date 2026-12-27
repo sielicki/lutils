@@ -26,7 +26,17 @@ printf '%s\n' /usr/share/licenses/lutils/{LICENSE,LICENSE.unicode} |
 test -z "$(rpm -qp --scripts "$rpm_file")"
 dpkg-deb -f "$deb" Depends
 rpm -qp --requires "$rpm_file"
-readelf -dW "$@" | awk '/\(NEEDED\)/ {print $NF}' | sort -u
+# The Lean runtime needs the loader and glibc. Applets must not add a
+# dependency on a system implementation of a codec or other utility.
+readelf -dW "$@" | awk '/\(NEEDED\)/ {print $NF}' | sort -u |
+    while read -r library; do
+        echo "$library"
+        case "$library" in
+            '[ld-linux-x86-64.so.2]'|'[ld-linux-aarch64.so.1]'|\
+            '[libc.so.6]'|'[libdl.so.2]'|'[libm.so.6]'|'[libpthread.so.0]'|'[librt.so.1]') ;;
+            *) echo "Unexpected applet dependency $library" >&2; exit 1 ;;
+        esac
+    done
 test "$(readelf -dW "$hook" | awk '/\(NEEDED\)/ {print $NF}')" = '[libc.so.6]'
 dpkg-deb --fsys-tarfile "$deb" | tar --numeric-owner -tvf - | awk '$2 != "0/0" {print; exit 1}'
 rpm -qp --qf '[%{FILEUSERNAME}:%{FILEGROUPNAME}\n]' "$rpm_file" | awk '$0 != "root:root" {print; exit 1}'
