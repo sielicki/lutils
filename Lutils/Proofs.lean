@@ -10,6 +10,7 @@ import Lutils.Setfacl.Main
 import Lutils.Shared.Acl.Entries
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
+import Lutils.Shared.Dhcp.Wire
 import Lutils.Shared.Mode
 import Lutils.Shared.Posix
 import Lutils.Shared.ProofGuard
@@ -23,6 +24,9 @@ import Lutils.Xxd.Main
 /- Import the elaborator here so its Lean compiler dependencies stay out of
 the standalone commands. The theorems themselves live beside their code. -/
 open scoped Lutils
+
+#guard_proofs Lutils.Dhcp.Codec.exact_iff, Lutils.Dhcp.Header.size, Lutils.Dhcp.Header.roundtrip,
+  Lutils.Dhcp.Header.consumed, Lutils.Dhcp.Header.hardware_length
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
