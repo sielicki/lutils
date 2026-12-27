@@ -84,7 +84,7 @@ def write_index(ctx, roots, local = False):
                     fail("Missing or duplicate applet registration in " + name)
                 # BusyBox also has compound names such as pipe_progress and run-parts.
                 words = command.replace("-", "_").split("_")
-                if command != "[" and not (command.islower() and all([w.isalnum() for w in words])):
+                if command not in ("[", "[[") and not (command.islower() and all([w.isalnum() for w in words])):
                     fail("Invalid applet name in " + name)
                 applets[command] = (name, tag)
     ctx.file("graph.bzl", "MODULES = {}\nAPPLETS = {}\n".format(
