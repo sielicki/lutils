@@ -1,9 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Calendar
+import Lutils.Shared.PipeReader
 
 namespace Lutils
-
-@[extern "lu_pipe_chunk"] private opaque pipeChunk : IO ByteArray
 
 /-- Stream binary input, reporting activity at most once per clock second. -/
 def runPipeProgress : Applet := fun prog args => do
@@ -12,7 +11,7 @@ def runPipeProgress : Applet := fun prog args => do
     let err ← IO.getStderr
     let mut previous ← Calendar.now
     repeat
-      let bytes ← pipeChunk
+      let bytes ← readPipeChunk
       if bytes.isEmpty then break
       let now ← Calendar.now
       if now != previous then
