@@ -25,7 +25,10 @@ def fieldCommand (name : String) (field : IdentityField) : Applet :=
     IO.println (← identity field)
 
 @[extern "lu_chmod"] opaque setMode (path : @& String) (mode : UInt32) : IO Unit
-@[extern "lu_fifo"] opaque makeFifo (path : @& String) : IO Unit
+@[extern "lu_fifo"] private opaque fifo (path : @& String) (mode : UInt32) (explicitMode : Bool) : IO Unit
+
+def makeFifo (path : String) (mode : Option UInt32 := none) : IO Unit :=
+  fifo path (mode.getD 0o666) mode.isSome
 
 def forPaths (args : List String) (act : String → IO Unit) : IO Unit := do
   let (before, after) := splitDoubleDash args
