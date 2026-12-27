@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Descriptor
 import Lutils.Shared.FileStat
+import Lutils.Shared.PipeReader
 
 /- Descriptor operations shared by cp, install and uudecode. -/
 
@@ -50,14 +51,21 @@ def statPath (path : String) (follow : Bool) : IO Stat :=
 def stat (fd : UInt32) : IO Stat := Stat.ofSnapshot <$> FileStat.fstat fd
 
 @[extern "lu_cp_input"] opaque openInput (path : @& String) (nonblock : Bool) : IO UInt32
-@[extern "lu_cp_directory"] opaque openDirectory (path : @& String) : IO UInt32
+@[extern "lu_cp_directory"] private opaque openDirectoryRaw
+    (path : @& String) (follow : Bool) : IO UInt32
+
+/-- Reject a symlink in the final component by default. Patch uses this at each step. -/
+def openDirectory (path : String) (follow : Bool := false) : IO UInt32 :=
+  openDirectoryRaw path follow
+
 @[extern "lu_cp_existing"] opaque openExisting (path : @& String) : IO UInt32
 @[extern "lu_cp_create"] opaque create (path : @& String) : IO (Option UInt32)
 @[extern "lu_cp_truncate"] opaque truncate (fd : UInt32) : IO Unit
-@[extern "lu_cp_read"] opaque readChunk (fd : UInt32) : IO ByteArray
 @[extern "lu_cp_write"] opaque writeChunk (fd : UInt32) (bytes : @& ByteArray) : IO Unit
 @[extern "lu_cp_clone"] opaque tryClone (input output : UInt32) : IO Bool
 @[extern "lu_cp_mode"] opaque setMode (fd mode : UInt32) : IO Unit
+
+def readChunk (fd : UInt32) : IO ByteArray := Descriptor.readOnce fd 65536
 
 /-- Only symbolic links use a pathname. Both operations leave the referent untouched. -/
 abbrev Target := UInt32 ⊕ String

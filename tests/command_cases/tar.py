@@ -7,14 +7,15 @@ import tarfile
 from corpus import Case
 
 
-def archive():
+def archive(child_first=False):
     data = BytesIO()
     with tarfile.open(fileobj=data, mode="w", format=tarfile.USTAR_FORMAT) as out:
         folder = tarfile.TarInfo("pkg/")
         folder.type = tarfile.DIRTYPE
         folder.mode = 0o750
         folder.mtime = 42
-        out.addfile(folder)
+        if not child_first:
+            out.addfile(folder)
         for name, content in [
             ("pkg/item", b"abc\0\xff"),
             ("pkg/skip.log", b"skip\n"),
@@ -27,6 +28,8 @@ def archive():
             item.mtime = 123
             item.uid = item.gid = 4242
             out.addfile(item, BytesIO(content))
+        if child_first:
+            out.addfile(folder)
     return data.getvalue()
 
 
@@ -57,6 +60,14 @@ CASES = [
     case("wildcard-children", ("-tf", "a.tar", "--wildcards", "pkg/*")),
     case("wildcard-extract", ("-xf", "a.tar", "--wildcards", "pkg/*")),
     case("directory-only", ("-tf", "a.tar", "--no-recursion", "pkg")),
+    case("same-permissions", ("-xf", "a.tar", "--same-permissions"),
+         check_mtimes=("pkg", "pkg/item")),
+    case("child-first-directory", ("-xpf", "late.tar"),
+         files=(("late.tar", archive(child_first=True)),), check_mtimes=("pkg", "pkg/item")),
+    case("preserve-mode", ("-xpf", "a.tar", "pkg/item")),
+    case("restore-mask", ("-xpf", "a.tar", "--no-same-permissions")),
+    case("touch", ("-xf", "a.tar", "--touch")),
+    case("touch-and-mode", ("xmpf", "a.tar")),
     case("owner-and-mode", ("-xf", "a.tar", "--no-same-owner", "--no-same-permissions")),
     case("directory-restore", ("-xf", "a.tar", "--delay-directory-restore"),
          check_mtimes=("pkg", "pkg/item")),

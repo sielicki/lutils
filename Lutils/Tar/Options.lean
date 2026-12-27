@@ -35,6 +35,8 @@ structure Options where
   strip : Nat := 0
   top : Option MemberPath := none
   extractOnly : Bool := false
+  samePermissions : Bool := false
+  touch : Bool := false
   showTransformed : Bool := false
   transforms : List Transform := []
   owner : Option Nat := none
@@ -74,6 +76,8 @@ private def shortOption (arg : String) : String :=
   | "--extract" | "--get" => "-x"
   | "--verbose" => "-v"
   | "--to-stdout" => "-O"
+  | "--same-permissions" | "--preserve-permissions" => "-p"
+  | "--touch" => "-m"
   | "--file" => "-f"
   | "--files-from" => "-T"
   | "--exclude-from" => "-X"
@@ -90,6 +94,8 @@ private def setSwitch (arg : String) (opts : Options) (c : Char) : Except String
     if opts.action != ' ' && opts.action != c then .error "conflicting tar operations"
     else .ok {opts with action := c}
   | 'O' => .ok {opts with stdout := true}
+  | 'p' => .ok {opts with extractOnly := true, samePermissions := true}
+  | 'm' => .ok {opts with extractOnly := true, touch := true}
   | 'v' => .ok {opts with verbose := true}
   | 'z' => .ok {opts with codec := .gzip}
   | 'j' => .ok {opts with codec := .bzip2}
@@ -208,10 +214,12 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
     if arg == "--no-recursion" || arg == "--recursion" then
       opts := {opts with matching.recursive := arg == "--recursion"}
       continue
-    -- Extraction always uses the caller's ownership and umask. Only new
-    -- directories have their metadata restored, after all links and files.
-    if ["--no-same-owner", "--no-same-permissions", "--delay-directory-restore",
-        "--no-overwrite-dir"].contains arg then
+    if arg == "--no-same-permissions" then
+      opts := {opts with extractOnly := true, samePermissions := false}
+      continue
+    -- Extraction always uses the caller's ownership. Only new directories
+    -- have their metadata restored, after all links and files.
+    if ["--no-same-owner", "--delay-directory-restore", "--no-overwrite-dir"].contains arg then
       opts := {opts with extractOnly := true}
       continue
     if arg == "--show-transformed-names" then
@@ -303,5 +311,11 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
 #guard (parse ["-x", "--one-top-level=../out"]).toOption.isNone
 #guard (parse ["-t", "-T"]).toOption.isNone
 #guard (parse ["-c", "--exclude=x", "dir"]).toOption.isNone
+
+#guard (parse ["xmpf", "a.tar"]).toOption.any fun parsed =>
+  parsed.options.touch && parsed.options.samePermissions && parsed.options.archive == "a.tar"
+#guard (parse ["-xp", "--no-same-permissions"]).toOption.any fun parsed =>
+  !parsed.options.samePermissions
+#guard (parse ["-c", "--touch"]).toOption.isNone
 
 end Lutils.Tar

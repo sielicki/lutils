@@ -5,9 +5,11 @@ import Lutils.Compression.Lzma
 import Lutils.Compression.Xz
 import Lutils.Compression.Zstd
 import Lutils.Shared.Calendar
+import Lutils.Shared.Filesystem
 import Lutils.Shared.LegacySum
 import Lutils.Shared.ProofGuard
 import Lutils.Shared.TextApplet
+import Lutils.Tar.Member
 import Lutils.Unzip.Output
 import Std.Data.HashSet
 
@@ -79,40 +81,25 @@ theorem Member.contents_valid (entry : Member) (data bytes : ByteArray) (start :
   (empty.contents payload 0).toOption == some ByteArray.empty &&
     (marked.contents payload 0).toOption.isNone
 
--- Share tar's descriptor-relative, no-follow lookup and exclusive file creation.
-@[extern "lu_tar_member"] private opaque installRaw (name source : @& Array String)
-    (target : @& String) (contents : @& ByteArray) (mode : UInt32) (mtime : UInt64)
-    (kind : UInt8) : IO Bool
-
-private inductive Operation where
-  | file (data : ByteArray)
-  | directory
-  | finishDirectory
-
-private def install (target : Target) (stamp : UInt64) (op : Operation) : IO Bool :=
-  let (kind, bytes) : UInt8 × ByteArray := match op with
-    | .file data => (0, data)
-    | .directory => (3, ByteArray.empty)
-    | .finishDirectory => (4, ByteArray.empty)
-  installRaw target.path.parts.toArray #[] "" bytes target.mode stamp kind
-
 private def extract (data : ByteArray) (plan : Plan) (quiet : Bool) : IO Unit := do
   let stamp := (← Calendar.now).toNat.toUInt64
+  let mask := (← Filesystem.currentMask).toNat
+  let attrs := fun (target : Target) => Tar.metadata target.mode.toNat mask (some stamp)
   let mut created : Std.HashSet String := {}
   -- Create explicit directories privately before any implicit parent lookup
   -- could create them with broader permissions. Keep progress in archive order.
   for dir in plan.directories do
     discard <| IO.ofExcept (dir.entry.contents data dir.start)
-    if ← install dir stamp .directory then created := created.insert dir.name
+    if ← Tar.install dir.path .directory then created := created.insert dir.name
   for target in plan.entries do
     if target.directory then
       if !quiet && created.contains target.name then IO.println s!"   creating: {target.name}"
     else
       let bytes ← IO.ofExcept (target.entry.contents data target.start)
-      discard <| install target stamp (.file bytes)
+      discard <| Tar.install target.path (.file bytes (attrs target))
       unless quiet do IO.println s!"  inflating: {target.name}"
   for dir in plan.directories.reverse do
-    if created.contains dir.name then discard <| install dir stamp .finishDirectory
+    if created.contains dir.name then discard <| Tar.install dir.path (.finishDirectory (attrs dir))
 
 private def listEntries (entries : Array (Member × Nat)) (count : Nat) (summary : Bool) : IO Unit := do
   if summary then

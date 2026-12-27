@@ -5,6 +5,8 @@ from command_cases import coreutils
 from corpus import Case
 
 CASES = [
+    *coreutils("cp", "short-final-read", ("src", "dst"),
+               files=(("src", bytes(range(256)) * 256 + b"\x00"),)),
     *coreutils("cp", "target-dir-many", ("-t", "bin", "build/a", "build/b"),
                files=(("build/a", b"a"), ("build/b", b"b")), dirs=("bin",)),
     *coreutils("cp", "target-after-source", ("tool", "--target-directory=bin"),
@@ -81,4 +83,14 @@ CASES += [
     Case("gnu", "cp", "verbose-update-skip", ("-vu", "src", "dst"),
          files=(("src", b"source"), ("dst", b"current")),
          mtimes_ns=(("src", STAMP), ("dst", STAMP + 1_000_000_000))),
+]
+
+# The focused xattr script also compares raw names and values, which are
+# outside the generic corpus snapshot.
+CASES += [
+    Case("gnu", "cp", "preserve-xattr-overwrite", ("--preserve=xattr", "src", "dst"),
+         files=(("src", b"replacement"), ("dst", b"old")), modes=(("src", 0o755), ("dst", 0o600))),
+    Case("gnu", "cp", "preserve-mode-xattr", ("--preserve=mode,xattr", "src", "dst"),
+         files=(("src", b"script"),), modes=(("src", 0o551),)),
+    Case("gnu", "cp", "archive-no-xattr", ("-a", "--no-preserve=xattr", "src", "out"), **TREE),
 ]

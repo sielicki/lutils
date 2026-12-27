@@ -38,8 +38,10 @@ extern "C" Result lu_cp_input(Arg path, uint8_t nonblock) noexcept {
     return opened(open(lean_string_cstr(path), flags));
 }
 
-extern "C" Result lu_cp_directory(Arg path) noexcept {
-    return opened(open(lean_string_cstr(path), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+extern "C" Result lu_cp_directory(Arg path, uint8_t follow) noexcept {
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    if (!follow) flags |= O_NOFOLLOW;
+    return opened(open(lean_string_cstr(path), flags));
 }
 
 // Never create a dangling link's referent or truncate before comparing open files.
@@ -57,22 +59,6 @@ extern "C" Result lu_cp_create(Arg path) noexcept {
 
 extern "C" Result lu_cp_truncate(uint32_t fd) noexcept {
     return ftruncate(fd, 0) ? sys_error() : done();
-}
-
-extern "C" Result lu_cp_read(uint32_t fd) noexcept {
-    constexpr size_t capacity = 65536;
-    auto chunk = lean_alloc_sarray(1, 0, capacity);
-    ssize_t n;
-    do {
-        n = read(fd, lean_sarray_cptr(chunk), capacity);
-    } while (n < 0 && errno == EINTR);
-    if (n < 0) {
-        auto error = sys_error();
-        lean_dec(chunk);
-        return error;
-    }
-    lean_sarray_set_size(chunk, static_cast<size_t>(n));
-    return lean_io_result_mk_ok(chunk);
 }
 
 extern "C" Result lu_cp_write(uint32_t fd, Arg bytes) noexcept {

@@ -33,7 +33,10 @@ with tempfile.TemporaryDirectory() as tmp:
     empty.touch()
     full.write_bytes(b"skip\nkeep")
     compare(["-n", "+2", full, empty, full], b"")
-    compare(["-v", "-c", "+1"], b"")
+
+# Older host versions omit the quotes. The corpus checks this against pinned GNU tail.
+p = subprocess.run([*TAIL, "-v", "-c", "+1"], input=b"", capture_output=True, timeout=5)
+assert (p.returncode, p.stdout, p.stderr) == (0, b"==> 'standard input' <==\n", b""), p
 
 # Give tail a complete chunk but keep the writer open until stdout is ready.
 data = b"skip\n" + b"x" * (CHUNK - 5)
