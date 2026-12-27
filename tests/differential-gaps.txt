@@ -17,14 +17,6 @@ cut/nul-field-delimiter [C.UTF-8] stdout
 cut/nul-field-delimiter [C] stdout
 cut/nul-overlap [C.UTF-8] stdout
 cut/nul-overlap [C] stdout
-fmt/indent-split-only [C.UTF-8] status,stdout,stderr
-fmt/indent-split-only [C] status,stdout,stderr
-fmt/indent-uniform [C.UTF-8] status,stderr
-fmt/indent-uniform [C] status,stderr
-fmt/spacing-split-only [C.UTF-8] status,stderr
-fmt/spacing-split-only [C] status,stderr
-fmt/spacing-uniform [C.UTF-8] status,stderr
-fmt/spacing-uniform [C] status,stderr
 fold/columns-spaces [C.UTF-8] status,stdout,stderr
 fold/columns-spaces [C] status,stdout,stderr
 fold/wide-spaces [C.UTF-8] status,stdout,stderr
