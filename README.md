@@ -589,7 +589,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `readprofile` | No | — |
 | BusyBox | `realpath` | Yes | GNU/uutils corpus |
 | BusyBox | `reboot` | No | — |
-| BusyBox | `reformime` | No | — |
+| BusyBox | `reformime` | Yes | Behavior cases |
 | BusyBox | `remove-shell` | No | — |
 | BusyBox | `renice` | Yes | Basic case |
 | BusyBox | `reset` | Yes | Behavior cases |
