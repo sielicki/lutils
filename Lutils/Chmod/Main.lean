@@ -1,23 +1,35 @@
 /- chmod utility. -/
-import Lutils.Shared.Posix
+import Lutils.Shared.Mode
+import Lutils.Shared.Walk
 
 namespace Lutils
 
 open Posix
 
-def runChmod : Applet := command "chmod MODE FILE..." fun args => do
-  let (mode, paths) ← match args with
-    | [] | ["--"] => invalid "missing mode"
-    -- Pass the separator on to forPaths so every path remains literal.
-    | "--" :: mode :: paths => pure (mode, "--" :: paths)
-    | mode :: paths => pure (mode, paths)
-  let mut bits := 0
-  if mode.isEmpty then invalid "expected an octal mode"
-  for digit in mode.toList do
-    if digit < '0' || digit > '7' then invalid "expected an octal mode"
-    bits := bits * 8 + (digit.toNat - '0'.toNat)
-    if bits > 4095 then invalid "mode out of range"
-  forPaths paths fun path => setMode path bits.toUInt32
+@[extern "lu_permission_bits"] private opaque permissionBits (path : @& String) : IO UInt32
+@[extern "lu_current_umask"] private opaque currentMask : IO UInt32
+
+def runChmod : Applet := command "chmod [-R] MODE FILE..." fun args => do
+  let (opts, literal) := splitDoubleDash args
+  let recursive := opts.any (fun a => a == "-R" || a == "--recursive")
+  let operands := opts.filter (fun a => a != "-R" && a != "--recursive")
+  let mode :: paths := operands ++ literal | invalid "missing mode"
+  if paths.isEmpty then invalid "missing file operand"
+  if (operands.drop 1).any (fun a => a.startsWith "-" && a != "-") then
+    invalid "unsupported option"
+  let mask := (← currentMask).toNat
+  discard <| Mode.evaluate mode 0 mask false
+  let apply := fun (path : System.FilePath) (dir : Bool) => do
+    let old := (← permissionBits path.toString).toNat
+    let bits ← Mode.evaluate mode old mask dir
+    setMode path.toString bits.toUInt32
+  for path in paths do
+    let root : System.FilePath := path
+    if recursive then
+      walkEntries root fun file md => do
+        if md.type != .symlink then apply file (md.type == .dir)
+        else if file == root then apply file (← file.isDir)
+    else apply root (← root.isDir)
 
 /-- Multicall registration for `chmod`. -/
 abbrev ChmodApplet := AppletTag "chmod" runChmod
