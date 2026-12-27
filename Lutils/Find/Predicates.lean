@@ -188,11 +188,10 @@ def newerTest (raw : String) (follow : Bool) : IO Test := do
 /-- Compare both halves of the file identity, with the same link policy as
 -newer. A dangling reference can still match its own link under -L. -/
 def sameFileTest (raw : String) (follow : Bool) : IO Test := do
-  let ref ← match ← (FileStat.read raw follow).toBaseIO with
-    | .ok st => pure st
-    | .error (.noFileOrDirectory ..) | .error (.inappropriateType _ 20 _) =>
-      FileStat.read raw false
-    | .error e => throw e
+  let dereference ← if follow then do
+      pure ((← targetMetadata raw).type != .symlink)
+    else pure false
+  let ref ← FileStat.read raw dereference
   return fun e => do
     let st ← e.stat
     return st.device == ref.device && st.inode == ref.inode

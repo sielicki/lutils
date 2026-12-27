@@ -21,6 +21,7 @@ private structure Plan where
   optimize : Bool
   options : IO.Ref Options
   failed : IO.Ref Bool
+  prepare : IO.Ref (List (IO Unit))
   pending : IO.Ref (List (IO Unit))
 
 private def primary (plan : Plan) (op : String) (args : List String) :
@@ -78,10 +79,10 @@ private def primary (plan : Plan) (op : String) (args : List String) :
     | "-printf" => return (← formatTest raw, rest)
     | "-fprint" | "-fprint0" =>
       let term := if op == "-fprint" then "\n" else "\x00"
-      return (printTest term (← fileWriter raw), rest)
+      return (printTest term (← fileWriter raw plan.prepare), rest)
     | "-fprintf" =>
       let fmt :: more := rest | throw (IO.userError "missing -fprintf format")
-      return (← formatTest fmt (← fileWriter raw), more)
+      return (← formatTest fmt (← fileWriter raw plan.prepare), more)
     | _ => throw (IO.userError s!"unsupported find expression {op}")
 
 private def testOrder : String → Option Nat
@@ -233,6 +234,7 @@ def run : Applet := fun prog args => do
       optimize := flags.contains "-O2"
       options := ← IO.mkRef ({ follow, followRoots } : Options)
       failed := ← IO.mkRef false
+      prepare := ← IO.mkRef []
       pending := ← IO.mkRef []
     }
     let (test, extra) ← if tokens.isEmpty then pure (evaluate always, []) else expression plan tokens 0
@@ -240,9 +242,11 @@ def run : Applet := fun prog args => do
     let opts ← plan.options.get
     if opts.prunes && opts.deletes && !opts.postorder then
       throw (IO.userError "-delete makes -prune ineffective, use -depth to confirm")
+    if opts.rootsFile.isSome && !roots.isEmpty then
+      throw (IO.userError "cannot combine paths and -files0-from")
+    for prepare in (← plan.prepare.get).reverse do prepare
     let visit := fun root => walk prog root opts test plan.failed root 0 []
     if let some file := opts.rootsFile then
-      unless roots.isEmpty do throw (IO.userError "cannot combine paths and -files0-from")
       try visitRootsFile prog file plan.failed visit
       catch e =>
         reportFileError prog file e

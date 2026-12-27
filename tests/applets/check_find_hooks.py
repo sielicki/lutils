@@ -53,6 +53,17 @@ with tempfile.TemporaryDirectory() as work:
     check("lib", "-exec", "touch", "ran", ";", "-unknown", status=1)
     assert not (root / "ran").exists()
 
+    # Reject invalid expressions before opening a requested destination.
+    saved = root / "saved"
+    saved.write_bytes(b"keep")
+    for args in (("-fprint", "saved", "-unknown"),
+                 ("-fprintf", "saved", "%"),
+                 ("-fprint0", "saved", "-files0-from", "lib/alias")):
+        result = subprocess.run([sys.argv[1], "find", "lib", *args], cwd=work,
+                                capture_output=True, timeout=5)
+        assert result.returncode == 1 and result.stderr and not result.stdout, result
+        assert saved.read_bytes() == b"keep"
+
     # Meteor and Softmaker list broken links before executing their cleanup.
     (root / "lib/broken link").symlink_to("target with\ttab")
     check("lib", "-xtype", "l", "-ls", "-exec", "printf", "<%s>\\n", "{}", ";")

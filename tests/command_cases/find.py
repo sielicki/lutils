@@ -25,6 +25,8 @@ CASES = [
          files=TREE, links=(("link", "tree/a2"),)),
     Case("gnu", "find", "samefile-logical", ("-L", *ROOTS, "link", "-samefile", "link"),
          files=TREE, links=(("link", "tree/a2"),)),
+    Case("gnu", "find", "samefile-dangling", ("-L", "link", "other", "-samefile", "link"),
+         links=(("link", "missing"), ("other", "missing"))),
     Case("gnu", "find", "newermt-date", ("tree", "-name", "a2", "-newermt", "2000-01-01"),
          files=TREE, mtimes_ns=(("tree/a2", STAMP),)),
     Case("gnu", "find", "newermt-strict", (*ROOTS, "-newermt", "@1730000000.123456789"),

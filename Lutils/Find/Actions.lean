@@ -25,14 +25,21 @@ private def directive (e : Entry) (c : Char) : IO String := do
     return toString e.md.modified.sec ++ "." ++ String.ofList (List.replicate (9 - ns.length) '0') ++ ns ++ "0"
   | _ => return statDirective (← e.stat) c
 
-/-- Open the destination once while compiling the expression, even if its
-branch is never taken. Preserve the existing standard streams. -/
-def fileWriter (path : String) : IO (String → IO Unit) := do
-  let stream ← match path with
-    | "/dev/stdout" => IO.getStdout
-    | "/dev/stderr" => IO.getStderr
-    | _ => IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .write
+/-- Register the destination for opening after the expression validates.
+Even an unused branch creates its output file before traversal starts. -/
+def fileWriter (path : String) (prepare : IO.Ref (List (IO Unit))) : IO (String → IO Unit) := do
+  let opened ← IO.mkRef (none : Option IO.FS.Stream)
+  let getStream : IO IO.FS.Stream := do
+    if let some stream ← opened.get then return stream
+    let stream ← match path with
+      | "/dev/stdout" => IO.getStdout
+      | "/dev/stderr" => IO.getStderr
+      | _ => IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .write
+    opened.set (some stream)
+    return stream
+  prepare.modify ((getStream *> pure ()) :: ·)
   return fun text => do
+    let stream ← getStream
     stream.write text.toUTF8
     stream.flush
 
