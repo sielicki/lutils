@@ -28,7 +28,7 @@ theorem teeOptions_terminator (before after : List String) (h : "--" ∉ before)
   | nil => rfl
   | cons arg rest ih =>
     simp only [List.mem_cons, not_or] at h
-    simp only [List.cons_append, teeOptions.go, if_neg (Ne.symm h.1)]
+    simp only [List.cons_append, teeOptions.go, ite_eq_right (Ne.symm h.1)]
     split
     · apply ih; exact h.2
     split
