@@ -13,9 +13,11 @@ case "$mode" in
         if [ "$#" = 0 ]; then
             set -- commands/*.rsp
             # A per-command C++ binding must stay out of unrelated links.
-            grep -Fxq 'native/commands/Readahead.cpp.o' commands/readahead.rsp
-            if grep -Fq 'native/commands/Readahead.cpp.o' commands/cat.rsp; then
-                echo "readahead binding leaked into cat" >&2
+            for binding in readahead:Readahead time:Time pipe_progress:PipeProgress dnsdomainname:Dnsdomainname; do
+                grep -Fxq "native/commands/${binding#*:}.cpp.o" "commands/${binding%:*}.rsp"
+            done
+            if grep -Fq 'native/commands/' commands/cat.rsp; then
+                echo "command-specific binding leaked into cat" >&2
                 exit 1
             fi
         fi

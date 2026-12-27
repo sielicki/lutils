@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#include <lean/lean.h>
-#include <cerrno>
-#include <cstring>
+#include "../ffi.hpp"
 #include <unistd.h>
 
 // A single read can return a short block while a writer keeps the pipe
@@ -16,8 +14,7 @@ extern "C" lean_obj_res lu_pipe_chunk() noexcept {
     if (count < 0) {
         int error = errno;
         lean_dec(bytes);
-        auto message = lean_mk_string(std::strerror(error));
-        return lean_io_result_mk_error(lean_mk_io_user_error(message));
+        return lutils::io_error(error);
     }
     lean_sarray_set_size(bytes, static_cast<size_t>(count));
     return lean_io_result_mk_ok(bytes);
