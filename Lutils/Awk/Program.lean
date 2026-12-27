@@ -172,7 +172,7 @@ theorem upper_idempotent (bytes : ByteArray) : upper (upper bytes) = upper bytes
         rw [fits]
         omega
       · assumption
-    rw [upperByte, if_neg outside]
+    rw [upperByte, ite_eq_right outside]
   apply ByteArray.ext
   simp only [upper, Array.map_map, show upperByte ∘ upperByte = upperByte from funext twice]
 
