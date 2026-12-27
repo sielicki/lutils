@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Decimal
 import Lutils.Shared.TextArgs
-import Lutils.Seq.Main
 
 namespace Lutils.Tload
 
