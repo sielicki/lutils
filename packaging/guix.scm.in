@@ -1,0 +1,36 @@
+;; SPDX-License-Identifier: Apache-2.0
+(use-modules (guix packages) (guix download) (guix gexp)
+             (guix base16) (guix utils) (guix build-system trivial)
+             ((guix licenses) #:prefix license:)
+             (gnu packages base) (gnu packages compression))
+
+(define-values (arch digest)
+  (cond ((string=? (%current-system) "x86_64-linux")
+         (values "x86_64" "@X86@"))
+        ((string=? (%current-system) "aarch64-linux")
+         (values "aarch64" "@ARM@"))
+        (else (error "Unsupported lutils system" (%current-system)))))
+
+(package
+  (name "lutils-bin")
+  (version "@VERSION@")
+  (source (origin
+            (method url-fetch)
+            (uri (string-append "https://github.com/sielicki/lutils/releases/download/v"
+                                version "/lutils-" version "-linux-" arch ".tar.zst"))
+            (sha256 (base16-string->bytevector digest))))
+  (supported-systems '("x86_64-linux" "aarch64-linux"))
+  (build-system trivial-build-system)
+  (arguments
+   (list #:builder
+         #~(begin
+             (use-modules (guix build utils))
+             (mkdir-p #$output)
+             (setenv "PATH" (string-append #$zstd:bin "/bin"))
+             (invoke #$(file-append tar "/bin/tar") "--zstd" "--strip-components=1"
+                     "-xf" #$source "-C" #$output)
+             (invoke (string-append #$output "/libexec/lutils/true")))))
+  (home-page "https://github.com/sielicki/lutils")
+  (synopsis "Standalone Unix utilities written in Lean")
+  (description "This local package keeps the lutils commands under libexec/lutils.")
+  (license (list license:asl2.0 (license:non-copyleft "https://www.unicode.org/license.txt"))))

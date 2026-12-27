@@ -23,13 +23,16 @@ def _distribution(ctx):
     # Both tools locate the rest of their SDK relative to the real executable.
     # A change anywhere in the pinned archive invalidates all compiler actions.
     ctx.file("sdk.sha256", digest)
-    ctx.file("lean-version", version + "\n")
+    _sdk_targets(ctx, "sdk.sha256")
+
+def _sdk_targets(ctx, stamp):
+    ctx.file("lean-version", ctx.attr.version + "\n")
     ctx.file("BUILD.bazel", """
-exports_files(["bin/lean", "bin/leanc", "sdk.sha256", "lean-version"])
+exports_files(["bin/lean", "bin/leanc", "{}", "lean-version"])
 exports_files(["bin/clang"])
 filegroup(
     name = "static_libs",
-    srcs = glob(["lib/*.a", "lib/lean/*.a"]),
+    srcs = glob(["lib/*.a", "lib/lean/*.a"], allow_empty = True),
     visibility = ["//visibility:public"],
 )
 filegroup(
@@ -37,7 +40,7 @@ filegroup(
     srcs = glob(["include/lean/*.h"]),
     visibility = ["//visibility:public"],
 )
-""")
+""".format(stamp))
 
 lean_distribution = repository_rule(
     implementation = _distribution,
@@ -76,8 +79,11 @@ def _host_cxx(ctx):
     # Probe once per toolchain configuration, independent of Lean source edits.
     # Pure Lean commands and source exports can be built without a host C++ driver.
     standard = None
-    driver = ctx.path("/usr/bin/c++")
-    if driver.exists:
+    # Match rules_cc's local compiler selection.
+    ctx.getenv("PATH")
+    cc = ctx.getenv("CC") or ("clang" if _darwin(ctx) else "gcc")
+    driver = ctx.path(cc) if cc.startswith("/") else ctx.which(cc)
+    if driver and driver.exists:
         ctx.watch(driver)
         for dialect in ["c++26", "c++2c", "c++23", "c++2b"]:
             flag = "-std=" + dialect
@@ -120,7 +126,8 @@ def _llvm_sdk(ctx):
         fail("Lean SDK must support LLVM and include lib/lean/lean.h.bc")
     ctx.symlink(root.get_child("bin"), "bin")
     ctx.file("sdk.id", str(root) + "\n")
-    ctx.file("BUILD.bazel", 'exports_files(["bin/lean", "bin/leanc", "sdk.id"])\n')
+    ctx.symlink(root.get_child("include"), "include")
+    _sdk_targets(ctx, "sdk.id")
 
 lean_llvm = repository_rule(
     implementation = _llvm_sdk,

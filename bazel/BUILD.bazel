@@ -9,6 +9,7 @@ toolchain_type(
 lean_toolchain(
     name = "release_sdk",
     backend = "c",
+    headers = "@lean//:headers",
     lean = "@lean//:bin/lean",
     leanc = "@lean//:bin/leanc",
     sdk = "@lean//:sdk.sha256",
@@ -24,6 +25,7 @@ toolchain(
 lean_toolchain(
     name = "llvm_sdk",
     backend = "llvm",
+    headers = "@lean_llvm//:headers",
     lean = "@lean_llvm//:bin/lean",
     leanc = "@lean_llvm//:bin/leanc",
     sdk = "@lean_llvm//:sdk.id",

@@ -38,7 +38,7 @@ jobs:
       - name: Export C without compiling host objects
         run: |
           bazel build //:c_sources //:sdk_headers --execution_log_json_file=actions.json
-          jq -es 'all(.[]; .mnemonic != "LeanObject" and .mnemonic != "LeanLink")' actions.json
+          jq -es 'all(.[]; .mnemonic | test("^(LeanObject|LeanLink|Cpp|StdbufLink)") | not)' actions.json
           mkdir out
           cp bazel-bin/{c_sources,sdk_headers}.tar.gz out/
           cp tests/c_sources.sh out/

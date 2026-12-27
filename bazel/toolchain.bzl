@@ -9,6 +9,7 @@ def _lean_toolchain(ctx):
         fail("Expected at most one mold executable")
     return [platform_common.ToolchainInfo(
         mold = linker[0] if linker else None,
+        headers = ctx.files.headers,
         lean = ctx.file.lean,
         leanc = ctx.file.leanc,
         sdk = ctx.file.sdk,
@@ -19,6 +20,7 @@ lean_toolchain = rule(
     implementation = _lean_toolchain,
     attrs = {
         "linker": attr.label(default = "@lean_linker//:linker", cfg = "exec"),
+        "headers": attr.label(mandatory = True),
         "lean": attr.label(allow_single_file = True, cfg = "exec", mandatory = True),
         "leanc": attr.label(allow_single_file = True, cfg = "exec", mandatory = True),
         "sdk": attr.label(allow_single_file = True, mandatory = True),

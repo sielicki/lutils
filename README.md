@@ -26,9 +26,9 @@ The [Bazel rules](bazel/lean.bzl) invoke `lean` and `leanc` directly.
 They share module outputs across targets and link each executable separately.
 The [module definition](MODULE.bazel) pins the Linux and macOS SDKs and Lean source
 archives. Lean implements archive formats, compression, pattern matching,
-Unicode width tables and Linux ACL encoding. The host C++ compiler builds
-system bindings in C++26 mode with a C++23 fallback. Remote execution is
-unsupported.
+Unicode width tables and Linux ACL encoding. Bazel's C++ toolchain compiles
+system bindings as position-independent objects in C++26 mode with a C++23
+fallback. Remote execution is unsupported.
 
 For another target, run `bazel build //:c_sources` and use its compilers
 and Lean runtime. See the [cross-compilation instructions](docs/portability.md)
@@ -779,7 +779,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `which` | Yes | Behavior cases |
 | BusyBox | `who` | Yes | Basic case |
 | BusyBox | `whoami` | Yes | Basic case |
-| BusyBox | `whois` | No | — |
+| BusyBox | `whois` | Yes | Behavior cases |
 | BusyBox | `xargs` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `xxd` | Yes | Behavior cases |
 | BusyBox | `xz` | Yes | Behavior cases |

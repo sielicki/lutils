@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# A binary repack for OBS and COPR. Keep both inputs in the source RPM.
+%global debug_package %{nil}
+%global _build_id_links none
+%global __os_install_post %{nil}
+Name:           lutils
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Standalone Unix utilities written in Lean
+License:        Apache-2.0 AND Unicode-3.0
+URL:            https://github.com/sielicki/lutils
+Source0:        %{url}/releases/download/v%{version}/lutils-%{version}-linux-x86_64.tar.zst
+Source1:        %{url}/releases/download/v%{version}/lutils-%{version}-linux-aarch64.tar.zst
+ExclusiveArch:  x86_64 aarch64
+BuildRequires:  tar
+BuildRequires:  zstd
+
+%description
+Lean implementations of Unix utilities, installed under /usr/libexec/lutils
+so that they can coexist with the distribution's utilities.
+
+%prep
+echo "@X86@  %{SOURCE0}" | sha256sum -c -
+echo "@ARM@  %{SOURCE1}" | sha256sum -c -
+
+%build
+
+%install
+mkdir -p "%{buildroot}"
+%ifarch x86_64
+tar --zstd -xf "%{SOURCE0}" -C "%{buildroot}"
+%else
+tar --zstd -xf "%{SOURCE1}" -C "%{buildroot}"
+%endif
+
+%check
+"%{buildroot}/usr/libexec/lutils/true"
+"%{buildroot}/usr/libexec/lutils/cat" --version | grep -F '%{version}'
+
+%files
+/usr/libexec/lutils
+%license /usr/share/licenses/lutils

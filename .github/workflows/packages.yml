@@ -9,8 +9,7 @@ on:
       - 'BUILD.bazel'
       - 'LICENSE'
       - 'MODULE.bazel*'
-      - 'bazel/lean.bzl'
-      - 'bazel/packages.bzl'
+      - 'bazel/**'
       - 'tests/packages.sh'
   push:
     branches: [main]
@@ -19,8 +18,7 @@ on:
       - 'BUILD.bazel'
       - 'LICENSE'
       - 'MODULE.bazel*'
-      - 'bazel/lean.bzl'
-      - 'bazel/packages.bzl'
+      - 'bazel/**'
       - 'tests/packages.sh'
 
 permissions:

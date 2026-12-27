@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """One elaboration and object compilation per module, one link per executable."""
 
-load("@host_cxx//:platform.bzl", "CXX_STANDARD")
 load("@lean_index//:platform.bzl", "DARWIN")
+load("@rules_cc//cc:find_cc_toolchain.bzl", "use_cc_toolchain")
+load(":cpp.bzl", "link_stdio_hook", "native_object")
 load(":native.bzl", "native_bindings")
 load(":static.bzl", "link_static")
 load(":toolchain.bzl", "LEAN_TOOLCHAIN")
@@ -32,33 +33,12 @@ def _run(ctx, tool, mnemonic, args, inputs, outputs, env = {}):
         execution_requirements = {"no-remote-exec": "1"},
     )
 
-def _object(ctx, src, stem, headers = []):
+def _object(ctx, src, stem):
     obj = ctx.actions.declare_file("obj/" + stem + ".o")
     args = ["-c", src.path, "-o", obj.path, "-O2", "-DNDEBUG", "-fPIC",
             "-ffunction-sections", "-fdata-sections"]
-    env = {}
-    if src.extension == "cpp":
-        args.extend([CXX_STANDARD or "-std=c++23", "-fno-exceptions", "-fno-rtti"])
-        env = {"LEAN_CC": "/usr/bin/c++", "PATH": "/usr/bin:/bin"}
-    _run(ctx, ctx.toolchains[LEAN_TOOLCHAIN].leanc, "LeanObject", args, depset([src] + headers), [obj], env)
+    _run(ctx, ctx.toolchains[LEAN_TOOLCHAIN].leanc, "LeanObject", args, depset([src]), [obj])
     return obj
-
-def _native(ctx):
-    src = ctx.file.src
-    obj = _object(ctx, src, src.short_path, ctx.files.headers)
-    return [
-        DefaultInfo(files = depset([obj])),
-        OutputGroupInfo(c_sources = depset([src] + ctx.files.headers)),
-    ]
-
-_native_object = rule(
-    implementation = _native,
-    toolchains = [LEAN_TOOLCHAIN],
-    attrs = {
-        "src": attr.label(allow_single_file = [".cpp"], mandatory = True),
-        "headers": attr.label_list(allow_files = [".hpp"]),
-    },
-)
 
 def _compile(ctx, src, stem, imports, split = False, entry = False):
     # Sandbox sources are symlinks outside the execroot. Assign the module
@@ -136,25 +116,10 @@ def _stdio(ctx):
     # Only the scalar exports referenced by the stdio adapter may survive.
     # Undefined runtime references are a link error.
     policy = ctx.attr.policy[LeanInfo]
-    adapter = _object(ctx, ctx.file.src, "native/stdbuf.cpp")
     exports = ctx.actions.declare_file("commands/stdbuf.map")
     ctx.actions.write(exports, "{ local: *; };\n")
     out = ctx.actions.declare_file("bin/lib/lutils-stdbuf.so")
-    objects = depset([adapter], transitive = [policy.objects])
-    ctx.actions.run(
-        executable = "/usr/bin/cc",
-        toolchain = None,
-        arguments = [
-            "-shared", "-Wl,--gc-sections,-z,defs,-z,now,-z,relro",
-            "-Wl,--version-script=" + exports.path, "-o", out.path,
-            ctx.actions.args().add_all(objects),
-        ],
-        inputs = depset([exports], transitive = [objects]),
-        outputs = [out],
-        mnemonic = "StdbufLink",
-        env = {"PATH": "/usr/bin:/bin"},
-        execution_requirements = {"no-remote-exec": "1"},
-    )
+    link_stdio_hook(ctx, policy.objects, exports, out)
     return [
         DefaultInfo(files = depset([out])),
         OutputGroupInfo(
@@ -166,7 +131,8 @@ def _stdio(ctx):
 
 _stdbuf_hook = rule(
     implementation = _stdio,
-    toolchains = [LEAN_TOOLCHAIN],
+    toolchains = use_cc_toolchain(),
+    fragments = ["cpp"],
     attrs = {
         "policy": attr.label(providers = [LeanInfo], mandatory = True),
         "src": attr.label(allow_single_file = [".cpp"]),
@@ -259,7 +225,7 @@ def applet_target(command):
 
 def lutils_binaries(modules, libraries, applets):
     """Generate public command targets and private, shared module targets."""
-    bindings = native_bindings(modules, _native_object)
+    bindings = native_bindings(modules, native_object)
     for name, (imports, split, _) in (modules | libraries).items():
         prefix = "" if name in modules else "@lean_packages//:" + name.split(".")[0] + "/"
         _lean_module(
