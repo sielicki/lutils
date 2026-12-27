@@ -271,9 +271,10 @@ A basic case may exercise only argument validation. The
 `grep` currently supports streaming fixed-string search and a byte-oriented
 BRE/ERE subset (anchors, dot, brackets, repetition, and top-level alternation),
 plus recursive traversal (`-r`, `-R`), filename globs (`--include`, `--exclude`,
-`--exclude-dir`) and NUL-delimited filenames (`-Z`). Grouping, back-references,
-interval repetition, PCRE, binary-file policy, and locale-aware case folding
-remain outside the implemented subset.
+`--exclude-dir`) and NUL-delimited filenames (`-Z`). For a single Perl-compatible
+pattern, `-P` loads the optional `libpcre2-8.so.0` at runtime and matches bytes.
+The built-in BRE/ERE engine still omits grouping, back-references and interval
+repetition. Binary-file policy and locale-aware case folding remain limited.
 
 Run `nix develop --command python3 tests/conformance.py` for the expanded
 corpus, or `nix develop --command uv run tests/performance.py` for benchmarks. See

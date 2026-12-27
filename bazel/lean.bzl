@@ -129,6 +129,7 @@ _lean_binary = rule(
 def lutils_binaries(modules, libraries, applets):
     """Generate public command targets and private, shared module targets."""
     _native_objects(name = "tar_objects", srcs = ["native/tar.c"], system = True)
+    _native_objects(name = "grep_pcre_objects", srcs = ["native/grep_pcre.c"], system = True)
     _native_objects(name = "posix_objects", srcs = ["native/posix.c"], system = True)
     _native_objects(
         name = "unicode_objects",
@@ -140,6 +141,8 @@ def lutils_binaries(modules, libraries, applets):
         objects = [":posix_objects"] if posix else []
         if name == "Lutils.Tar.Main":
             objects.append(":tar_objects")
+        if name == "Lutils.Grep.Perl":
+            objects.append(":grep_pcre_objects")
         if name == "UnicodeBasic":
             objects.append(":unicode_objects")
         _lean_module(
