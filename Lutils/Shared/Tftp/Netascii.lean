@@ -61,6 +61,7 @@ def fromWire (mode : Mode) (pending final : Bool) (bytes : ByteArray) :
 theorem text_roundtrip (bytes : ByteArray) :
     fromWire .netascii false true (toWire .netascii bytes) = .ok (false, bytes) := by
   simp [fromWire, toWire, netascii_roundtrip, show (Mode.netascii == Mode.octet) = false by rfl]
+  rfl
 
 #guard (fromWire .netascii false false ⟨#[13]⟩).toOption == some (true, ByteArray.empty)
 #guard (fromWire .netascii true true ⟨#[0, 13, 10]⟩).toOption == some (false, ByteArray.mk #[13, 10])

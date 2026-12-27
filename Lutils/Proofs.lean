@@ -14,7 +14,7 @@ import Lutils.Shared.Mode
 import Lutils.Shared.Posix
 import Lutils.Shared.ProofGuard
 import Lutils.Shared.Rpm
-import Lutils.Shared.Tftp.Transfer
+import Lutils.Shared.Tftp.Session
 import Lutils.Tar.Member
 import Lutils.Unzip.Main
 import Lutils.Uudecode.Main
@@ -79,3 +79,8 @@ open scoped Lutils
 #guard_proofs Lutils.Tftp.wait_bounded
 #guard_proofs Lutils.Tftp.read_fallback
 #guard_proofs Lutils.Tftp.write_fallback
+#guard_proofs Lutils.Tftp.final_size
+#guard_proofs Lutils.Tftp.received_bounded
+#guard_proofs Lutils.Tftp.duplicate_never_delivered
+#guard_proofs Lutils.Tftp.advance_progress
+#guard_proofs Lutils.Tftp.old_ack_wait
