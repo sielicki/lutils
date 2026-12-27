@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- chmod utility. -/
 import Lutils.Shared.Mode
+import Lutils.Shared.Posix
 import Lutils.Shared.Walk
 
 namespace Lutils
@@ -18,11 +19,11 @@ def runChmod : Applet := command "chmod [-R] MODE FILE..." fun args => do
   if paths.isEmpty then invalid "missing file operand"
   if (operands.drop 1).any (fun a => a.startsWith "-" && a != "-") then
     invalid "unsupported option"
+  let spec ← IO.ofExcept (Mode.parse mode)
   let mask := (← currentMask).toNat
-  discard <| Mode.evaluate mode 0 mask false
   let apply := fun (path : System.FilePath) (dir : Bool) => do
     let old := (← permissionBits path.toString).toNat
-    let bits ← Mode.evaluate mode old mask dir
+    let bits := spec.apply old mask dir
     setMode path.toString bits.toUInt32
   for path in paths do
     let root : System.FilePath := path
