@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Chmod.Main
+import Lutils.Compression.Lzo
 import Lutils.Getfacl.Main
 import Lutils.Getsebool.Query
 import Lutils.Install.Main
@@ -29,6 +30,8 @@ open scoped Lutils
 #guard_proofs Lutils.Getsebool.validNames_iff, Lutils.Getsebool.parseQuery_after_terminator, Lutils.Getsebool.parseBit_iff, Lutils.Getsebool.renderState_iff
 #guard_proofs Lutils.Install.permissions_override
 #guard_proofs Lutils.Install.comparable_regular
+#guard_proofs Lutils.Compression.Lzo.match_bounds, Lutils.Compression.Lzo.decoded_size
+#guard_proofs Lutils.Compression.Lzo.extension_exact
 #guard_proofs Lutils.Join.selectField_at, Lutils.Join.splitRun_exact
 #guard_proofs Lutils.Mkfifo.permissions_ok
 #guard_proofs Lutils.Reformime.Part.plainName
