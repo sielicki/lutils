@@ -88,8 +88,9 @@ def lutils_packages():
     pkg_tar(
         name = "deb_data",
         srcs = payload + [":deb_license"],
-        extension = "tar.gz",
-        compression_level = 3,
+        # A gzip window cannot reach shared runtime code in adjacent commands.
+        extension = "tar.zst",
+        compressor = ":release_zstd",
         tags = ["manual"],
     )
     pkg_deb(
@@ -124,7 +125,8 @@ def lutils_packages():
         description = _SUMMARY,
         url = _HOMEPAGE,
         source_date_epoch = 946684800,
-        binary_payload_compression = "w3.zstdio",
+        # XZ preset 7 uses a 16 MiB dictionary across consecutive applets.
+        binary_payload_compression = "w7.xzdio",
         defines = {
             # leanc already strips each executable. Preserve its exact bytes.
             "__os_install_post": "%{nil}",

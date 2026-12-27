@@ -87,7 +87,8 @@ Linux facilities such as procfs, Linux ioctls and POSIX ACL extended attributes.
 Use [rules_pkg](https://github.com/bazelbuild/rules_pkg) through the
 [package targets](bazel/packages.bzl) on Linux x86-64 or Arm64.
 The RPM target requires `rpmbuild` on `PATH` when Bazel resolves toolchains.
-On Ubuntu, the `rpm` package provides it.
+On Ubuntu, the `rpm` package provides it. Install `zstd` for the Debian
+package and Linux archive. The `.deb` requires a zstd-capable `dpkg`.
 
 ```sh
 bazel build //:deb

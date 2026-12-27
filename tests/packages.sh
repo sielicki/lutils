@@ -16,6 +16,7 @@ case "$(uname -m)" in
     *) exit 1 ;;
 esac
 
+stat -Lc '%n has %s bytes' "$deb" "$rpm_file"
 version="$(dpkg-deb -f "$deb" Version)"
 test "$(dpkg-deb -f "$deb" Package)" = lutils
 test "$(dpkg-deb -f "$deb" Architecture)" = "$deb_arch"

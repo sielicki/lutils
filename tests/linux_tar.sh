@@ -5,8 +5,10 @@ export LC_ALL=C
 archive=$1
 hook=$2
 shift 2
-bytes=$(stat -c %s "$archive")
+bytes=$(stat -Lc %s "$archive")
 echo "Compressed release archive has $bytes bytes"
+# A runfiles symlink is far smaller than even one compressed command.
+test "$bytes" -gt 1048576
 test "$bytes" -lt 2147483648
 # Compare each file while streaming. Avoid another multi-gigabyte extraction.
 export ROOT=$PWD HOOK=$hook BIN=$(dirname "$1")
