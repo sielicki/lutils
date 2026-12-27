@@ -467,7 +467,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `ipaddr` | No | — |
 | BusyBox | `ipcalc` | No | — |
 | BusyBox | `ipcrm` | No | — |
-| BusyBox | `ipcs` | No | — |
+| BusyBox | `ipcs` | Yes | Behavior cases |
 | BusyBox | `iplink` | No | — |
 | BusyBox | `ipneigh` | No | — |
 | BusyBox | `iproute` | No | — |
