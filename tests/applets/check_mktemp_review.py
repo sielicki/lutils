@@ -32,6 +32,19 @@ with tempfile.TemporaryDirectory() as work:
 
     assert run("-u", "dry.XXX").returncode == 1 and not os.listdir()
     Path("sub").mkdir()
+    for args, parent in (
+        (("-t", "patchShebangs.XXXXXXXXXX"), Path(work)),
+        (("--tmpdir=" + work, "striperr.XXXXXX"), Path(work)),
+        (("-p", "sub", "out.XXX"), Path("sub")),
+        (("--tmpdir", "sub/entry.XXX"), Path(work, "sub")),
+    ):
+        result = run(*args)
+        assert result.returncode == 0 and not result.stderr, result
+        path = Path(os.fsdecode(result.stdout.rstrip(b"\n")))
+        assert path.parent == parent and path.is_file(), path
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    for args in (("-t", "sub/test.XXX"), ("-p",), ("--tmpdir", work + "/abs.XXX")):
+        assert run(*args).returncode == 1, args
     for args, pattern, mask, mode in (
         (("sub/XXX.data.XXX.txt",), rb"sub/XXX\.data\.[a-zA-Z0-9]{3}\.txt", 0, 0o600),
         (("-d", "dir.XXXXXXXX"), rb"dir\.[a-zA-Z0-9]{8}", 0, 0o700),

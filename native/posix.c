@@ -50,7 +50,7 @@ Result lu_readlink(Arg path) {
 #include <limits.h>
 #include <regex.h>
 
-// Each sed substitution owns one compiled ERE for the lifetime of the script.
+// Compile each sed substitution or address once for the lifetime of the script.
 static void sed_regex_free(void *data) {
     regfree(data);
     free(data);
@@ -59,10 +59,10 @@ static void sed_regex_free(void *data) {
 static void sed_regex_foreach(void *data, Arg visit) {} // No Lean references.
 static lean_external_class sed_regex_class = {sed_regex_free, sed_regex_foreach};
 
-Result lu_sed_compile(Arg pattern, uint8_t last_group) {
+Result lu_sed_compile(Arg pattern, uint8_t last_group, uint8_t extended) {
     regex_t *re = malloc(sizeof *re);
     if (!re) return failure("out of memory");
-    int rc = regcomp(re, lean_string_cstr(pattern), REG_EXTENDED);
+    int rc = regcomp(re, lean_string_cstr(pattern), extended ? REG_EXTENDED : 0);
     if (rc) {
         char message[256];
         regerror(rc, re, message, sizeof message);
@@ -130,6 +130,62 @@ Result lu_find_match(Arg regex, Arg path) {
     return lean_io_result_mk_ok(lean_box(ok));
 }
 
+#include <sys/stat.h>
+
+// Publish edits by rename, so other links keep pointing to the old file.
+// Never truncate the source, even when writing the replacement fails.
+Result lu_sed_replace_file(Arg input, Arg name, Arg backup, Arg contents) {
+    const char *path = lean_string_cstr(name), *saved = lean_string_cstr(backup);
+    struct stat source;
+    if (fstat(fileno(lean_get_external_data(input)), &source)) return sys_error();
+    if (!S_ISREG(source.st_mode)) return failure("expected a regular input file");
+
+    const char *base = strrchr(path, '/');
+    size_t prefix = base ? (size_t)(base + 1 - path) : 0;
+    char *tmp = malloc(prefix + sizeof ".sedXXXXXX");
+    if (!tmp) return sys_error();
+    memcpy(tmp, path, prefix);
+    strcpy(tmp + prefix, ".sedXXXXXX");
+    int fd = mkstemp(tmp);
+    if (fd < 0) {
+        Result error = sys_error();
+        free(tmp);
+        return error;
+    }
+
+    const uint8_t *data = lean_sarray_cptr(contents);
+    size_t left = lean_sarray_size(contents);
+    while (left) {
+        ssize_t n = write(fd, data, left);
+        if (n < 0 && errno == EINTR) continue;
+        if (!n) errno = EIO;
+        if (n <= 0) goto fail;
+        data += n;
+        left -= n;
+    }
+    // Never reinstall set-ID bits on modified content.
+    if (fchown(fd, source.st_uid, source.st_gid) && errno != EPERM) goto fail;
+    if (fchmod(fd, source.st_mode & 0777)) goto fail;
+    int rc = close(fd);
+    fd = -1;
+    if (rc) goto fail;
+    if (*saved && rename(path, saved)) goto fail;
+    if (rename(tmp, path)) {
+        int err = errno;
+        if (*saved && rename(saved, path)) goto fail;
+        errno = err;
+        goto fail;
+    }
+    free(tmp);
+    return done();
+fail:;
+    Result error = sys_error();
+    if (fd >= 0) close(fd);
+    unlink(tmp);
+    free(tmp);
+    return error;
+}
+
 Result lu_identity(Arg field) {
     const char *key = lean_string_cstr(field);
     if (!strcmp(key, "login")) {
@@ -154,7 +210,6 @@ Result lu_identity(Arg field) {
     return failure("unknown identity field");
 }
 
-#include <sys/stat.h>
 #include <stdint.h>
 
 Result lu_find_access(Arg path, uint8_t mode) {

@@ -39,12 +39,23 @@ private def createFromTemplate (template : String) (directory : Bool) : IO Strin
 /-- Use the runtime's temporary directory for default names and the specified
 path for explicit templates, replacing the last run of at least three Xs. -/
 def runMktemp : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "mktemp [-d] [TEMPLATE]" args then return code
+  if let some code ← handleMetaFlags prog "mktemp [-d] [-t | -p DIR | --tmpdir[=DIR]] [TEMPLATE]" args then return code
   let (before, after) := splitDoubleDash args
   let mut directory := false
   let mut templates := []
+  let mut tmpdir : Option String := none
+  let mut legacy := false
+  let mut needDir := false
   for arg in before do
-    if arg == "-d" || arg == "--directory" then
+    if needDir then
+      tmpdir := some arg
+      needDir := false
+    else if arg == "-t" then legacy := true
+    else if arg == "-p" then needDir := true
+    else if arg.startsWith "-p" then tmpdir := some (arg.drop 2).copy
+    else if arg == "--tmpdir" then tmpdir := some ""
+    else if arg.startsWith "--tmpdir=" then tmpdir := some (arg.drop 9).copy
+    else if arg == "-d" || arg == "--directory" then
       directory := true
     else if arg.startsWith "-" && arg != "-" then
       reportError prog s!"unsupported option '{arg}'"
@@ -52,17 +63,24 @@ def runMktemp : Applet := fun prog args => do
     else
       templates := arg :: templates
   try
-    match templates.reverse ++ after with
-    | [] =>
-        if directory then IO.println (← IO.FS.createTempDir)
-        else
-          let (_, path) ← IO.FS.createTempFile
-          IO.println path
-    | [template] => IO.println (← createFromTemplate template directory)
-    | _ =>
+    if needDir then throw (IO.userError "missing directory after -p")
+    let names := templates.reverse ++ after
+    if names.length > 1 then
         reportError prog "too many templates"
         IO.eprintln s!"Try '{prog} --help' for more information."
         return exitFail
+    let mut template := names.headD "tmp.XXXXXXXXXX"
+    if legacy || tmpdir.isSome || names.isEmpty then
+      if legacy && template.contains '/' then
+        throw (IO.userError "template must not contain directory separators with -t")
+      if template.startsWith "/" then
+        throw (IO.userError "template must be relative with --tmpdir")
+      let env := (← IO.getEnv "TMPDIR").getD ""
+      let mut base := tmpdir.getD ""
+      if base.isEmpty || (legacy && !env.isEmpty) then base := env
+      if base.isEmpty then base := "/tmp"
+      template := ((System.FilePath.mk base) / template).toString
+    IO.println (← createFromTemplate template directory)
     return exitOk
   catch e =>
     reportError prog (describeError e)

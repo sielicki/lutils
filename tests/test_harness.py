@@ -67,6 +67,22 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(entries["hard-link"][-1], ("hard-link", "source"))
             self.assertEqual(entries["copy"][-1], ())
 
+    def test_metadata_fixture_round_trip_and_timestamp_drift(self):
+        stamp = 1_000_000_000_123_456_789
+        case = Case("gnu", "cp", "replay", files=(("src", b"bin"),),
+                    hardlinks=(("dir/alias", "src"),), modes=(("src", 0o755),),
+                    mtimes_ns=(("src", stamp), ("dir", stamp)),
+                    check_mtimes=("dir", "dir/alias"))
+        self.assertEqual(decode_case(encode_case(case)), case)
+        original = execute([sys.executable, "-c", "pass"], case)[3]
+        entries = {entry[0]: entry for entry in original}
+        self.assertEqual(entries["dir/alias"][2], 0o755)
+        self.assertEqual(entries["src"][-1], ("dir/alias", "src"))
+        self.assertEqual(entries["dir/alias"][-1], stamp)
+        self.assertEqual(entries["dir"][-1], stamp)
+        change = "import os; os.utime('src', ns=(0, 0))"
+        self.assertNotEqual(original, execute([sys.executable, "-c", change], case)[3])
+
     def test_execute_uses_fresh_fixture_each_time(self):
         case = Case("gnu", "cat", "fixture", args=("input",),
                     files=(("input", b"content\n"),))

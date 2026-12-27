@@ -66,7 +66,7 @@ def reference_command(family: str, util: str) -> list[str]:
     return [str(binary)]
 
 
-def snapshot(work: Path) -> tuple:
+def snapshot(work: Path, check_mtimes: tuple[str, ...] = ()) -> tuple:
     """Record observable files, ACLs, and hard-link relationships."""
     paths = sorted(work.rglob("*"))
     link_groups: dict[tuple[int, int], list[str]] = {}
@@ -103,8 +103,9 @@ def snapshot(work: Path) -> tuple:
             group = link_groups[(info.st_dev, info.st_ino)]
             if len(group) > 1:
                 links = tuple(group)
-        result.append((str(path.relative_to(work)), kind, mode, info.st_uid,
-                       info.st_gid, content, acls, links))
+        name = str(path.relative_to(work))
+        entry = (name, kind, mode, info.st_uid, info.st_gid, content, acls, links)
+        result.append(entry + (info.st_mtime_ns,) if name in check_mtimes else entry)
     return tuple(result)
 
 
@@ -115,17 +116,29 @@ def prepare(work: Path, case) -> None:
         target = work / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
+    for name, target in case.hardlinks:
+        link = work / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.hardlink_to(work / target)
     for name, target in case.links:
         link = work / name
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(target)
+    # Apply metadata last so adding children cannot disturb a directory's mtime.
+    for name, mode in case.modes:
+        path = work / name
+        if path.is_symlink():
+            raise ValueError(f"cannot set mode on a fixture symlink: {name}")
+        path.chmod(mode)
+    for name, timestamp in case.mtimes_ns:
+        os.utime(work / name, ns=(timestamp, timestamp), follow_symlinks=False)
 
 
 def fixture_snapshot(case) -> tuple:
     with tempfile.TemporaryDirectory(prefix="lutils-fixture-") as tmp:
         work = Path(tmp)
         prepare(work, case)
-        return snapshot(work)
+        return snapshot(work, case.check_mtimes)
 
 
 def execute(binary: list[str], case, *, timeout: float = 10,
@@ -194,7 +207,7 @@ def execute(binary: list[str], case, *, timeout: float = 10,
                     if elapsed_out is not None:
                         elapsed_out.append(time.monotonic() - started)
                     return (status, normalize(bytes(data)),
-                            normalize(stderr_file.read(), diagnostic=True), snapshot(work))
+                            normalize(stderr_file.read(), diagnostic=True), snapshot(work, case.check_mtimes))
                 finally:
                     if process.poll() is None:
                         process.kill()
@@ -208,7 +221,7 @@ def execute(binary: list[str], case, *, timeout: float = 10,
             if elapsed_out is not None:
                 elapsed_out.append(time.monotonic() - started)
             return (result.returncode, normalize(result.stdout),
-                    normalize(result.stderr, diagnostic=True), snapshot(work))
+                    normalize(result.stderr, diagnostic=True), snapshot(work, case.check_mtimes))
         except subprocess.TimeoutExpired as error:
             raise ExecutionTimeout(f"{case.util} exceeded {timeout:g}s timeout") from error
 

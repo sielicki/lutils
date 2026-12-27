@@ -111,6 +111,20 @@ def family_cases() -> list[Case]:
         stdin=b"first\nalpha\nbeta\n")
     add("sed", "in-place-edit", ["-i", "s/red/blue/g", "input"],
         files=[("input", b"red\ngreen red\n")])
+    add("sed", "libtool-search-path", ["-i", "ltmain.sh", "-e",
+        r"s^eval \(sys_lib_search_path=\).*^\1'/lib'^",
+        "-e", "s^eval sys_lib_.+search_path=.*^^"],
+        files=[("ltmain.sh", b"eval sys_lib_search_path=/usr/lib\nkeep\n")])
+    add("sed", "pkgconfig-includedir", ["-i", "/^includedir=/s,=${prefix},=/dev,", "foo.pc"],
+        files=[("foo.pc", b"includedir=${prefix}/include\nlibdir=${prefix}/lib\n")])
+    add("sed", "per-file-shebang", ["-i.orig", r"1 s|.*|#\!/bin/sh|", "a", "b"],
+        files=[("a", b"#!/usr/bin/env sh\na\n"), ("b", b"#!/bin/bash\nb")])
+    add("sed", "escaped-delimiters", [r"s/\/bin\/sh/\/usr\/bin\/sh; echo ok/; /skip/d"],
+        stdin=b"#!/bin/sh\nskip\n")
+    add("sed", "replace-link", ["--in-place", r"s/old/new/g", "link"],
+        files=[("src", b"old\n")], links=[("link", "src")])
+    add("sed", "extended-in-place", ["-Ei", r"s/^(.+):([0-9]+)$/\2=\1/", "file"],
+        files=[("file", b"port:80\n")])
     add("sed", "unterminated-last-line", ["s/o/O/g"], stdin=b"foo")
 
     # Tar: compare listing, extraction to stdout, and the resulting file tree.

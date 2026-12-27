@@ -1,6 +1,7 @@
 /- Mv utility implementation. -/
 import Lutils.Shared.Common
 import Lutils.Shared.Copy
+import Lutils.Shared.Destination
 import Lutils.Shared.Remove
 
 namespace Lutils
@@ -26,14 +27,13 @@ private def moveConflict (src dst : FilePath) (source dest : IO.FS.Metadata) : I
     return (← IO.FS.realPath src) == (← IO.FS.realPath dst)
   return true
 
-private def moveOne (prog : String) (src dst : FilePath)
+private def moveOne (prog : String) (src target : FilePath)
     (overwrite : MvOverwrite) (update : Bool) : IO UInt32 := do
   let source ← match ← src.symlinkMetadata.toBaseIO with
     | .ok md => pure md
     | .error e =>
         reportError prog s!"cannot stat '{src}': {describeError e}"
         return exitFail
-  let target ← copyDest src dst
   try
     -- A dangling symlink still occupies the destination name.
     match ← target.symlinkMetadata.toBaseIO with
@@ -70,59 +70,27 @@ private def moveOne (prog : String) (src dst : FilePath)
 
 /-- `mv [-finu] SOURCE... DEST`: `rename` with copy+remove fallback (EXDEV). -/
 def runMv : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "mv [OPTION]... SOURCE... DEST" args then
+  let opts ← match parseDestinationArgs args with
+    | .ok opts => pure opts
+    | .error message =>
+        reportError prog message
+        return exitFail
+  if let some code ← handleMetaFlags prog "mv [OPTION]... SOURCE... DEST" opts.flags then
     return code
-  let (before, positional) := splitDoubleDash args
   let mut overwrite := MvOverwrite.replace
   let mut update := false
-  let mut filesRev : List String := []
-  for a in before do
-    if a == "-" then
-      filesRev := a :: filesRev
-    else if a.startsWith "--" then
-      match a with
-      | "--force" => overwrite := .replace
-      | "--interactive" => overwrite := .ask
-      | "--no-clobber" => overwrite := .skip
-      | "--update" => update := true
-      | "--verbose" => pure ()
-      | _ =>
-          reportError prog s!"invalid option -- '{a}'"
-          return exitFail
-    else if a.startsWith "-" && a.length > 1 then
-      for c in a.toList.drop 1 do
-        match c with
-        | 'f' => overwrite := .replace
-        | 'i' => overwrite := .ask
-        | 'n' => overwrite := .skip
-        | 'u' => update := true
-        | 'v' => pure ()
-        | _ =>
-            reportError prog s!"invalid option -- '{c}'"
-            return exitFail
-    else
-      filesRev := a :: filesRev
-  let files := filesRev.reverse ++ positional
-  match files.reverse with
-  | [] =>
-      reportError prog "missing file operand"
-      IO.eprintln s!"Usage: mv [OPTION]... SOURCE... DEST"
-      return exitFail
-  | [src] =>
-      reportError prog s!"missing destination file operand after '{src}'"
-      return exitFail
-  | dst :: reversedSources =>
-      let srcs := reversedSources.reverse
-      let dstPath : FilePath := dst
-      let dstIsDir ← dstPath.isDir
-      if srcs.length > 1 && !dstIsDir then
-        reportError prog s!"target '{dst}' is not a directory"
+  for flag in opts.flags do
+    match flag with
+    | "-f" | "--force" => overwrite := .replace
+    | "-i" | "--interactive" => overwrite := .ask
+    | "-n" | "--no-clobber" => overwrite := .skip
+    | "-u" | "--update" => update := true
+    | "-v" | "--verbose" => pure ()
+    | _ =>
+        reportError prog s!"invalid option -- '{flag}'"
         return exitFail
-      let mut status := exitOk
-      for src in srcs do
-        let code ← moveOne prog src dstPath overwrite update
-        if code != exitOk then status := exitFail
-      return status
+  opts.forSources prog fun src target =>
+    moveOne prog src target overwrite update
 
 /-- Multicall registration for `mv`. -/
 abbrev MvApplet := AppletTag "mv" runMv

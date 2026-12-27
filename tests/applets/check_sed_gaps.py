@@ -28,3 +28,26 @@ for args, data in [
 for script in [r"s/(/bad/", r"s/(a)/\2/"]:
     actual = run([sys.argv[1], "sed"], [script], b"")
     assert actual.returncode == 1 and not actual.stdout and actual.stderr, actual
+
+# An in-place rewrite must preserve execute bits and leave the source untouched
+# on a compile error, invalid input, or failure to create the requested backup.
+from pathlib import Path
+import tempfile
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "configure"
+    path.write_bytes(b"#!/bin/sh\n")
+    path.chmod(0o755)
+    result = run([sys.argv[1], "sed"], ["-i", "s|/bin/sh|/bin/bash|", str(path)], b"")
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"", b""), result
+    assert path.read_bytes() == b"#!/bin/bash\n"
+    assert path.stat().st_mode & 0o777 == 0o755
+    for flags, expr, data in [
+        ("-i", "s/(/x/", b"original\n"),
+        ("-i", "s/foo/bar/", b"foo\xff\n"),
+        ("-i/missing", "s/foo/bar/", b"foo\n"),
+    ]:
+        path.write_bytes(data)
+        result = run([sys.argv[1], "sed"], [flags, expr, str(path)], b"")
+        assert result.returncode and result.stderr, result
+        assert path.read_bytes() == data and list(path.parent.iterdir()) == [path]
