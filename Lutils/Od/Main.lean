@@ -8,7 +8,7 @@ def runOd : Applet := TextApplet.run "od [-b|-x|-t x1] [-A n|o|d|x] [FILE]..." f
   let address ← match opts.get "-A" "o" with
     | "n" => pure Dump.Address.none
     | "o" => pure .octal
-    | "x" => pure .hex
+    | "x" => pure (.hex 6)
     | "d" => pure .decimal
     | _ => throw (IO.userError "invalid address base")
   let style ← match opts.get "-t" (if opts.has "-b" then "o1" else if opts.has "-x" then "x2" else "o2") with
