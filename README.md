@@ -535,7 +535,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `more` | Yes | Basic case |
 | BusyBox | `mount` | Yes | Basic case |
 | BusyBox | `mountpoint` | Yes | Behavior cases |
-| BusyBox | `mpstat` | No | — |
+| BusyBox | `mpstat` | Yes | Behavior cases |
 | BusyBox | `mt` | No | — |
 | BusyBox | `mv` | Yes | GNU/uutils corpus |
 | BusyBox | `nameif` | No | — |
