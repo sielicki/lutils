@@ -1,3 +1,4 @@
 # SPDX-License-Identifier: Apache-2.0
 build:llvm --extra_toolchains=//bazel:llvm
 build:llvm --repo_env=LEAN_LLVM_SDK
+build:static --features=lutils_static

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Static Linux
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/static.yml'
+      - 'bazel/static.bzl'
+      - 'bazel/lean.bzl'
+      - 'bazel/repositories.bzl'
+      - 'tests/static.sh'
+      - '.bazelrc'
+permissions:
+  contents: read
+concurrency:
+  group: static-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  static:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+      - name: Install static runtime dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgmp-dev libuv1-dev libssl-dev
+      - name: Check static links and run applets in an empty root
+        run: |
+          bazel query 'labels(srcs, @lean//:static_libs)'
+          bash tests/static.sh

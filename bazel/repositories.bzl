@@ -26,6 +26,12 @@ def _distribution(ctx):
     ctx.file("lean-version", version + "\n")
     ctx.file("BUILD.bazel", """
 exports_files(["bin/lean", "bin/leanc", "sdk.sha256", "lean-version"])
+exports_files(["bin/clang"])
+filegroup(
+    name = "static_libs",
+    srcs = glob(["lib/*.a", "lib/lean/*.a"]),
+    visibility = ["//visibility:public"],
+)
 filegroup(
     name = "headers",
     srcs = glob(["include/lean/*.h"]),
