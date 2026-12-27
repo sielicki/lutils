@@ -140,10 +140,10 @@ private def units (acc : List Field) : List String → Except String (List Field
 
 def custom (format : String) : Except String Display := do
   let fields ← units [] (format.splitOn "\"")
-  let size := fields.foldl (fun n f => n + f.reps * f.bytes) 0
+  let size : Nat := fields.foldl (fun n f => n + f.reps * f.bytes) 0
   if size == 0 then throw "format consumes no bytes"
   -- Bound expansion across all units before allocating any padding.
-  let budget := fields.foldl (fun n f =>
+  let budget : Nat := fields.foldl (fun n f =>
     n + f.reps * (f.before.utf8ByteSize + max 24 f.width + f.after.utf8ByteSize)) 0
   if budget > 1048576 then throw "format row too wide"
   return { size, row := render fields }

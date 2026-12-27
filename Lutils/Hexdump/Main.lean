@@ -105,7 +105,8 @@ private def finish (d : Display) (state : Rows) : String :=
 private def sample (args : List String) (inputs : List ByteArray) : Option String := do
   let q ← (parse args).toOption
   let emit (s : String) : StateM String Unit := modify (· ++ s)
-  let run := inputs.foldlM (fun state bytes => consume q state bytes emit) { window := q.window }
+  let run : StateM String Rows :=
+    inputs.foldlM (fun state bytes => consume q state bytes emit) { window := q.window }
   let (state, output) := run.run ""
   return output ++ finish q.display state
 
