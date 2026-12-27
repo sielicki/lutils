@@ -1,8 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
-/- Usage: diff [-ibwBZqr] [-u|-U N|-c|-C N] [-L NAME]... [-I REGEXP]... [-x GLOB]... FILE1 FILE2 -/
+/- Usage: diff [-ibwBZqr] [-u|-U N|-c|-C N|-y|-e|-n] [-W N] [-L NAME]... [-I REGEXP]... [-x GLOB]... FILE1 FILE2 -/
 import Lutils.Diff.Options
 import Lutils.Shared.DateFormat
 import Lutils.Shared.Locale
+import Lutils.Shared.SideBySide
 
 namespace Lutils
 
@@ -59,28 +60,35 @@ theorem bounds_spec (left right : Array String) :
   exact ⟨by omega, fun i hi => eq_of_beq (before i (Nat.zero_le i) hi),
     fun i hi => eq_of_beq (after i (Nat.zero_le i) hi)⟩
 
-/-- Ignore a region only if *every* deleted and inserted line qualifies.
-Keep original line numbers for any region that still needs to be printed. -/
-def region? (opts : Options) (left right : Array String) : Option (Nat × Nat) :=
+structure Region where
+  start : Nat
+  shared : Nat
+  ignored : Bool
+
+/-- Preserve the original line positions even when ignored changes should
+be shown as common lines in side-by-side or custom output. -/
+def region (opts : Options) (left right : Array String) : Region :=
   let keys := fun (lines : Array String) =>
     if opts.space == .keep && !opts.ignoreCase then lines else lines.map opts.key
   let a := keys left
   let b := keys right
-  if a == b then none else
+  if a == b then ⟨left.size, 0, true⟩ else
   let (start, shared) := bounds a b
   let ignored := fun (lines : Array String) =>
     (lines.extract start (lines.size - shared)).all opts.ignores
-  if (opts.blanks || !opts.ignored.isEmpty) && ignored left && ignored right then none
-  else some (start, shared)
+  ⟨start, shared, (opts.blanks || !opts.ignored.isEmpty) && ignored left && ignored right⟩
 
 end Diff
 
 /-- Stream the hunk in order without buffering its formatted contents. -/
 @[specialize] private def diffText [Monad m] (emit : String → m Unit)
-    (left right : Array String) (beginAt shared : Nat) (opts : Diff.Options) : m Unit := do
+    (left right : Array String) (region : Diff.Region) (opts : Diff.Options) : m Unit := do
+  let beginAt := region.start
+  let shared := region.shared
   let removed := left.size - beginAt - shared
   let added := right.size - beginAt - shared
   let changed := removed > 0 && added > 0
+  let kind := if removed == 0 then "a" else if added == 0 then "d" else "c"
   let start := beginAt - opts.width
   let after := min opts.width shared
   let context := min opts.width beginAt + after
@@ -90,7 +98,6 @@ end Diff
       emit (mark ++ line ++ ending)
   match opts.style with
   | .normal =>
-    let kind := if removed == 0 then "a" else if added == 0 then "d" else "c"
     emit (diffRange beginAt removed ++ kind ++ diffRange beginAt added ++ "\n")
     block left beginAt (beginAt + removed) "< "
     if changed then emit "---\n"
@@ -111,6 +118,49 @@ end Diff
     side left removed "- "
     emit s!"--- {diffRange start (context + added)} ----\n"
     side right added "+ "
+  | .ed =>
+    emit (diffRange beginAt removed ++ kind ++ "\n")
+    if added > 0 then
+      let mut inText := true
+      for line in right.extract beginAt (beginAt + added) do
+        if !inText then emit "a\n"
+        if line == ".\n" || line == "." then
+          -- A single dot would terminate ed input. Insert two and remove one.
+          emit "..\n.\ns/.//\n"
+          inText := false
+        else
+          emit (if line.endsWith "\n" then line else line ++ "\n")
+          inText := true
+      if inText then emit ".\n"
+  | .rcs =>
+    if removed > 0 then emit s!"d{beginAt + 1} {removed}\n"
+    if added > 0 then
+      emit s!"a{beginAt + removed} {added}\n"
+      for line in right.extract beginAt (beginAt + added) do emit line
+  | .side =>
+    let layout := SideBySide.layout opts.columns
+    let rows (a b nx ny : Nat) (common : Bool) : m Unit := do
+      for i in [:max nx ny] do
+        let x := if i < nx then left[a + i]? else none
+        let y := if i < ny then right[b + i]? else none
+        let same := common || x == y
+        if same && opts.suppressCommon then continue
+        emit (layout.row (x.map Diff.body) (y.map Diff.body) (x.any (·.endsWith "\n"))
+          (y.any (·.endsWith "\n")) same opts.leftColumn)
+    rows 0 0 beginAt beginAt true
+    rows beginAt beginAt removed added region.ignored
+    rows (beginAt + removed) (beginAt + added) shared shared true
+  | .custom =>
+    let group (fmt : Diff.LineFormat) (lines : Array String) (first stop : Nat) : m Unit := do
+      unless fmt.isEmpty do
+        for i in [first:stop] do
+          if let some line := lines[i]? then emit (Diff.formatLine fmt line (i + 1))
+    if region.ignored then group opts.formats.common left 0 left.size
+    else
+      group opts.formats.common left 0 beginAt
+      group opts.formats.old left beginAt (beginAt + removed)
+      group opts.formats.new right beginAt (beginAt + added)
+      group opts.formats.common left (beginAt + removed) left.size
 
 private def diffLines (text : String) : Array String := Id.run do
   let (lines, terminated) := linesOf text
@@ -125,9 +175,9 @@ private def renderDiff (a b : String) (opts : Diff.Options := {}) : String :=
   let left := diffLines a
   let right := diffLines b
   let collect (line : String) : StateM String Unit := modify (· ++ line)
-  match Diff.region? opts left right with
-  | none => ""
-  | some (start, shared) => ((diffText collect left right start shared opts).run "").2
+  let region := Diff.region opts left right
+  if region.ignored && !opts.showCommon then ""
+  else ((diffText collect left right region opts).run "").2
 
 #guard Diff.bounds #["a", "a"] #["a", "a", "a"] == (2, 0)
 #guard Diff.bounds #["a", "b"] #["a", "x", "b"] == (1, 1)
@@ -141,24 +191,33 @@ private def renderDiff (a b : String) (opts : Diff.Options := {}) : String :=
 #guard renderDiff "a\n \nb\n" "a\nb\n" { blanks := true } == "2d1\n<  \n"
 #guard renderDiff "a \tb\n" "ab\n" { space := .trailing } == "1c1\n< a \tb\n---\n> ab\n"
 
+#guard renderDiff "a\nb\n" "a\nx\nb\n" { style := .side, columns := 13 } ==
+  "a       a\n      > x\nb       b\n"
+#guard renderDiff "old\n" "new\nlast" { style := .rcs } == "d1 1\na1 2\nnew\nlast"
+#guard renderDiff "" ".\nnext\n" { style := .ed } == "0a\n..\n.\ns/.//\na\nnext\n.\n"
+#guard renderDiff "a\n" "a\n" { style := .custom, formats := { common := #[.content] } } == "a"
+
 open System (FilePath)
 
 private def diffFile (a b : String) (opts : Diff.Options) (heading : String) : IO UInt32 := do
   let x ← readOperandBytes a
   let y ← readOperandBytes b
-  if x == y then return exitOk
+  let identical := x == y
+  if identical && !opts.showCommon then return exitOk
   if x.data.contains 0 || y.data.contains 0 then
+    if identical then return exitOk
     if opts.brief then IO.println s!"Files {a} and {b} differ"
     else IO.println s!"Binary files {a} and {b} differ"
     return exitFail
   let left := diffLines (decodeLossy x)
   let right := diffLines (decodeLossy y)
-  let some (beginAt, shared) := Diff.region? opts left right | return exitOk
+  let region := Diff.region opts left right
+  if region.ignored && !opts.showCommon then return exitOk
   if opts.brief then
     putStr s!"Files {a} and {b} differ\n"
   else
-    if !heading.isEmpty then IO.println s!"diff {heading} {a} {b}"
-    if opts.style != .normal then
+    if !region.ignored && !heading.isEmpty then IO.println s!"diff {heading} {a} {b}"
+    if opts.style == .unified || opts.style == .context then
       -- GNU context headers use the traditional timestamp only in the C locale.
       let traditional ←
         if opts.style == .context && opts.labels.length < 2 then do
@@ -178,8 +237,14 @@ private def diffFile (a b : String) (opts : Diff.Options) (heading : String) : I
       let revised ← label b 1
       if opts.style == .context then putStr s!"*** {original}\n--- {revised}\n"
       else putStr s!"--- {original}\n+++ {revised}\n"
-    diffText putStr left right beginAt shared opts
-  return exitFail
+    diffText putStr left right region opts
+    if opts.style == .ed then
+      let partialLeft := left.back?.any (fun line => !line.endsWith "\n")
+      let partialRight := right.back?.any (fun line => !line.endsWith "\n")
+      if partialLeft then reportError "diff" s!"{a}: No newline at end of file"
+      if partialRight then reportError "diff" s!"{b}: No newline at end of file"
+      if partialLeft || partialRight then return exitUsage
+  return if region.ignored then exitOk else exitFail
 
 private def children (dir : FilePath) (opts : Diff.Options) : IO (List String) := do
   let names := (← dir.readDir).toList.map (·.fileName)
@@ -201,11 +266,11 @@ private partial def diffTree (a b : FilePath) (opts : Diff.Options)
     if right.isEmpty || (!left.isEmpty && x < y) then
       IO.println s!"Only in {a}: {x}"
       left := left.tail
-      result := exitFail
+      result := max result exitFail
     else if left.isEmpty || y < x then
       IO.println s!"Only in {b}: {y}"
       right := right.tail
-      result := exitFail
+      result := max result exitFail
     else
       left := left.tail
       right := right.tail
@@ -214,13 +279,13 @@ private partial def diffTree (a b : FilePath) (opts : Diff.Options)
       let pType := (← p.metadata).type
       let qType := (← q.metadata).type
       if pType == .dir && qType == .dir then
-        if (← diffTree p q opts flags (here :: parents)) != exitOk then result := exitFail
+        result := max result (← diffTree p q opts flags (here :: parents))
       else if pType == .file && qType == .file then
-        if (← diffFile p.toString q.toString opts flags) != exitOk then result := exitFail
+        result := max result (← diffFile p.toString q.toString opts flags)
       else if pType == .dir || qType == .dir then
         let kind := fun (ty : IO.FS.FileType) => if ty == .dir then "directory" else "regular file"
         IO.println s!"File {p} is a {kind pType} while file {q} is a {kind qType}"
-        result := exitFail
+        result := max result exitFail
       else throw (IO.userError "cannot compare special files")
   return result
 

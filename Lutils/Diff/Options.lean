@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Diff.LineFormat
 import Lutils.Shared.Cli
 import Lutils.Shared.Common
 import Lutils.Shared.Glob
@@ -7,7 +8,7 @@ import Lutils.Shared.Regex
 namespace Lutils.Diff
 
 inductive Style where
-  | normal | unified | context
+  | normal | unified | context | side | ed | rcs | custom
   deriving BEq
 
 inductive Space where
@@ -17,6 +18,10 @@ inductive Space where
 structure Options where
   style : Style := .normal
   width : Nat := 3
+  columns : Nat := 130
+  leftColumn : Bool := false
+  suppressCommon : Bool := false
+  formats : Formats := {}
   labels : List String := []
   space : Space := .keep
   ignoreCase : Bool := false
@@ -26,11 +31,14 @@ structure Options where
   recursive : Bool := false
   brief : Bool := false
 
+def Options.showCommon (opts : Options) : Bool :=
+  !opts.brief && (opts.style == .custom || (opts.style == .side && !opts.suppressCommon))
+
 /-- End a short option cluster at the first option that takes a value. -/
 private def splitShort (arg : String) : List String :=
   if !arg.startsWith "-" || arg.startsWith "--" || arg.length ≤ 2 then [arg]
   else
-    let (flags, rest) := arg.toList.tail.span (fun c => "rucbiqwBZ".toList.contains c)
+    let (flags, rest) := arg.toList.tail.span (fun c => "rucbiqwBZyen".toList.contains c)
     let words := flags.map (fun c => "-" ++ String.singleton c)
     if rest.isEmpty then words else words ++ ["-" ++ String.ofList rest]
 
@@ -41,7 +49,9 @@ private def expand : List String → List String
   | arg :: rest =>
     let flags := splitShort arg
     if flags.getLast?.any (fun k =>
-        ["-U", "-C", "-L", "--label", "-I", "--ignore-matching-lines", "-x", "--exclude"].contains k) then
+        ["-U", "-C", "-L", "--label", "-I", "--ignore-matching-lines", "-x", "--exclude",
+          "-W", "--width", "--line-format", "--old-line-format", "--new-line-format",
+          "--unchanged-line-format"].contains k) then
       match rest with
       | [] => flags
       | value :: tail => flags ++ (value :: expand tail)
@@ -51,6 +61,10 @@ open scoped TextApplet in
 def parse (args : List String) : Except String (Options × String × String) := do
   let opts ← cli% (expand args) ["-u", "-U" : required, "--unified" : optional,
     "-c", "-C" : required, "--context" : optional, "--color=never",
+    "-y", "--side-by-side", "-W" : required, "--width" : required,
+    "--left-column", "--suppress-common-lines", "-e", "--ed", "-n", "--rcs",
+    "--line-format" : required, "--old-line-format" : required, "--new-line-format" : required,
+    "--unchanged-line-format" : required,
     "-q", "--brief", "-r", "--recursive", "-i", "--ignore-case",
     "-w", "--ignore-all-space", "-b", "--ignore-space-change", "-Z", "--ignore-trailing-space",
     "-B", "--ignore-blank-lines", "-I" : required, "--ignore-matching-lines" : required,
@@ -59,6 +73,9 @@ def parse (args : List String) : Except String (Options × String × String) := 
   let mut unified := has "-u" "--unified"
   let mut context := has "-c" "--context"
   let mut width := 3
+  let mut columns := 130
+  let mut custom := false
+  let mut formats : Formats := {}
   let mut labels : List String := []
   let mut ignored : List PosixRegex.Program := []
   let mut excluded : List Glob.Pattern := []
@@ -68,19 +85,39 @@ def parse (args : List String) : Except String (Options × String × String) := 
     | "-x" | "--exclude" => excluded := Glob.compile value :: excluded
     | "-I" | "--ignore-matching-lines" =>
       ignored := (← PosixRegex.compile value false false) :: ignored
+    | "-W" | "--width" =>
+      columns ← TextApplet.parseNatural value
+      if columns == 0 || columns > 1048576 then throw "width out of range"
+    | "--line-format" | "--old-line-format" | "--new-line-format" | "--unchanged-line-format" =>
+      let fmt ← parseFormat value
+      custom := true
+      formats := match key with
+        | "--old-line-format" => { formats with old := fmt }
+        | "--new-line-format" => { formats with new := fmt }
+        | "--unchanged-line-format" => { formats with common := fmt }
+        | _ => ⟨fmt, fmt, fmt⟩
     | _ =>
       width ← TextApplet.parseNatural value
       if key == "-U" || key == "--unified" then unified := true else context := true
-  if unified && context then throw "conflicting output style options"
+  let styles : List (Bool × Style) := [
+    (unified, .unified), (context, .context), (has "-y" "--side-by-side", .side),
+    (has "-e" "--ed", .ed), (has "-n" "--rcs", .rcs), (custom, .custom)]
+  let style ← match styles.filter Prod.fst with
+    | [] => pure Style.normal
+    | [(_, style)] => pure style
+    | _ => throw "conflicting output style options"
   if labels.length > 2 then throw "multiple output file options"
   let [a, b] := opts.operands | throw "expected two files"
-  let style : Style := if unified then .unified else if context then .context else .normal
   let space : Space := if has "-w" "--ignore-all-space" then .remove
     else if has "-b" "--ignore-space-change" then .collapse
     else if has "-Z" "--ignore-trailing-space" then .trailing else .keep
   let options : Options := {
     style
     width
+    columns
+    leftColumn := opts.has "--left-column"
+    suppressCommon := opts.has "--suppress-common-lines"
+    formats
     labels := labels.reverse
     space
     ignored
@@ -106,9 +143,9 @@ def Options.key (opts : Options) (line : String) : String :=
 
 /-- Each changed line can match a different pattern. Test the original line without its LF. -/
 def Options.ignores (opts : Options) (line : String) : Bool :=
-  let body := if line.endsWith "\n" then (line.dropEnd 1).copy else line
-  (opts.blanks && (body.isEmpty || (opts.space != .keep && body.toList.all isAsciiSpace))) ||
-    opts.ignored.any (fun re => !(re.find body.toUTF8 0).isEmpty)
+  let text := body line
+  (opts.blanks && (text.isEmpty || (opts.space != .keep && text.toList.all isAsciiSpace))) ||
+    opts.ignored.any (fun re => !(re.find text.toUTF8 0).isEmpty)
 
 #guard (parse ["-riU0", "-L", "-ur", "--label=B", "--", "-a", "b"]).toOption.any fun (o, a, b) =>
   o.recursive && o.ignoreCase && o.style == .unified && o.width == 0 &&
@@ -117,5 +154,13 @@ def Options.ignores (opts : Options) (line : String) : Bool :=
 #guard (parse ["-I", "[", "a", "b"]).toOption.isNone
 #guard (parse ["-wBZ", "-I", "ba.", "a", "b"]).toOption.any fun (o, _, _) =>
   o.key " x y\t\n" == "xy" && o.ignores " \t\n" && o.ignores "foo bar\n" && !o.ignores "foo\n"
+
+#guard (parse ["-yW40", "--left-column", "a", "b"]).toOption.any fun (o, _, _) =>
+  o.style == .side && o.columns == 40 && o.leftColumn
+#guard (parse ["--unchanged-line-format=", "--new-line-format=+%L", "a", "b"]).toOption.any
+  fun (o, _, _) => o.style == .custom && o.formats.common.isEmpty &&
+    formatLine o.formats.new "x\n" 1 == "+x\n"
+#guard (parse ["-yn", "a", "b"]).toOption.isNone
+#guard (parse ["-Wbad", "-y", "a", "b"]).toOption.isNone
 
 end Lutils.Diff
