@@ -191,7 +191,10 @@ def runTruncate : Applet := fun prog args => do
         return exitFail
   let mut reference : Option Nat := none
   if let some path := request.reference then
-    try reference := some (← (System.FilePath.mk path).metadata).byteSize.toNat
+    try
+      let info ← (System.FilePath.mk path).metadata
+      unless info.type == .file do throw (IO.userError "expected a regular reference file")
+      reference := some info.byteSize.toNat
     catch e =>
       reportFileError prog path e
       return exitFail
