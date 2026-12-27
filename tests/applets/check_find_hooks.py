@@ -43,3 +43,9 @@ with tempfile.TemporaryDirectory() as work:
     check("lib", "-exec", "true", "{}", status=1)
     check("lib", "-exec", "touch", "ran", ";", "-unknown", status=1)
     assert not (root / "ran").exists()
+
+    # Meteor and Softmaker list broken links before executing their cleanup.
+    (root / "lib/broken link").symlink_to("target with\ttab")
+    check("lib", "-xtype", "l", "-ls", "-exec", "printf", "<%s>\\n", "{}", ";")
+    check("lib", "-type", "f", "-ls")
+    check("-L", "lib/alias", "-ls")

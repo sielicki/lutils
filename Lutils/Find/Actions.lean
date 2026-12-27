@@ -64,6 +64,52 @@ def printTest (term : String) : Test := fun e => do
   putStr (e.path.toString ++ term)
   return true
 
+@[extern "lu_find_listing"] private opaque listingFields (path : @& String)
+    (follow : Bool) : IO (Array String)
+@[extern "lu_readlink"] private opaque listingTarget (path : @& String) : IO ByteArray
+
+private def listingName (bytes : ByteArray) : String := Id.run do
+  let mut out := ""
+  for b in bytes do
+    let c := Char.ofNat b.toNat
+    match c with
+    | ' ' | '\\' | '"' => out := (out.push '\\').push c
+    | '\n' => out := out ++ "\\n"
+    | '\r' => out := out ++ "\\r"
+    | '\t' => out := out ++ "\\t"
+    | '\x08' => out := out ++ "\\b"
+    | '\x0c' => out := out ++ "\\f"
+    | _ =>
+      if b < 32 || b >= 127 then
+        let n := b.toNat
+        out := out ++ s!"\\{n / 64}{n / 8 % 8}{n % 8}"
+      else out := out.push c
+  return out
+
+/-- GNU find widens columns as larger numbers or longer names appear.
+Keep the display widths local to one expression. -/
+def listingTest : IO Test := do
+  let widths ← IO.mkRef #[9, 6, 0, 3, 8, 8, 8, 0]
+  return fun e => do
+    let name := e.path.toString
+    let fields ← listingFields name (e.follow && e.md.type != .symlink)
+    let mut sizes ← widths.get
+    let mut out := ""
+    for h : i in [:fields.size] do
+      let value := fields[i]
+      let width := max sizes[i]! value.length
+      sizes := sizes.set! i width
+      let spaces := String.ofList (List.replicate (width - value.length) ' ')
+      if i == 4 || i == 5 then out := out ++ value ++ spaces
+      else out := out ++ spaces ++ value
+      out := out.push ' '
+    widths.set sizes
+    out := out ++ listingName name.toUTF8
+    if e.md.type == .symlink then
+      out := out ++ " -> " ++ listingName (← listingTarget name)
+    putStr (out ++ "\n")
+    return true
+
 def deleteTest : Test := fun e => do
   let name := stripTrailingSlashes e.path.toString
   if name == "." then return true
