@@ -1,3 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-# Collect independent migration diagnostics in the same CI run.
-build --keep_going
