@@ -2,7 +2,7 @@
 # System interfaces
 
 The Lean applets parse a small subset of the usual command syntax. They call
-the operating system through [native/posix.c](../native/posix.c). CI targets
+the operating system through [the native modules](../native/). CI targets
 Linux, with unprivileged smoke checks in
 [check_posix.py](../tests/applets/check_posix.py). Build with a system C
 compiler and the host development headers. Run as an ordinary user. Never
