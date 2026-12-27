@@ -132,7 +132,8 @@ def case_key(case: Case) -> tuple:
     """Identify the same invocation and fixture across reference families."""
     return (case.util, case.locale, case.args, case.stdin, case.files,
             case.dirs, case.links, case.output_limit, case.min_runtime,
-            case.max_runtime, case.pwd_suffix)
+            case.max_runtime, case.pwd_suffix, case.hardlinks, case.modes,
+            case.mtimes_ns, case.check_mtimes)
 
 
 def render(counts: dict, suite_cases: dict[str, int],

@@ -62,7 +62,11 @@ def encode_case(case: Case) -> dict:
             "stdin_b64": base64.b64encode(case.stdin).decode("ascii"),
             "files": [[name, base64.b64encode(data).decode("ascii")]
                       for name, data in case.files], "dirs": list(case.dirs),
-            "links": [list(link) for link in case.links]}
+            "links": [list(link) for link in case.links],
+            "hardlinks": list(map(list, case.hardlinks)),
+            "modes": list(map(list, case.modes)),
+            "mtimes_ns": list(map(list, case.mtimes_ns)),
+            "check_mtimes": list(case.check_mtimes)}
 
 
 def decode_case(record: dict) -> Case:
@@ -70,6 +74,10 @@ def decode_case(record: dict) -> Case:
                 base64.b64decode(record["stdin_b64"]),
                 tuple((name, base64.b64decode(data)) for name, data in record["files"]),
                 tuple(record["dirs"]), links=tuple(map(tuple, record.get("links", ()))),
+                hardlinks=tuple(map(tuple, record.get("hardlinks", ()))),
+                modes=tuple(map(tuple, record.get("modes", ()))),
+                mtimes_ns=tuple(map(tuple, record.get("mtimes_ns", ()))),
+                check_mtimes=tuple(record.get("check_mtimes", ())),
                 locale=record.get("locale", "C"))
 
 

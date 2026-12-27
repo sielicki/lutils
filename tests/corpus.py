@@ -33,6 +33,10 @@ class Case:
     locale: str = "C"
     locales: tuple[str, ...] | None = None
     pwd_suffix: str | None = None  # Append to the fixture root to set PWD.
+    hardlinks: tuple[tuple[str, str], ...] = ()  # (new name, existing file)
+    modes: tuple[tuple[str, int], ...] = ()
+    mtimes_ns: tuple[tuple[str, int], ...] = ()
+    check_mtimes: tuple[str, ...] = ()  # Only compare deterministic timestamps.
 
 
 def permute_locales(corpus: list[Case], locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Case]:
