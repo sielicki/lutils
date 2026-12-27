@@ -1,9 +1,9 @@
-"""Signal lookups without sending signals."""
+"""Compare the same signal lookups with util-linux and GNU without sending signals."""
 
 from corpus import Case
 
 CASES = [
-    Case("behavior", "kill", name, args, reference="util-linux")
+    Case(family, "kill", name, args, reference=provider)
     for name, args in (
         ("number", ("-l", "1")),
         # lutils translates names to numbers (see check_kill_extra.py).
@@ -15,4 +15,5 @@ CASES = [
         ("last-standard", ("-l", "31")),
         ("alias", ("-l", "IOT")),
     )
+    for family, provider in (("behavior", "util-linux"), ("gnu", "gnu"))
 ]
