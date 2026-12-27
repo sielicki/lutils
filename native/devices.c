@@ -111,7 +111,15 @@ Result lu_terminal(Arg request) {
             t.c_oflag & OPOST ? "" : "-");
         return text(buf);
     }
-    if (!strcmp(op, "echo")) t.c_lflag |= ECHO;
+    if (!strcmp(op, "reset")) {
+        // Recover interactive line editing after a program leaves the tty raw.
+        // Preserve baud rates, hardware settings and user-defined control keys.
+        t.c_lflag |= ECHO | ECHOE | ECHOK | ICANON | IEXTEN | ISIG;
+        t.c_lflag &= ~(ECHONL | NOFLSH | TOSTOP);
+        t.c_iflag &= ~(IGNBRK | IGNCR | INLCR | ISTRIP | IXOFF | PARMRK);
+        t.c_iflag |= BRKINT | ICRNL | IXON;
+        t.c_oflag |= OPOST | ONLCR;
+    } else if (!strcmp(op, "echo")) t.c_lflag |= ECHO;
     else if (!strcmp(op, "-echo")) t.c_lflag &= ~ECHO;
     else if (!strcmp(op, "icanon")) t.c_lflag |= ICANON;
     else if (!strcmp(op, "-icanon")) t.c_lflag &= ~ICANON;
