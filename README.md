@@ -378,7 +378,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `dmesg` | Yes | Basic case |
 | BusyBox | `dnsd` | No | — |
 | BusyBox | `dnsdomainname` | No | — |
-| BusyBox | `dos2unix` | No | — |
+| BusyBox | `dos2unix` | Yes | Behavior cases |
 | BusyBox | `dpkg` | No | — |
 | BusyBox | `dpkg-deb` | No | — |
 | BusyBox | `du` | Yes | Basic case |
