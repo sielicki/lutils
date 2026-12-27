@@ -39,6 +39,13 @@ comparison and conformance testing. The [nixpkgs hook tests](tests/README.md#nix
 compare lutils with GNU tools on temporary source trees. Run them with
 `nix develop --command bazel test //:nixpkgs_hooks_test`.
 
+On Linux the standalone executable links prefer `ld.mold` or `mold` on
+`PATH` and fall back to the SDK linker. Use
+`--repo_env=LUTILS_LINKER=sdk` for the SDK alone or
+`--repo_env=LUTILS_LINKER=mold` to require mold. Only final executable
+links depend on the selected linker. Each mold process runs with one
+thread so Bazel can schedule multiple links in parallel.
+
 ### Lean tooling and LLVM
 
 Build `//:lean_ide` for import files and editor indexes in `bazel-bin/lib`

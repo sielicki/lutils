@@ -11,6 +11,7 @@ register_toolchains("@rules_pkg_rpmbuild//:all")
 
 register_toolchains("//bazel:release")
 
+lean_linker = use_repo_rule("//bazel:repositories.bzl", "lean_linker")
 lean_llvm = use_repo_rule("//bazel:repositories.bzl", "lean_llvm")
 lean_distribution = use_repo_rule("//bazel:repositories.bzl", "lean_distribution")
 lean_packages = use_repo_rule("//bazel:repositories.bzl", "lean_packages")
@@ -21,6 +22,8 @@ host_cxx = use_repo_rule("//bazel:repositories.bzl", "host_cxx")
 host_cxx(name = "host_cxx")
 
 LEAN_VERSION = "4.37.1"
+
+lean_linker(name = "lean_linker")
 
 lean_llvm(
     name = "lean_llvm",

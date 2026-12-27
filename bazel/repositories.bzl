@@ -121,3 +121,28 @@ lean_llvm = repository_rule(
     configure = True,
     attrs = {"version": attr.string(mandatory = True)},
 )
+
+def _linker(ctx):
+    mode = ctx.getenv("LUTILS_LINKER", "auto")
+    if mode not in ["auto", "sdk", "mold"]:
+        fail("LUTILS_LINKER must be auto, sdk or mold")
+    linker = None
+    if mode != "sdk" and ctx.os.name == "linux":
+        # Track PATH and the executable separately. An upgrade in place must
+        # invalidate links even if the compiler and linker flags stay the same.
+        ctx.getenv("PATH")
+        linker = ctx.which("ld.mold") or ctx.which("mold")
+    if mode == "mold" and not linker:
+        fail("LUTILS_LINKER=mold requires mold on PATH on Linux")
+    if linker:
+        ctx.watch(linker)
+        ctx.symlink(linker, "ld.mold")
+    ctx.file("BUILD.bazel", """
+filegroup(
+    name = "linker",
+    srcs = {},
+    visibility = ["//visibility:public"],
+)
+""".format(repr(["ld.mold"] if linker else [])))
+
+lean_linker = repository_rule(implementation = _linker, configure = True)

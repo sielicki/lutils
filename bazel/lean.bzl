@@ -211,8 +211,17 @@ def main (args : List String) : IO UInt32 :=
     objects = depset([main], transitive = [dep.objects])
     flags = ["-Wl,-dead_strip"] if DARWIN else ["-Wl,--gc-sections", "-Wl,-s"]
     args = ctx.actions.args()
-    args.add("-o", exe).add_all(flags).add_all(objects)
-    _run(ctx, ctx.toolchains[LEAN_TOOLCHAIN].leanc, "LeanLink", [args], objects, [exe])
+    args.add("-o", exe).add_all(flags)
+    tools = ctx.toolchains[LEAN_TOOLCHAIN]
+    inputs = objects
+    if tools.mold:
+        # --ld-path takes precedence over the bundled Clang's -fuse-ld.
+        # Let Bazel parallelize independent links across CPUs.
+        args.add(tools.mold, format = "--ld-path=%s")
+        args.add("-Wl,--thread-count=1")
+        inputs = depset([tools.mold], transitive = [objects])
+    args.add_all(objects)
+    _run(ctx, tools.leanc, "LeanLink", [args], inputs, [exe])
     result = [DefaultInfo(executable = exe, runfiles = ctx.runfiles(files = ctx.files.runtime))]
     if not ctx.attr.variant:
         result.append(_command_outputs(ctx, entry.c, dep))
