@@ -122,7 +122,7 @@ private def tarPax (data : ByteArray) : IO TarOverrides := do
     pos := pos + size
   return overrides
 
-private def readTar (opts : Tar.Options) (data : ByteArray) : IO Unit := do
+def readTar (opts : Tar.Options) (data : ByteArray) (exactFile := false) : IO Unit := do
   let listing := opts.action == 't'
   let extract := !listing && !opts.stdout
   let mut offset := 0
@@ -158,8 +158,12 @@ private def readTar (opts : Tar.Options) (data : ByteArray) : IO Unit := do
     overrides := {}
     unless [0, 48, 49, 50, 53].contains tag do
       throw (IO.userError "unsupported tar member type")
-    unless opts.names.isEmpty || opts.names.any (tarMemberMatches name) do continue
-    missing := missing.filter (fun operand => !tarMemberMatches name operand)
+    -- Package metadata queries must never include a matching directory's children.
+    let selected := fun (operand : String) => if exactFile then
+        (tag == 0 || tag == 48) && (name == operand || name == "./" ++ operand)
+      else tarMemberMatches name operand
+    unless opts.names.isEmpty || opts.names.any selected do continue
+    missing := missing.filter (fun operand => !selected operand)
     if listing then
       IO.println (tarDisplayName name)
       continue

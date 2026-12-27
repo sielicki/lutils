@@ -8,11 +8,12 @@ private def arString (bytes : ByteArray) : IO String := do
   return name
 
 /-- Read ordinary System V archives and GNU and BSD long member names. -/
-private def readAr (bytes : ByteArray) (list : Bool) (names : List String) : IO Unit := do
+def foldAr {α : Type} (bytes : ByteArray) (init : α)
+    (visit : α → String → ByteArray → IO α) : IO α := do
   unless bytes.extract 0 8 == "!<arch>\n".toUTF8 do throw (IO.userError "invalid archive")
   let mut table := ByteArray.empty
   let mut pos := 8
-  let mut missing := names
+  let mut acc := init
   while pos < bytes.size do
     if pos + 60 > bytes.size || bytes.extract (pos + 58) (pos + 60) != "`\n".toUTF8 then
       throw (IO.userError "invalid member header")
@@ -44,15 +45,17 @@ private def readAr (bytes : ByteArray) (list : Bool) (names : List String) : IO 
     if name.isEmpty then throw (IO.userError "empty member name")
     if ["__.SYMDEF", "__.SYMDEF SORTED", "__.SYMDEF_64", "__.SYMDEF_64 SORTED"].contains name then
       continue
-    if !names.isEmpty && !names.contains name then continue
-    missing := missing.filter (· != name)
-    if list then IO.println name else writeStdout payload
-  if let name :: _ := missing then throw (IO.userError s!"{name}: not found in archive")
+    acc ← visit acc name payload
+  return acc
 
 def runAr : Applet := TextApplet.run "ar t|p ARCHIVE [FILE]..." fun args => do
   let action :: archive :: names := args | throw (IO.userError "missing operation or archive")
   unless ["t", "p", "-t", "-p"].contains action do throw (IO.userError "expected t or p")
-  readAr (← readOperandBytes archive) (action.endsWith "t") names
+  let missing ← foldAr (← readOperandBytes archive) names fun missing name payload => do
+    if !names.isEmpty && !names.contains name then return missing
+    if action.endsWith "t" then IO.println name else writeStdout payload
+    return missing.filter (· != name)
+  if let name :: _ := missing then throw (IO.userError s!"{name}: not found in archive")
   return exitOk
 
 abbrev ArApplet := AppletTag "ar" runAr
