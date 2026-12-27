@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "ffi.hpp"
 #ifdef __linux__
+#include <fcntl.h>
 #include <sys/xattr.h>
 #endif
 
 using namespace lutils;
+
+extern "C" lean_obj_res lu_acl_pin(b_lean_obj_arg path) noexcept {
+#ifdef __linux__
+    int fd = ::open(lean_string_cstr(path), O_PATH | O_CLOEXEC);
+    if (fd < 0) return io_error();
+    return lean_io_result_mk_ok(lean_box_uint32(fd));
+#else
+    return io_error(ENOTSUP);
+#endif
+}
 
 extern "C" lean_obj_res lu_xattr_read(
     b_lean_obj_arg path, b_lean_obj_arg name, uint8_t no_follow) noexcept {
