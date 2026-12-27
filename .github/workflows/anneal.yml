@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Anneal
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['verification/anneal/**', '.github/workflows/anneal.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  permission-example:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: verification/anneal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned verifier and its matching SDK
+        run: |
+          cargo install --locked cargo-anneal@0.2.0-alpha.19
+          cargo anneal setup
+          echo "Cold install took ${SECONDS}s on $(uname -sm)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the selected Rust function against the Lean specification
+        run: |
+          cargo anneal verify --request request.json --receipt-out "$RUNNER_TEMP/receipt.json"
+          echo "One extraction example verified in ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+      - name: Require a failed proof if the set-ID bits survive
+        run: |
+          cp -R . "$RUNNER_TEMP/mutant"
+          cd "$RUNNER_TEMP/mutant"
+          sed -i 's/0o777 /0o7777 /' lib.rs
+          status=0
+          cargo anneal verify --color never --request request.json > "$RUNNER_TEMP/rejection" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/rejection"
+          test "$status" = 1
+          grep -F '[FAIL]' "$RUNNER_TEMP/rejection"
+          echo "Mutant rejected in ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anneal-receipt
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
