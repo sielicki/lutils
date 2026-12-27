@@ -367,6 +367,137 @@ Result lu_groups(void) {
     return r;
 }
 
+// Preserve the pre-read stat snapshot, including nanoseconds and access time.
+static void cp_stat_foreach(void *data, Arg visit) {} // No Lean references.
+static lean_external_class cp_stat_class = {free, cp_stat_foreach};
+
+static Result cp_stat_result(struct stat *st) {
+    struct stat *snapshot = malloc(sizeof *snapshot);
+    if (!snapshot) return failure("out of memory");
+    *snapshot = *st;
+    return lean_io_result_mk_ok(lean_alloc_external(&cp_stat_class, snapshot));
+}
+
+Result lu_cp_stat_path(Arg path, uint8_t follow) {
+    struct stat st;
+    const char *name = lean_string_cstr(path);
+    if (follow ? stat(name, &st) : lstat(name, &st)) return sys_error();
+    return cp_stat_result(&st);
+}
+
+Result lu_cp_stat_handle(Arg input) {
+    struct stat st;
+    if (fstat(fileno(lean_get_external_data(input)), &st)) return sys_error();
+    return cp_stat_result(&st);
+}
+
+Result lu_cp_key(Arg source) {
+    const struct stat *st = lean_get_external_data(source);
+    if (st->st_nlink < 2) return text("");
+    char key[48];
+    snprintf(key, sizeof key, "%ju:%ju", (uintmax_t)st->st_dev, (uintmax_t)st->st_ino);
+    return text(key);
+}
+
+// IO.FS.Handle wraps a FILE *. Reuse the input handle's runtime class so
+// the output gets the same finalizer. Keep incomplete files private.
+Result lu_cp_create(Arg input, Arg path) {
+    int fd = open(lean_string_cstr(path), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return errno == EEXIST ? lean_io_result_mk_ok(lean_box(0)) : sys_error();
+    FILE *output = fdopen(fd, "wb");
+    if (!output) {
+        Result error = sys_error();
+        close(fd);
+        return error;
+    }
+    lean_object *some = lean_alloc_ctor(1, 1, 0);
+    lean_ctor_set(some, 0, lean_alloc_external(lean_get_external_class(input), output));
+    return lean_io_result_mk_ok(some);
+}
+
+static void cp_times(const struct stat *st, struct timespec times[2]) {
+#ifdef __APPLE__
+    times[0] = st->st_atimespec;
+    times[1] = st->st_mtimespec;
+#else
+    times[0] = st->st_atim;
+    times[1] = st->st_mtim;
+#endif
+}
+
+static Result cp_finish_fd(int fd, const struct stat *src, uint8_t created,
+                           uint8_t mode, uint8_t owner, uint8_t timestamps) {
+    struct stat dst;
+    if (fstat(fd, &dst)) return sys_error();
+    if (!S_ISREG(dst.st_mode) && !S_ISDIR(dst.st_mode)) return done();
+    if (owner && (src->st_uid != dst.st_uid || src->st_gid != dst.st_gid)) {
+        if (fchown(fd, src->st_uid, src->st_gid) && errno != EPERM) return sys_error();
+        if (fstat(fd, &dst)) return sys_error();
+    }
+    if (mode || created) {
+        mode_t permissions = src->st_mode & 07777;
+        if (!mode) {
+            mode_t mask = umask(0777);
+            umask(mask);
+            permissions &= 0777 & ~mask;
+        }
+        // Never restore set-ID bits for a different owning user or group.
+        if (src->st_uid != dst.st_uid || src->st_gid != dst.st_gid)
+            permissions &= ~(S_ISUID | S_ISGID);
+        if (fchmod(fd, permissions)) return sys_error();
+    }
+    if (timestamps) {
+        struct timespec times[2];
+        cp_times(src, times);
+        if (futimens(fd, times)) return sys_error();
+    }
+    return done();
+}
+
+Result lu_cp_finish_file(Arg source, Arg output, uint8_t created,
+                         uint8_t mode, uint8_t owner, uint8_t timestamps) {
+    return cp_finish_fd(fileno(lean_get_external_data(output)), lean_get_external_data(source),
+                        created, mode, owner, timestamps);
+}
+
+Result lu_cp_finish_dir(Arg source, Arg path, uint8_t created,
+                        uint8_t mode, uint8_t owner, uint8_t timestamps) {
+    if (!created && !mode && !owner && !timestamps) return done();
+    int fd = open(lean_string_cstr(path), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return sys_error();
+    Result result = cp_finish_fd(fd, lean_get_external_data(source),
+                                 created, mode, owner, timestamps);
+    close(fd);
+    return result;
+}
+
+Result lu_cp_finish_link(Arg source, Arg path, uint8_t owner, uint8_t timestamps) {
+    const struct stat *src = lean_get_external_data(source);
+    const char *name = lean_string_cstr(path);
+    if (owner && lchown(name, src->st_uid, src->st_gid) && errno != EPERM) return sys_error();
+    if (timestamps) {
+        struct timespec times[2];
+        cp_times(src, times);
+        if (utimensat(AT_FDCWD, name, times, AT_SYMLINK_NOFOLLOW)) return sys_error();
+    }
+    return done();
+}
+
+#ifdef __linux__
+#include <linux/fs.h>
+#include <sys/ioctl.h>
+#endif
+
+Result lu_cp_clone(Arg input, Arg output) {
+#ifdef FICLONE
+    if (!ioctl(fileno(lean_get_external_data(output)), FICLONE,
+               fileno(lean_get_external_data(input))))
+        return lean_io_result_mk_ok(lean_box(1));
+#endif
+    return lean_io_result_mk_ok(lean_box(0));
+}
+
 // Linux reports st_blocks in 512-byte units, including for symlinks.
 Result lu_du_blocks(Arg path) {
     struct stat s;
