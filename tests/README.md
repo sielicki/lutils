@@ -191,7 +191,13 @@ nix develop --command python3 tests/differential.py --no-build --replay /tmp/swe
 ```
 
 To isolate one command from the same sweep use `//:NAME_differential`.
-The suite `//:differential_tests` covers the 30 commands in the sweep.
+The suite `//:differential_tests` covers the 30 commands in the sweep and
+`//:grep_differential`. The latter compares `grep -P` against GNU grep on
+every string of up to four bytes over `abA:`. It checks line selection,
+case-insensitive whole lines, and the text and byte offset of each match.
+A separate Linux check traces the loader while the standalone `grep -P`
+matches a record containing invalid UTF-8 and rejects any libpcre load.
+
 The three extra fuzz targets for `basenc`, `base32` and `base64` generate
 binary inputs, vary wrapping and check both directions against GNU and
 uutils. They also require an exact round trip. CI runs 54 iterations per

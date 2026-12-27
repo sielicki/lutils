@@ -78,8 +78,17 @@ def applet_tests(applets):
         size = "small",
         tags = ["no-remote-exec", "external"],
     )
+    # The regular expression cases use GNU grep as their sole reference.
+    _reference_test(
+        name = "grep_differential",
+        applet = ":grep",
+        script = "tests/grep_patterns.py",
+        inputs = ["tests/commands.py", "tests/corpus.py", "tests/reference.py"],
+        size = "small",
+        tags = ["external", "no-remote-exec"],
+    )
     tests = []
-    differential = []
+    differential = [":grep_differential"]
     fuzz = []
     for command in applets:
         target = "bracket" if command == "[" else command
