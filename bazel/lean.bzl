@@ -49,7 +49,18 @@ _native_objects = rule(
     }),
 )
 
-def _compile(ctx, src, stem, root, imports, split = False):
+def _compile(ctx, src, stem, imports, split = False):
+    # Sandbox sources are symlinks outside the execroot. Assign the module
+    # name explicitly so Lean never has to infer it from a resolved path.
+    setup = ctx.actions.declare_file("ir/" + stem + ".setup.json")
+    ctx.actions.write(setup, json.encode({
+        "name": stem.replace("/", "."),
+        "isModule": split,
+        "importArts": {},
+        "dynlibs": [],
+        "plugins": [],
+        "options": {},
+    }))
     c = ctx.actions.declare_file("ir/" + stem + ".c")
     outputs = [ctx.actions.declare_file("lib/" + stem + ".olean")]
     if split:
@@ -57,17 +68,16 @@ def _compile(ctx, src, stem, root, imports, split = False):
         for suffix in [".olean.private", ".olean.server", ".ir", ".ir.sig"]:
             outputs.append(ctx.actions.declare_file("lib/" + stem + suffix))
     _run(ctx, ctx.file._lean, "LeanCompile", [
-        "-j1", "-R", root, "-o", outputs[0].path, "-c", c.path, src.path,
-    ], depset([src], transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
+        "-j1", "--setup=" + setup.path, "-o", outputs[0].path, "-c", c.path, src.path,
+    ], depset([src, setup], transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
     return outputs, _object(ctx, c, stem)
 
 def _module(ctx):
     stem = ctx.label.name.replace(".", "/")
     src = ctx.file.src
-    root = src.path.removesuffix(stem + ".lean").rstrip("/") or "."
     deps = [dep[LeanInfo] for dep in ctx.attr.deps]
     imports = [dep.imports for dep in deps]
-    outputs, obj = _compile(ctx, src, stem, root, imports, ctx.attr.split)
+    outputs, obj = _compile(ctx, src, stem, imports, ctx.attr.split)
     return [
         DefaultInfo(files = depset(outputs + [obj])),
         LeanInfo(
@@ -95,7 +105,7 @@ open Lutils
 def main (args : List String) : IO UInt32 :=
   AppletSpec.run (α := {tag}) (AppletSpec.name (α := {tag})) args
 """.format(module = ctx.attr.module.label.name, tag = ctx.attr.tag))
-    _, main = _compile(ctx, src, stem, src.dirname, [dep.imports])
+    _, main = _compile(ctx, src, stem, [dep.imports])
     exe = ctx.actions.declare_file("bin/" + ctx.attr.command)
     objects = depset([main], transitive = [dep.objects])
     _run(ctx, ctx.file._leanc, "LeanLink", [
