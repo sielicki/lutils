@@ -62,6 +62,12 @@ first-parent commits builds each one after the push tip passes CI.
 Each build stamps its own version into the CLI and package metadata in
 a disposable checkout. Development builds retain the source version.
 
+[git-cliff](https://git-cliff.org/) turns [Conventional Commits](../CONTRIBUTING.md)
+into release notes. Each version covers the commits introduced since its
+first parent, excluding merge messages. The plan records the generated
+Markdown against that exact SHA before building. Reruns and concurrent
+pushes use the same range even if another release publishes first.
+
 Pull requests changing the release workflow or scripts exercise the build
 and assembly steps without publishing. Only the publish job receives write
 access. It stages a draft, checks every uploaded file against GitHub's

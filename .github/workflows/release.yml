@@ -10,6 +10,8 @@ on:
       - 'scripts/publish-release.sh'
       - 'tests/release-plan.sh'
       - 'tests/publish-release.sh'
+      - 'cliff.toml'
+      - 'scripts/install-git-cliff.sh'
 permissions:
   contents: read
 
@@ -29,6 +31,7 @@ jobs:
           for script in scripts/release-*.sh scripts/publish-release.sh; do bash -n "$script"; done
           bash tests/release-plan.sh
           bash tests/publish-release.sh
+      - run: bash scripts/install-git-cliff.sh
       - id: plan
         env:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
@@ -36,6 +39,20 @@ jobs:
           releases=$(bash scripts/release-plan.sh "$BEFORE")
           echo "$releases"
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          mkdir notes
+          jq -r '.[] | [.sha, .version] | @tsv' <<< "$releases" |
+            while read -r sha version; do
+              bash scripts/release-notes.sh "$sha^1" "$sha" "v$version" > "notes/$sha.md"
+              test -s "notes/$sha.md"
+              cat "notes/$sha.md" >> "$GITHUB_STEP_SUMMARY"
+            done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: notes/
+          if-no-files-found: error
+          retention-days: 2
+          overwrite: true
 
   binaries:
     needs: plan
@@ -127,6 +144,10 @@ jobs:
         with:
           name: release-${{ matrix.release.sha }}
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
       - name: Publish verified assets at the exact commit
         env:
           GH_TOKEN: ${{ github.token }}

@@ -7,12 +7,13 @@ publish=$PWD/scripts/publish-release.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-mkdir dist
+mkdir dist notes
 echo example > dist/file
 (cd dist && sha256sum file > SHA256SUMS)
 export GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main GITHUB_REPOSITORY=test/project
 export RUNNER_TEMP=$tmp
 export commit=0123456789012345678901234567890123456789
+echo '## Features' > "notes/$commit.md"
 cat > gh <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -22,7 +23,11 @@ case "$*" in
         test -f state
         printf '{"isDraft":%s,"targetCommitish":"%s","databaseId":1}\n' "$(cat state)" "$commit" ;;
     "release view v0.1.1 --json databaseId --jq .databaseId") echo 1 ;;
-    "release create v0.1.1 --target $commit --draft "*) test ! -f state; echo true > state ;;
+    "release create v0.1.1 --target $commit --draft --title lutils 0.1.1 --notes-file $RUNNER_TEMP/$commit.md")
+        test ! -f state
+        grep -q '## Features' "$RUNNER_TEMP/$commit.md"
+        grep -q SHA256SUMS "$RUNNER_TEMP/$commit.md"
+        echo true > state ;;
     "release upload v0.1.1 dist/SHA256SUMS dist/file --clobber")
         test "$(cat state)" = true
         echo upload >> uploads ;;
