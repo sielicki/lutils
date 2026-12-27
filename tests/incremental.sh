@@ -14,6 +14,14 @@ bazel build //:applets --execution_log_json_file="$scratch/noop.json"
 jq -es 'all(.[]; (.mnemonic | startswith("Lean") | not))' "$scratch/noop.json"
 bazel-bin/bin/true
 
+# The helper must be a requested output even on a warm cache. An incidental
+# file left behind by a cold link would otherwise hide a missing dependency.
+if [[ "$(uname -s)" == Linux ]]; then
+  bazel cquery //:applets --output=files > "$scratch/outputs"
+  grep -E '/bin/lib/lutils-stdbuf\.so$' "$scratch/outputs"
+  test -s bazel-bin/bin/lib/lutils-stdbuf.so
+fi
+
 # Change observable behavior. Building the entire set again must leave
 # unrelated modules and links cached, and the edited binary must change.
 sed -i 's/return exitOk/return exitFail/' "$source_file"

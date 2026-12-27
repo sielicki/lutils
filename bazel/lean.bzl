@@ -277,7 +277,15 @@ def lutils_binaries(modules, libraries, applets):
             visibility = ["//visibility:public"],
         )
         commands.append(":" + target)
-    native.filegroup(name = "applets", srcs = commands, visibility = ["//visibility:public"])
+    # A cached link can leave intermediate inputs in the disk cache. The
+    # installed stdbuf looks for its helper beside the binaries, so include
+    # it in the requested outputs even when no linker action runs.
+    native.filegroup(name = "applet_executables", srcs = commands)
+    native.filegroup(
+        name = "applets",
+        srcs = [":applet_executables"] + ([] if DARWIN else [":stdbuf_hook"]),
+        visibility = ["//visibility:public"],
+    )
     native.filegroup(name = "lean_imports", srcs = commands + [":stdbuf_hook"], output_group = "lean_imports")
     native.filegroup(name = "command_sources", srcs = commands + [":stdbuf_hook"], output_group = "c_sources")
 
