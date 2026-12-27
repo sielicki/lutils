@@ -562,7 +562,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `partprobe` | No | — |
 | BusyBox | `passwd` | No | — |
 | BusyBox | `paste` | Yes | GNU/uutils corpus |
-| BusyBox | `patch` | No | — |
+| BusyBox | `patch` | Yes | Behavior cases |
 | BusyBox | `pgrep` | Yes | Basic case |
 | BusyBox | `pidof` | Yes | Basic case |
 | BusyBox | `ping` | No | — |
