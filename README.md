@@ -405,7 +405,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `fdformat` | No | — |
 | BusyBox | `fdisk` | Yes | Basic case |
 | BusyBox | `fgconsole` | No | — |
-| BusyBox | `fgrep` | No | — |
+| BusyBox | `fgrep` | Yes | Behavior cases |
 | BusyBox | `find` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `findfs` | No | — |
 | BusyBox | `flash_eraseall` | No | — |
