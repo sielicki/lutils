@@ -217,25 +217,28 @@ private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
     let fd ← match opened with
       | some fd => pure fd
       | none => CopyFile.openExisting dst.toString
-    CopyFile.withFd fd fun output => do
+    -- A cross-device move may delete its source once we report success.
+    let earlyExit : Option UInt32 ← CopyFile.withFd fd (checkClose := true) fun output => do
       if opened.isNone then
         let target := inspectCopyTarget (← CopyFile.stat input) (← CopyFile.stat output) update
         if target == .sameFile then
           reportError prog s!"'{src}' and '{dst}' are the same file"
-          return exitFail
-        if target == .current then return exitOk
+          return some exitFail
+        if target == .current then return some exitOk
         if !(← confirmIf (policy == .interactive) s!"{prog}: overwrite '{dst}'? ") then
-          return exitFail
+          return some exitFail
         if target == .regular then CopyFile.truncate output
       let cloned ← if attrs.cloneAuto && opened.isSome then CopyFile.tryClone input output else pure false
       unless cloned do CopyFile.transfer input output
       finishCopy source output opened.isSome attrs
-      if attrs.verbose then reportCopy prog src dst
-      if !key.isEmpty then
-        if let some table := attrs.hardLinks then
-          let dest ← IO.FS.realPath dst
-          table.modify (·.insert key dest)
-      return exitOk
+      return none
+    if let some status := earlyExit then return status
+    if attrs.verbose then reportCopy prog src dst
+    if !key.isEmpty then
+      if let some table := attrs.hardLinks then
+        let dest ← IO.FS.realPath dst
+        table.modify (·.insert key dest)
+    return exitOk
 
 partial def copyRecursive (prog : String) (src dst : FilePath)
     (policy : CopyPolicy := .overwrite) (update : Bool := false)
