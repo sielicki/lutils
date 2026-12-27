@@ -20,6 +20,8 @@ uutils/mkdir/existing-without-parents [C.UTF-8] stderr
 uutils/mkdir/existing-without-parents [C] stderr
 uutils/mkdir/parent-is-file [C.UTF-8] stderr
 uutils/mkdir/parent-is-file [C] stderr
+uutils/stat/multiline-format [C.UTF-8] stdout
+uutils/stat/multiline-format [C] stdout
 uutils/uname/duplicate-fields [C.UTF-8] status,stdout,stderr
 uutils/uname/duplicate-fields [C] status,stdout,stderr
 uutils/wc/unicode-character-count [C] stdout
