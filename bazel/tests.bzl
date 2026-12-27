@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run the reference corpus one executable at a time in the pinned Nix shell."""
 
+load(":lean.bzl", "applet_stem", "applet_target")
+
 # Only reuse results for commands whose cases depend on fixed inputs.
 _CACHEABLE = (
     "base32 base64 basename basenc cat comm cut dirname echo expand expr factor " +
@@ -92,13 +94,14 @@ def applet_tests(applets):
     differential = [":grep_differential"]
     fuzz = []
     for command in applets:
-        target = {"[": "bracket", "[[": "double_bracket"}.get(command, command)
+        target = applet_stem(command)
+        binary = ":" + applet_target(command)
         case_file = "tests/command_cases/" + target + ".py"
         inputs = common + ([case_file] if case_file in extra else [])
         tags = ["no-remote-exec"] + ([] if command in _CACHEABLE else ["external"])
         _reference_test(
             name = target + "_test",
-            applet = ":" + target,
+            applet = binary,
             script = "tests/bazel_corpus.py",
             inputs = inputs,
             size = "small",
@@ -108,7 +111,7 @@ def applet_tests(applets):
         if command in _DIFFERENTIAL:
             _reference_test(
                 name = target + "_differential",
-                applet = ":" + target,
+                applet = binary,
                 script = "tests/bazel_differential.py",
                 inputs = inputs + [
                     "tests/differential.py",
@@ -124,7 +127,7 @@ def applet_tests(applets):
         if command in ("base32", "base64", "basenc"):
             _reference_test(
                 name = target + "_fuzz",
-                applet = ":" + target,
+                applet = binary,
                 script = "tests/encoding_fuzz.py",
                 inputs = [
                     "tests/commands.py",

@@ -161,6 +161,14 @@ _lean_binary = rule(
     }),
 )
 
+def applet_stem(command):
+    """Return the file stem for tests and generated target names."""
+    return {"[": "bracket", "[[": "double_bracket"}.get(command, command)
+
+def applet_target(command):
+    """Keep the existing //:rpm package target distinct from bin/rpm."""
+    return "rpm_cli" if command == "rpm" else applet_stem(command)
+
 def lutils_binaries(modules, libraries, applets):
     """Generate public command targets and private, shared module targets."""
     bindings = {}
@@ -229,7 +237,7 @@ def lutils_binaries(modules, libraries, applets):
 
     commands = []
     for command, (module, tag) in applets.items():
-        target = {"[": "bracket", "[[": "double_bracket"}.get(command, command)
+        target = applet_target(command)
         _lean_binary(
             name = target,
             module = ":" + module,

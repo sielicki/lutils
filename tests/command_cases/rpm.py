@@ -2,7 +2,10 @@
 from struct import pack
 
 from command_cases import busybox
-from command_cases.rpm2cpio import LEAD, MAGIC, header
+
+
+LEAD = bytes.fromhex("ed ab ee db 03 00") + bytes(90)
+MAGIC = bytes.fromhex("8e ad e8 01")
 
 
 def package():
@@ -17,7 +20,7 @@ def package():
         entries.append(pack(">IIII", tag, kind, len(store), count))
         store.extend(data)
     main = MAGIC + pack(">III", 0, len(entries), len(store)) + b"".join(entries) + store
-    signature = header(1000, 4, pack(">I", len(main)))
+    signature = MAGIC + pack(">8I", 0, 1, 4, 1000, 4, 0, 1, len(main))
     return LEAD + signature + bytes(-len(signature) % 8) + main
 
 

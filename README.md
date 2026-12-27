@@ -17,7 +17,9 @@ bazel-bin/bin/cat README.md
 ```
 
 Use `bazel build //:applets` for the full set in `bazel-bin/bin/`. The
-targets for `[` and `[[` are `//:bracket` and `//:double_bracket`. Renaming a binary leaves its behavior unchanged.
+targets for `[` and `[[` are `//:bracket` and `//:double_bracket`.
+Build the `rpm` command with `//:rpm_cli`. The `//:rpm` target builds the Linux package.
+Renaming a binary leaves its behavior unchanged.
 Build and run all commands with ordinary user permissions.
 
 The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
