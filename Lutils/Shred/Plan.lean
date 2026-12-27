@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.RoundUp
 
 namespace Lutils.Shred
 
@@ -43,7 +44,7 @@ def maxOffset : Nat := 2 ^ 63 - 1
 def overwriteSizes (size block : Nat) (exactSize : Bool) : List Nat :=
   if exactSize || size == 0 then [size]
   else
-    let target := min ((size + block - 1) / block * block) maxOffset
+    let target := min (ceilDiv size block * block) maxOffset
     -- GNU overwrites small files at their original size before extending them.
     if size < block then [size, target] else [target]
 
@@ -54,10 +55,7 @@ theorem overwriteSizes_bounds (size block target : Nat) (exactSize : Bool)
     (fits : size ≤ maxOffset) (positive : 0 < block)
     (planned : target ∈ overwriteSizes size block exactSize) :
     size ≤ target ∧ target < size + block ∧ target ≤ maxOffset := by
-  have lo := Nat.div_mul_le_self (size + block - 1) block
-  have hi : size + block - 1 < ((size + block - 1) / block + 1) * block :=
-    (Nat.div_lt_iff_lt_mul positive).mp (Nat.lt_succ_self _)
-  rw [Nat.add_mul, Nat.one_mul] at hi
+  obtain ⟨lo, hi⟩ := ceilDiv_bounds size positive
   simp only [overwriteSizes] at planned
   split at planned
   · simp at planned
@@ -81,6 +79,7 @@ theorem chunk_bounds (size offset : Nat) (more : offset < size) :
 #guard (parse ["first", "second"]).toOption.isNone
 #guard overwriteSizes 0 4096 false == [0]
 #guard overwriteSizes 3 4096 false == [3, 4096]
+#guard overwriteSizes 4096 4096 false == [4096]
 #guard overwriteSizes 4097 4096 true == [4097]
 #guard overwriteSizes 4097 4096 false == [8192]
 #guard overwriteSizes maxOffset 4096 false == [maxOffset]

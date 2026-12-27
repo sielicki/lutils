@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- numfmt utility implementation. -/
+import Lutils.Shared.RoundUp
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -31,28 +32,19 @@ private def selectScale (unit : String) (n : Nat) : Except String Scale :=
       (if unit == "iec-i" then "i" else ""))
   | _ => .error s!"unsupported unit: {unit}"
 
-def roundUp (scale : Scale) (n : Nat) : Nat :=
-  (n + scale.factor - 1) / scale.factor
+def roundUp (scale : Scale) (n : Nat) : Nat := ceilDiv n scale.factor
 
 /-- The displayed value never understates the input. Its excess is strictly
 less than one display increment, for both tenths and whole units. -/
 theorem roundUp_bounds (scale : Scale) (n : Nat) :
     n ≤ roundUp scale n * scale.factor ∧
-      roundUp scale n * scale.factor < n + scale.factor := by
-  have lo : roundUp scale n * scale.factor ≤ n + scale.factor - 1 :=
-    Nat.div_mul_le_self _ _
-  have hi : n + scale.factor - 1 < (roundUp scale n + 1) * scale.factor :=
-    (Nat.div_lt_iff_lt_mul scale.positive).mp (Nat.lt_succ_self (roundUp scale n))
-  rw [Nat.add_mul, Nat.one_mul] at hi
-  have := scale.positive
-  omega
+      roundUp scale n * scale.factor < n + scale.factor :=
+  ceilDiv_bounds n scale.positive
 
 /-- The switch to whole units occurs just above 9.9, before reaching 10. -/
 theorem tenths_lt_100_iff (scale : Scale) (n : Nat) :
-    roundUp scale (10 * n) < 100 ↔ 10 * n ≤ 99 * scale.factor := by
-  rw [roundUp, Nat.div_lt_iff_lt_mul scale.positive]
-  have := scale.positive
-  omega
+    roundUp scale (10 * n) < 100 ↔ 10 * n ≤ 99 * scale.factor :=
+  ceilDiv_lt_succ_iff (10 * n) 99 scale.positive
 
 private def render (scale : Scale) (n : Nat) : String :=
   if scale.factor == 1 then toString n
