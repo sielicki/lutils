@@ -45,6 +45,10 @@ jobs:
           bazel build //:applets
           python3 tests/standalone.py
 
+      - name: Check Lean theorem dependencies and summarize trusted interfaces
+        shell: bash
+        run: python3 tests/verification.py | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Check no-op and single-command rebuilds
         run: bash tests/incremental.sh
 
