@@ -44,14 +44,28 @@ private def payloadStart (data : ByteArray) (start : Nat) : Except String Nat :=
     pos := pos + 2
   return pos
 
-private def member (data : ByteArray) (start : Nat) : Except String (ByteArray × Nat) := do
+private structure Member (start limit : Nat) where
+  bytes : ByteArray
+  next : Nat
+  advances : start < next
+  fits : next ≤ limit
+
+/-- Even an empty member consumes compressed input and its complete trailer. -/
+private theorem Member.remaining_lt {start limit : Nat} (m : Member start limit) :
+    limit - m.next < limit - start := by
+  have := m.advances
+  have := m.fits
+  omega
+
+private def member (data : ByteArray) (start : Nat) : Except String (Member start data.size) := do
   let pos ← payloadStart data start
   let .ok (bytes, stop) := inflate data pos | throw invalid
-  if stop ≤ pos then throw invalid
-  let crc ← readLE data stop 4
-  let size ← readLE data (stop + 4) 4
-  if size != bytes.size.toUInt32.toNat || crc != (LegacySum.crc32b bytes).toNat then throw invalid
-  return (bytes, stop + 8)
+  if h : start + 10 ≤ pos ∧ pos < stop ∧ stop + 8 ≤ data.size then
+    let crc ← readLE data stop 4
+    let size ← readLE data (stop + 4) 4
+    if size != bytes.size.toUInt32.toNat || crc != (LegacySum.crc32b bytes).toNat then throw invalid
+    return ⟨bytes, stop + 8, by omega, h.2.2⟩
+  else throw invalid
 
 -- A DEFLATE block mixes little-endian bit fields with MSB-first Huffman codes.
 private structure Writer where
@@ -162,16 +176,16 @@ def gzipEncode (data : ByteArray) : Except String ByteArray :=
   .ok (pushLE (pushLE out (LegacySum.crc32b data).toNat 4) data.size 4)
 
 /-- Verify each concatenated member independently, decoding exactly one layer. -/
-def gzipDecode (data : ByteArray) : Except String ByteArray := do
-  let mut pos := 0
-  let mut out := ByteArray.empty
-  -- Each member consumes at least a ten-byte header and an eight-byte trailer.
-  for _ in [:data.size / 18] do
-    let (bytes, stop) ← member data pos
-    out := if out.isEmpty then bytes else out.fastAppend bytes
-    if stop == data.size then return out
-    pos := stop
-  throw invalid
+def gzipDecode (data : ByteArray) : Except String ByteArray :=
+  go 0 .empty
+where
+  go (pos : Nat) (out : ByteArray) : Except String ByteArray := do
+    let m ← member data pos
+    let out := if out.isEmpty then m.bytes else out.fastAppend m.bytes
+    if m.next == data.size then return out
+    go m.next out
+  termination_by data.size - pos
+  decreasing_by exact m.remaining_lt
 
 namespace Gzip
 
@@ -181,6 +195,8 @@ private def hello := ByteArray.mk #[
 
 #guard gzipEncode "hello".toUTF8 = .ok hello
 #guard gzipDecode (hello ++ hello) = .ok "hellohello".toUTF8
+#guard (gzipDecode (hello ++ hello.extract 0 (hello.size - 1))).toOption.isNone
+#guard (gzipDecode .empty).toOption.isNone
 #guard (gzipEncode hello >>= gzipDecode) = .ok hello
 #guard (gzipDecode (hello.push 0)).toOption.isNone
 #guard (gzipDecode (hello.extract 0 (hello.size - 1))).toOption.isNone
