@@ -12,6 +12,12 @@ case "$mode" in
         # Compile each translation unit once, preserving its relative path.
         if [ "$#" = 0 ]; then
             set -- commands/*.rsp
+            # A per-command C++ binding must stay out of unrelated links.
+            grep -Fxq 'native/commands/Readahead.cpp.o' commands/readahead.rsp
+            if grep -Fq 'native/commands/Readahead.cpp.o' commands/cat.rsp; then
+                echo "readahead binding leaked into cat" >&2
+                exit 1
+            fi
         fi
         # Reverse order puts native/ ahead of ir/ to expose porting errors
         # early. Response files contain one whitespace-free path per line.
