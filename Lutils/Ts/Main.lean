@@ -3,6 +3,43 @@ import Lutils.Shared.DateFormat
 
 namespace Lutils
 
+namespace Ts
+
+inductive Mode where
+  | wall | elapsed | interval
+  deriving BEq
+
+def settings (opts : TextApplet.Args) : Except String (Mode × String) := do
+  let mode := if ["-i", "-is", "-si"].any opts.has then Mode.interval
+    else if opts.has "-s" then Mode.elapsed else Mode.wall
+  match opts.operands with
+  | [] => return (mode, if mode == .wall then "%b %d %T" else "%T")
+  | [fmt] => return (mode, fmt)
+  | _ => throw "extra operand"
+
+/-- Given a clock sample, return the next baseline and the microseconds to display. -/
+def tick (mode : Mode) (base now : Int) : Int × Int :=
+  match mode with
+  | .wall => (base, now)
+  | .elapsed => (base, now - base)
+  | .interval => (now, now - base)
+
+/-- Two consecutive -i timestamps sum to the -s timestamp at the second line,
+even if the wall clock moves backwards. -/
+theorem interval_sum (start first second : Int) :
+    let (next, a) := tick .interval start first
+    let (_, b) := tick .interval next second
+    a + b = (tick .elapsed start second).2 := by
+  simp only [tick]
+  omega
+
+#guard (settings {}).toOption == some (.wall, "%b %d %T")
+#guard (settings { flags := ["-si"], operands := ["%.S"] }).toOption == some (.interval, "%.S")
+#guard (settings { operands := ["x", "y"] }).toOption.isNone
+example : tick .interval 1500000 1000000 = (1000000, -500000) := by decide
+
+end Ts
+
 private def microseconds : IO Int := do
   return (← Std.Time.Timestamp.now).toNanosecondsSinceUnixEpoch.toInt / 1000
 
@@ -27,20 +64,15 @@ private def readTsLine (input : IO.FS.Stream) : IO ByteArray := do
 /-- Prefix lines with UTC, time since startup, or time since the previous line. -/
 def runTs : Applet := TextApplet.run "ts [-is] [FORMAT]" fun args => do
   let opts ← TextApplet.parse args ["-i", "-s", "-is", "-si"] []
-  let step := opts.has "-i" || opts.has "-si" || opts.has "-is"
-  let relative := step || opts.has "-s"
-  let fmt ← match opts.operands with
-    | [] => pure (if relative then "%T" else "%b %d %T")
-    | [format] => pure format
-    | _ => throw (IO.userError "extra operand")
+  let (mode, fmt) ← IO.ofExcept (Ts.settings opts)
   let stdin ← IO.getStdin
   let mut base ← microseconds
   repeat
     let line ← readTsLine stdin
     if line.isEmpty then break
-    let now ← microseconds
-    let label ← stampLine (if relative then now - base else now) fmt
-    if step then base := now
+    let (next, value) := Ts.tick mode base (← microseconds)
+    let label ← stampLine value fmt
+    base := next
     writeStdout ((label ++ " ").toUTF8 ++ line)
   return exitOk
 

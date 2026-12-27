@@ -105,7 +105,7 @@ def parse (args : List String) : IO Options := do
       continue
     if option.startsWith "--mtime=" then
       let raw := (option.drop "--mtime=".length).copy
-      let stamp ← UnixTime.parse raw
+      let stamp ← UnixTime.resolve raw
       if stamp.seconds < 0 then throw (IO.userError "expected a nonnegative modification time")
       opts := {opts with mtime := some stamp.seconds.toNat}
       continue

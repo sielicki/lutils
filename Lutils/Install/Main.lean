@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Destination
 import Lutils.Shared.Mode
+import Lutils.Shared.Posix
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -13,7 +14,7 @@ open System (FilePath)
     (mode : UInt32) (parents : Bool) : IO Unit
 
 /-- Split short flags until a value-taking option consumes the rest, e.g. -Dpm644. -/
-private def installArgs (args : List String) : IO TextApplet.Args := do
+private def installArgs (args : List String) : Except String TextApplet.Args := do
   let mut words := #[]
   let mut literal := false
   let mut value := false
@@ -31,7 +32,7 @@ private def installArgs (args : List String) : IO TextApplet.Args := do
       if !rest.isEmpty then
         words := words.push ("-" ++ String.ofList rest)
         value := rest.length == 1
-  TextApplet.parse words.toList
+  TextApplet.parseArgs words.toList
     ["-d", "--directory", "-D", "-T", "--no-target-directory", "-p",
      "--preserve-timestamps", "-v", "--verbose", "-c", "-s", "--strip"]
     ["-m", "--mode", "-t", "--target-directory", "--strip-program"]
@@ -71,7 +72,7 @@ def runInstall : Applet := fun prog args => do
   let usage := "install [-DpsT] [-t DIR] [-m MODE] SOURCE... DEST | install -d [-m MODE] DIR..."
   if let some code ← handleMetaFlags prog usage args then return code
   try
-    let opts ← installArgs args
+    let opts ← IO.ofExcept (installArgs args)
     let dirs := opts.has "-d" || opts.has "--directory"
     let preserve := opts.has "-p" || opts.has "--preserve-timestamps"
     let verbose := opts.has "-v" || opts.has "--verbose"
@@ -87,7 +88,7 @@ def runInstall : Applet := fun prog args => do
       else
         if target.isSome then throw (IO.userError "multiple target directories")
         target := some val
-    let mode := (← Mode.evaluate raw 0 0 dirs).toUInt32
+    let mode := ((← IO.ofExcept (Mode.parse raw)).apply 0 0 dirs).toUInt32
     if opts.operands.isEmpty then throw (IO.userError "missing file operand")
     if dirs then
       if target.isSome || exact || strip.isSome then throw (IO.userError "incompatible directory options")
