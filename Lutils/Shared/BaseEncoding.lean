@@ -1,6 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Common
-import Std.Tactic.BVDecide
 
 namespace Lutils.BaseEncoding
 
@@ -89,15 +88,24 @@ private def encodeBits (codec : Codec) (input : ByteArray) : ByteArray := Id.run
 @[inline] private def pack64 (a b c : UInt8) : UInt32 :=
   (a.toUInt32 <<< 16) ||| (b.toUInt32 <<< 8) ||| c.toUInt32
 
+-- Compare an output bit with its source. The byte bound discharges all
+-- tests for overlap with the other lanes, for both 32- and 64-bit words.
+local macro "unpack_byte" : tactic =>
+  `(tactic| (
+    apply UInt8.eq_of_toBitVec_eq
+    apply BitVec.eq_of_getLsbD_eq_iff.mpr
+    intro i hi
+    simp (disch := omega) [BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
+      BitVec.getLsbD_of_ge] <;> grind))
+
 /-- Packing a complete Base64 input block preserves all three bytes. -/
 theorem pack64_roundtrip (a b c : UInt8) :
     ((pack64 a b c >>> 16).toUInt8,
       (pack64 a b c >>> 8).toUInt8,
       (pack64 a b c).toUInt8) = (a, b, c) := by
-  simp only [Prod.mk.injEq]
-  constructor
-  · unfold pack64; bv_decide
-  · constructor <;> (unfold pack64; bv_decide)
+  simp only [Prod.mk.injEq, pack64]
+  repeat' constructor
+  all_goals unpack_byte
 
 private def encode64 (symbols : Alphabet 6) (input : ByteArray) : ByteArray := Id.run do
   let blocks := (input.size + 2) / 3
@@ -145,14 +153,9 @@ theorem pack32_roundtrip (a b c d e : UInt8) :
       (pack32 a b c d e >>> 16).toUInt8,
       (pack32 a b c d e >>> 8).toUInt8,
       (pack32 a b c d e).toUInt8) = (a, b, c, d, e) := by
-  simp only [Prod.mk.injEq]
-  constructor
-  · unfold pack32; bv_decide
-  · constructor
-    · unfold pack32; bv_decide
-    · constructor
-      · unfold pack32; bv_decide
-      · constructor <;> (unfold pack32; bv_decide)
+  simp only [Prod.mk.injEq, pack32]
+  repeat' constructor
+  all_goals unpack_byte
 
 private def encode32 (symbols : Alphabet 5) (input : ByteArray) : ByteArray := Id.run do
   let blocks := (input.size + 4) / 5
