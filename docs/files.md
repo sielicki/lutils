@@ -5,6 +5,7 @@ See [the file checks](../tests/applets/check_files.py) and the dedicated
 [ln](../tests/applets/check_ln.py) and [readlink](../tests/applets/check_readlink.py) cases.
 
 - `dir` and `vdir` support `-1` through the `ls` engine. `dir` uses columns for a single directory. `vdir` defaults to link count, byte size, modification time in epoch seconds and name. Owner and mode fields are unavailable.
+- `cp` and `mv` accept `-t DIR` or `--target-directory=DIR` with one or more sources. Use `-T` or `--no-target-directory` to name the destination exactly.
 - `cp` follows source symlinks by default for ordinary copies and preserves them for recursive copies. Use `-L` to follow links or `-P` to preserve them. Full archive metadata copying is unsupported.
 - `ln TARGET [LINK_NAME]` creates a hard link. `-s` stores the target text in a symlink. `-T` treats the second operand as the exact destination even if it names a directory. Existing entries are preserved.
 - `readlink` prints raw symlink targets, including dangling or relative targets, and supports `-z` for NUL output or `-f`, `-e`, `-m` for canonicalization.

@@ -173,7 +173,7 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
               return exitFail
           | none => parents := source :: ancestors
         if md.type == .dir then
-          -- The user's directory operand was handled by copyDest. A link at
+          -- The user's directory operand was handled by the caller. A link at
           -- the computed entry must not redirect a recursive merge elsewhere.
           if links != .reject then
             if let .ok dest ← dst.symlinkMetadata.toBaseIO then
@@ -195,12 +195,5 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
       catch e =>
         reportError prog s!"cannot copy '{src}' to '{dst}': {describeError e}"
         return exitFail
-
-/-- Destination for copying `src`: into `dst` when it is a directory. -/
-def copyDest (src dst : FilePath) : IO FilePath := do
-  if ← dst.isDir then
-    return dst / baseNameOf (toString src)
-  else
-    return dst
 
 end Lutils
