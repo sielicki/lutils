@@ -39,8 +39,16 @@ private def sedFlags (input : List Char) : Except String SedFlags := do
 
 private inductive SedOp where
   | print
+  | printFirst
+  | printNumber
   | delete
-  | quit
+  | quit (quiet : Bool)
+  | branch (onSuccess : Option Bool)
+  | store (append : Bool)
+  | load (append : Bool)
+  | exchange
+  | clear
+  | translate (table : Std.HashMap Char Char)
   | beginGroup
   | endGroup
   | insert (text : String)
@@ -51,6 +59,8 @@ private inductive SedOp where
 private inductive SedPoint where
   | number (n : Nat)
   | relative (n : Nat)
+  | step (start stride : Nat)
+  | multiple (stride : Nat)
   | last
   | pattern (regex : SedRegex)
 
@@ -62,16 +72,37 @@ private inductive SedAddress where
 /-- Each range belongs to its command. A stream shares this state across
 operands, while each in-place edit starts with a fresh state. -/
 private structure SedState where
+  hold : String := ""
+  holdTerminated : Bool := true
   opened : Std.HashMap Nat Nat := {}
   history : Option SedRegex := none
 
 private abbrev SedEval := StateT SedState (Except String)
+
+namespace Sed
+
+def stepMatches (start stride number : Nat) : Bool :=
+  decide (start ≤ number ∧ (number - start) % stride = 0)
+
+/-- A stepped address selects exactly its arithmetic progression. -/
+theorem stepMatches_iff (start stride number : Nat) :
+    stepMatches start stride number = true ↔ ∃ k, number = start + stride * k := by
+  rw [stepMatches, decide_eq_true_eq, ← Nat.dvd_iff_mod_eq_zero]
+  constructor
+  · rintro ⟨le, k, eq⟩
+    exact ⟨k, by omega⟩
+  · rintro ⟨k, rfl⟩
+    exact ⟨Nat.le_add_right _ _, k, by omega⟩
+
+end Sed
 
 private def SedPoint.test (point : SedPoint) (number first : Nat) (last : Bool)
     (line : String) : SedEval Bool := do
   match point with
   | .number n => return if first == 0 then number == n else decide (number ≥ n)
   | .relative n => return decide (number ≥ first + n)
+  | .step start stride => return Sed.stepMatches start stride number
+  | .multiple stride => return first < number && number % stride == 0
   | .last => return last
   | .pattern regex =>
       modify fun state => { state with history := some regex }
@@ -115,9 +146,19 @@ private def sedPoint (extended closing : Bool) (chars : List Char) :
     if pattern.isEmpty then throw "empty address"
     return (.pattern (← sedCompile pattern 0 extended), rest)
   if let '$' :: rest := chars then return (.last, rest)
+  if closing && chars.head? == some '~' then
+    let (digits, rest) := chars.tail.span Char.isDigit
+    let stride ← TextApplet.parseNatural (String.ofList digits)
+    if stride == 0 then throw "expected a positive range step"
+    return (.multiple stride, rest)
   let relative := closing && chars.head? == some '+'
   let (digits, rest) := (if relative then chars.tail else chars).span Char.isDigit
   let n ← TextApplet.parseNatural (String.ofList digits)
+  if !relative && rest.head? == some '~' then
+    let (step, tail) := rest.tail.span Char.isDigit
+    let stride ← TextApplet.parseNatural (String.ofList step)
+    if stride == 0 && n == 0 then throw "invalid line address"
+    return (if stride == 0 then .number n else .step n stride, tail)
   return (if relative then .relative n else .number n, rest)
 
 private def sedAddress (extended : Bool) (chars : List Char) :
@@ -147,6 +188,38 @@ private def sedText (tail : List Char) : String × List Char := Id.run do
 
 private def sedSeparator (c : Char) : Bool := c == ';' || c == '\n'
 
+private def sedAlphabet (delim : Char) (chars : List Char) :
+    Except String (List Char × List Char) :=
+  go [] chars
+where
+  go (rev : List Char) : List Char → Except String (List Char × List Char)
+    | [] => .error "unterminated transliteration"
+    | c :: tail =>
+      if c == delim then .ok (rev.reverse, tail)
+      else if c != '\\' then go (c :: rev) tail
+      else match tail with
+        | [] => .error "trailing backslash in transliteration"
+        | escape :: more =>
+          if escape == delim then go (escape :: rev) more
+          else
+            match escape with
+            | 'n' => go ('\n' :: rev) more
+            | 't' => go ('\t' :: rev) more
+            | 'r' => go ('\r' :: rev) more
+            | 'a' => go ('\x07' :: rev) more
+            | 'f' => go ('\x0c' :: rev) more
+            | 'v' => go ('\x0b' :: rev) more
+            | 'x' | 'o' | 'd' | 'c' => .error "unsupported transliteration escape"
+            | _ => go (escape :: rev) more
+
+private def sedTranslate (delim : Char) (chars : List Char) : Except String (SedOp × List Char) := do
+  let (source, rest) ← sedAlphabet delim chars
+  let (target, tail) ← sedAlphabet delim rest
+  if source.length != target.length then throw "transliteration strings have different lengths"
+  let mut table : Std.HashMap Char Char := {}
+  for a in source, b in target do table := table.insert a b
+  return (.translate table, tail)
+
 private def parseSed (extended : Bool) (script : String) : Except String (Array SedCommand) := do
   let mut rest := script.toList
   let mut commands : Array SedCommand := #[]
@@ -171,10 +244,22 @@ private def parseSed (extended : Bool) (script : String) : Except String (Array 
       continue
     let (op, remaining) ← match rest with
       | 'p' :: tail => pure (SedOp.print, tail)
+      | 'P' :: tail => pure (SedOp.printFirst, tail)
+      | '=' :: tail => pure (SedOp.printNumber, tail)
       | 'd' :: tail => pure (SedOp.delete, tail)
-      | 'q' :: tail => do
-          if let .range .. := address then throw "q accepts only one address"
-          pure (SedOp.quit, tail)
+      | 'q' :: tail | 'Q' :: tail => do
+          if let .range .. := address then throw "quit accepts only one address"
+          pure (SedOp.quit (rest.head? == some 'Q'), tail)
+      | 'b' :: tail => pure (SedOp.branch none, tail)
+      | 't' :: tail => pure (SedOp.branch (some true), tail)
+      | 'T' :: tail => pure (SedOp.branch (some false), tail)
+      | 'h' :: tail => pure (SedOp.store false, tail)
+      | 'H' :: tail => pure (SedOp.store true, tail)
+      | 'g' :: tail => pure (SedOp.load false, tail)
+      | 'G' :: tail => pure (SedOp.load true, tail)
+      | 'x' :: tail => pure (SedOp.exchange, tail)
+      | 'z' :: tail => pure (SedOp.clear, tail)
+      | 'y' :: delim :: body => sedTranslate delim body
       | 'i' :: tail => pure (Prod.map SedOp.insert id (sedText tail))
       | 'a' :: tail => pure (Prod.map SedOp.append id (sedText tail))
       | 'c' :: tail => pure (Prod.map SedOp.change id (sedText tail))
@@ -201,18 +286,19 @@ private def parseSed (extended : Bool) (script : String) : Except String (Array 
 namespace Sed
 
 /-- Print the pattern space when requested, then flush text queued by `a`. -/
-def finishCycle (output pending : Array String) (quit forceNl : Bool)
-    (autoPrint : Option String) : List String × Bool × Bool :=
-  let (output, forceNl) := match autoPrint with
-    | some line => (output.push line, false)
-    | none => (output, forceNl)
-  ((output ++ pending).toList, quit, forceNl || !pending.isEmpty)
+def finishCycle (output pending : Array String) (quit outputTerminated : Bool)
+    (autoPrint : Option String) (lineTerminated : Bool := false) : List String × Bool × Bool :=
+  let (output, terminated) := match autoPrint with
+    | some line => (output.push line, lineTerminated)
+    | none => (output, outputTerminated)
+  ((output ++ pending).toList, quit, terminated || !pending.isEmpty)
 
 /-- Each deferred append goes last and forces a newline, even on early exit. -/
-theorem finishCycle_push (output pending : Array String) (quit forceNl : Bool)
+theorem finishCycle_push (output pending : Array String) (quit outputTerminated lineTerminated : Bool)
     (autoPrint : Option String) (text : String) :
-    finishCycle output (pending.push text) quit forceNl autoPrint =
-      ((finishCycle output pending quit forceNl autoPrint).1 ++ [text], quit, true) := by
+    finishCycle output (pending.push text) quit outputTerminated autoPrint lineTerminated =
+      ((finishCycle output pending quit outputTerminated autoPrint lineTerminated).1 ++ [text],
+        quit, true) := by
   cases autoPrint <;> simp [finishCycle]
 
 #guard finishCycle #["before"] #["one", "two"] true false (some "line") ==
@@ -224,12 +310,15 @@ theorem finishCycle_push (output pending : Array String) (quit forceNl : Bool)
 end Sed
 
 private def sedCycle (commands : Array SedCommand) (silent : Bool) (number : Nat)
-    (last : Bool) (text : String) : SedEval (List String × Bool × Bool) := do
+    (last : Bool) (text : String) (zero terminated : Bool) : SedEval (List String × Bool × Bool) := do
+  let separator := if zero then '\x00' else '\n'
   let mut line := text
+  let mut lineTerminated := terminated
+  let mut substituted := false
   let mut output := #[]
   let mut pending : Array String := #[]
   let mut quit := false
-  let mut forceNl := false
+  let mut outputTerminated := false
   let mut skipping := 0
   for h : index in [:commands.size] do
     let command := commands[index]
@@ -248,30 +337,60 @@ private def sedCycle (commands : Array SedCommand) (silent : Bool) (number : Nat
     | .beginGroup | .endGroup => continue
     | .insert value =>
         output := output.push value
-        forceNl := true
+        outputTerminated := true
     | .append value => pending := pending.push value
     | .change value =>
         if !active then
           output := output.push value
-          forceNl := true
-        return Sed.finishCycle output pending false forceNl none
-    | .delete => return Sed.finishCycle output pending false forceNl none
-    | .quit =>
+          outputTerminated := true
+        return Sed.finishCycle output pending false outputTerminated none
+    | .delete => return Sed.finishCycle output pending false outputTerminated none
+    | .quit quiet =>
+        if quiet then return Sed.finishCycle output #[] true outputTerminated none
         quit := true
         break
+    | .branch onSuccess =>
+        -- Without a label, branch to normal end-of-cycle printing.
+        if onSuccess.isNone || onSuccess == some substituted then break
+        substituted := false
+    | .store append =>
+        let s ← get
+        let hold := if append then s.hold.push separator ++ line else line
+        set { s with hold, holdTerminated := lineTerminated }
+    | .load append =>
+        let s ← get
+        line := if append then line.push separator ++ s.hold else s.hold
+        lineTerminated := s.holdTerminated
+    | .exchange =>
+        let s ← get
+        set { s with hold := line, holdTerminated := lineTerminated }
+        line := s.hold
+        lineTerminated := s.holdTerminated
+    | .clear => line := ""
+    | .translate table =>
+        line := String.ofList (line.toList.map fun c => table[c]?.getD c)
+    | .printNumber =>
+        output := output.push (toString number)
+        outputTerminated := true
+    | .printFirst =>
+        let first := (line.takeWhile (· != separator)).copy
+        output := output.push first
+        outputTerminated := first != line || lineTerminated
     | .print =>
         output := output.push line
-        forceNl := false
+        outputTerminated := lineTerminated
     | .substitute pattern sections flags =>
         if pattern.isSome then modify fun state => { state with history := pattern }
         let some regex := (← get).history | throw "no previous regular expression"
         let occurrence := flags.occurrence.getD 1
         if let some result ← sedReplaceSections line regex sections flags.all occurrence then
           line := result
+          substituted := true
           if flags.printOnMatch then
             output := output.push line
-            forceNl := false
-  return Sed.finishCycle output pending quit forceNl (if silent then none else some line)
+            outputTerminated := lineTerminated
+  let autoPrint := if silent then none else some line
+  return Sed.finishCycle output pending quit outputTerminated autoPrint lineTerminated
 
 private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : String) :
     Except String (String × Bool) := do
@@ -281,10 +400,11 @@ private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : St
   let mut state : SedState := {}
   let total := lines.length
   for line in lines, i in [:total] do
-    let ((output, stop, forceNl), next) ←
-      (sedCycle commands silent (i + 1) (i + 1 == total) line).run state
+    let terminated := endsNl || i + 1 < total
+    let ((output, stop, outputTerminated), next) ←
+      (sedCycle commands silent (i + 1) (i + 1 == total) line false terminated).run state
     state := next
-    result := result ++ unlinesOf output (forceNl || endsNl || i + 1 < total)
+    result := result ++ unlinesOf output outputTerminated
     if stop then
       quit := true
       break
@@ -310,6 +430,19 @@ private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : St
 #guard (parseSed false "s/a/x/0").toOption.isNone
 #guard (parseSed false "s/a/x/2g3").toOption.isNone
 #guard (parseSed false "s//x/I").toOption.isNone
+#guard match parseSed false "1~2p;$=" with
+  | .ok cmds => (sedEditText cmds true "a\nb\nc").toOption == some ("a\nc\n3\n", false)
+  | .error _ => false
+#guard match parseSed false "1h;2G;3Q" with
+  | .ok cmds => (sedEditText cmds false "one\ntwo\nthree\n").toOption ==
+      some ("one\ntwo\none\n", true)
+  | .error _ => false
+#guard match parseSed false "s/a/A/;t;y/bc/cb/" with
+  | .ok cmds => (sedEditText cmds false "ab\nbc").toOption == some ("Ab\ncb", false)
+  | .error _ => false
+#guard (parseSed false "y/abc/xy/").toOption.isNone
+#guard (parseSed false "2,3Q").toOption.isNone
+#guard (parseSed false "b missing").toOption.isNone
 
 /-- In-place edits use a fresh cycle count per file. Read strictly so an invalid
 UTF-8 file cannot be silently replaced with a lossy decoding. -/
@@ -409,15 +542,14 @@ def runSed : Applet := TextApplet.run "sed [-En] [-i[SUFFIX]] [-e SCRIPT] [FILE]
       let terminated := raw.endsWith "\n"
       let line := if terminated then (raw.dropEnd 1).copy else raw
       let last := lookAhead && buffered.isEmpty && i + 1 == inputs.length
-      let ((output, quit, forceNl), next) ←
-        IO.ofExcept ((sedCycle commands silent number last line).run state)
+      let ((output, quit, outputTerminated), next) ←
+        IO.ofExcept ((sedCycle commands silent number last line false terminated).run state)
       state := next
-      let terminated := terminated || forceNl
       if !output.isEmpty then
         -- Separate output across files even when the preceding line lacked a newline.
         if pendingNl then putStr "\n"
-        putStr (unlinesOf output terminated)
-        pendingNl := !terminated
+        putStr (unlinesOf output outputTerminated)
+        pendingNl := !outputTerminated
       if quit then return exitOk
   return exitOk
 

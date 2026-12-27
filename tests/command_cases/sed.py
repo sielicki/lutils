@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""GNU sed replacement case controls and match selection."""
+"""GNU sed replacements, addresses and pattern-space commands."""
 
 from corpus import Case
 
@@ -30,4 +30,20 @@ CASES = [
          stdin=b"AbC abc ABC\naBc\n"),
     Case("gnu", "sed", "second-empty-match", (r"s/a*/X/2",),
          stdin=b"aab\nbb\naa\n"),
+    Case("gnu", "sed", "odd-lines", ("-n", "1~2p"), stdin=b"a\nb\nc\nd\ne"),
+    Case("gnu", "sed", "even-numbers", ("-n", "0~2="), stdin=b"a\nb\nc\nd"),
+    Case("gnu", "sed", "range-next-multiple", ("-n", "2,~2p"), stdin=b"1\n2\n3\n4\n5\n"),
+    Case("gnu", "sed", "last-number", ("-n", "$="), stdin=b"first\nlast"),
+    Case("gnu", "sed", "quiet-quit", ("-n", "2Q;p"), stdin=b"one\ntwo\nthree\n"),
+    Case("gnu", "sed", "quit-after-print", ("-e", "a pending", "-e", "p;Q"), stdin=b"a\nb\n"),
+    Case("gnu", "sed", "transliterate", ("y/oe/OE/",), stdin=b"one\ntwo\n"),
+    Case("gnu", "sed", "translate-once", (r"y/ab\/\t/ba:-/",), stdin=b"ab/ba\t!\n"),
+    Case("gnu", "sed", "hold-append", ("1h;2G",), stdin=b"one\ntwo"),
+    Case("gnu", "sed", "hold-collect", ("-n", "1h;1!H;${g;p}"), stdin=b"one\ntwo\nthree"),
+    Case("gnu", "sed", "exchange", ("-n", "1h;2{x;p};3{g;p}"), stdin=b"a\nb\nc\n"),
+    Case("gnu", "sed", "print-first", ("-n", "1h;2{G;P}"), stdin=b"one\ntwo\n"),
+    Case("gnu", "sed", "clear-pattern", ("1z;s/^/:/",), stdin=b"one\ntwo\n"),
+    Case("gnu", "sed", "branch-to-end", ("/match/b;d",), stdin=b"skip\nmatch\nother\n"),
+    Case("gnu", "sed", "branch-on-change", ("s/match/ok/;t;d",), stdin=b"match\nskip\nmatch"),
+    Case("gnu", "sed", "branch-test-reset", ("s/x/y/;T;t;d",), stdin=b"x\nmiss\n"),
 ]
