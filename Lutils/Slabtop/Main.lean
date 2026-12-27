@@ -25,10 +25,10 @@ private def slabtopUsage := "slabtop [-o|--once] [-s KEY|--sort KEY] [--file FIL
   "           n name, o objects, p pages per slab, s object size,\n" ++
   "           u cache utilization, v active slabs."
 
-private def optionError {α : Type} (message : String) : IO α :=
-  throw (IO.userError s!"{message}\n\nUsage: {slabtopUsage}")
+private def optionError {α : Type} (message : String) : Except String α :=
+  .error s!"{message}\n\nUsage: {slabtopUsage}"
 
-private def slabSortKey (key : String) : IO SlabSort :=
+private def slabSortKey (key : String) : Except String SlabSort :=
   match key.toLower with
   | "n" => pure .name
   | "a" => pure .active
@@ -43,7 +43,7 @@ private def slabSortKey (key : String) : IO SlabSort :=
   | _ => optionError s!"invalid sort key '{key}'"
 
 private def slabtopOptions (path : String) (sortBy : SlabSort) (args : List String) :
-    IO (String × SlabSort) :=
+    Except String (String × SlabSort) :=
   match args with
   | [] => pure (path, sortBy)
   | "-o" :: rest | "--once" :: rest => slabtopOptions path sortBy rest
@@ -59,45 +59,82 @@ private def slabtopOptions (path : String) (sortBy : SlabSort) (args : List Stri
       else if arg.startsWith "-s" then
         slabtopOptions path (← slabSortKey (arg.drop 2).copy) rest
       else if arg.startsWith "--" then optionError s!"unrecognized option '{arg}'"
-      else usageError
+      else throw "invalid arguments (see --help)"
 
 -- Only request extra slabinfo fields for keys that need them. Older saved
 -- snapshots can contain just the first four columns.
-private def slabField (fields : List String) (index : Nat) : IO Nat := do
-  let some value := fields[index]? | throw (IO.userError "missing slabinfo field")
-  number value
+private def slabField (fields : List String) (index : Nat) : Except String Nat := do
+  let some value := fields[index]? | throw "missing slabinfo field"
+  parseNumber value
 
-/-- Show one slabinfo snapshot, sorting names ascending and numeric keys descending. -/
-def runSlabtop : Applet := linuxApplet slabtopUsage fun args => do
-  let (path, sortBy) ← slabtopOptions "/proc/slabinfo" .bytes args
-  let mut caches := #[]
-  for line in ← rows path do
+namespace Slabtop
+
+def utilization (active objects : Nat) : Nat := active * 100 / objects
+
+/-- Truncation cannot rank a partly used cache as full. -/
+theorem utilization_spec (active objects : Nat) (valid : active ≤ objects) (pos : 0 < objects) :
+    utilization active objects ≤ 100 ∧ (utilization active objects = 100 ↔ active = objects) := by
+  have bound : utilization active objects < 101 ↔ active * 100 < 101 * objects :=
+    Nat.div_lt_iff_lt_mul pos
+  have below : utilization active objects < 100 ↔ active * 100 < 100 * objects :=
+    Nat.div_lt_iff_lt_mul pos
+  omega
+
+private structure Cache where
+  name : String
+  key : Nat
+  fields : String
+  deriving BEq
+
+private def snapshot (sortBy : SlabSort) (lines : List String) : Except String (List Cache) := do
+  let mut caches : Array Cache := #[]
+  for line in lines do
     let name :: active :: count :: size :: extra := wordsOf line | continue
     if name == "#" || name == "slabinfo" then continue
-    let objects ← number count
-    let objSize ← number size
+    let objects ← parseNumber count
+    let objSize ← parseNumber size
     let bytes := objects * objSize
     let key ← match sortBy with
-      | .active => number active
+      | .active => parseNumber active
       | .objects => pure objects
       | .size => pure objSize
       | .objectsPerSlab => slabField extra 0
       | .pagesPerSlab => slabField extra 1
       | .utilization => do
-          if objects == 0 then pure 0 else pure ((← number active) * 100 / objects)
+          if objects == 0 then pure 0 else pure (utilization (← parseNumber active) objects)
       | .slabs | .activeSlabs | .cacheSize => do
           let "slabdata" :: used :: total :: _ := extra.dropWhile (· != "slabdata")
-            | throw (IO.userError "missing slabdata counts")
-          if sortBy == .activeSlabs then number used
-          else if sortBy == .slabs then number total
+            | throw "missing slabdata counts"
+          if sortBy == .activeSlabs then parseNumber used
+          else if sortBy == .slabs then parseNumber total
           -- Page size is constant across caches, so comparing pages suffices.
-          else pure ((← number total) * (← slabField extra 1))
+          else pure ((← parseNumber total) * (← slabField extra 1))
       | .bytes | .name => pure bytes
-    caches := caches.push (name, key, s!"{active} {count} {size} {bytes}")
+    caches := caches.push ⟨name, key, s!"{active} {count} {size} {bytes}"⟩
+  return caches.toList.mergeSort fun a b =>
+    if sortBy == .name then decide (a.name ≤ b.name) else decide (a.key ≥ b.key)
+
+#guard (slabtopOptions "/proc/slabinfo" .bytes ["-sn", "--file", "saved", "--sort=U"]).toOption ==
+  some ("saved", .utilization)
+#guard (snapshot .utilization ["# name active objects", "empty ? 0 8", "brief 2 3 08"]).toOption ==
+  some [⟨"brief", 66, "2 3 08 24"⟩, ⟨"empty", 0, "? 0 8 0"⟩]
+#guard (snapshot .cacheSize ["a 1 4 64 4 1 : slabdata 1 2", "z 1 2 8 2 4 : slabdata 1 1"]).toOption ==
+  some [⟨"z", 4, "1 2 8 16"⟩, ⟨"a", 2, "1 4 64 256"⟩]
+#guard match snapshot .active ["a 1 2 8", "b ? bad size"] with
+  | .error msg => msg == "invalid number: bad"
+  | .ok _ => false
+#guard match snapshot .pagesPerSlab ["brief 1 2 8"] with
+  | .error msg => msg == "missing slabinfo field"
+  | .ok _ => false
+
+end Slabtop
+
+/-- Show one slabinfo snapshot, sorting names ascending and numeric keys descending. -/
+def runSlabtop : Applet := linuxApplet slabtopUsage fun args => do
+  let (path, sortBy) ← IO.ofExcept (slabtopOptions "/proc/slabinfo" .bytes args)
+  let caches ← IO.ofExcept (Slabtop.snapshot sortBy (← rows path))
   IO.println "NAME ACTIVE OBJS OBJ_BYTES TOTAL_BYTES"
-  let sorted := caches.toList.mergeSort fun a b =>
-    if sortBy == .name then decide (a.1 ≤ b.1) else decide (a.2.1 ≥ b.2.1)
-  for (name, _, fields) in sorted do IO.println s!"{name} {fields}"
+  for cache in caches do IO.println s!"{cache.name} {cache.fields}"
   return exitOk
 
 abbrev SlabtopApplet := AppletTag "slabtop" runSlabtop

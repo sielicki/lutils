@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteFold
 import Lutils.Shared.TextApplet
 
 namespace Lutils.LineEndings
@@ -7,14 +8,82 @@ inductive Format where
   | unix | dos
   deriving BEq
 
-/-- Each input byte is independent. Discard CR even when it is not part of CRLF. -/
-def convert (format : Format) (input : ByteArray) : ByteArray := Id.run do
-  let mut out := ByteArray.empty
-  for byte in input do
-    if byte == 13 then continue
-    if byte == 10 && format == .dos then out := out.push 13
-    out := out.push byte
-  return out
+/-- The list specification makes the two-byte DOS newline explicit. -/
+def translated (format : Format) (byte : UInt8) : List UInt8 :=
+  if byte == 13 then []
+  else if byte == 10 && format == .dos then [13, byte]
+  else [byte]
+
+/-- Emit directly into a packed buffer without building a list per byte. -/
+@[inline] private def emit (format : Format) (out : ByteArray) (byte : UInt8) : ByteArray :=
+  if byte == 13 then out
+  else if byte == 10 && format == .dos then (out.push 13).push byte
+  else out.push byte
+
+def convert (format : Format) (input : ByteArray) : ByteArray :=
+  foldBytes (emit format) ByteArray.empty input
+
+private theorem emit_spec (format : Format) (out : ByteArray) (byte : UInt8) :
+    (emit format out byte).data.toList = out.data.toList ++ translated format byte := by
+  unfold emit translated
+  split
+  · simp
+  · split <;> simp
+
+theorem convert_spec (format : Format) (input : ByteArray) :
+    (convert format input).data.toList = input.data.toList.flatMap (translated format) := by
+  have aux (bytes : List UInt8) (out : ByteArray) :
+      (bytes.foldl (emit format) out).data.toList =
+        out.data.toList ++ bytes.flatMap (translated format) := by
+    induction bytes generalizing out with
+    | nil => simp
+    | cons b bs ih =>
+      rw [List.foldl_cons, ih, emit_spec]
+      simp [List.append_assoc]
+  rw [convert, foldBytes_eq_foldl]
+  exact aux input.data.toList ByteArray.empty
+
+/-- A read may split a CRLF pair without changing the result. -/
+theorem convert_append (format : Format) (a b : ByteArray) :
+    convert format (a ++ b) = convert format a ++ convert format b := by
+  apply ByteArray.ext
+  apply Array.ext'
+  simp only [convert_spec, ByteArray.toList_data_append, List.flatMap_append]
+
+private theorem translated_twice (target first : Format) (b : UInt8) :
+    (translated first b).flatMap (translated target) = translated target b := by
+  by_cases cr : b = 13
+  · subst b
+    cases target <;> cases first <;> decide
+  by_cases lf : b = 10
+  · subst b
+    cases target <;> cases first <;> decide
+  simp [translated, cr, lf]
+
+/-- The last requested format determines the result. This also implies
+idempotence when both conversions have the same target format. -/
+theorem convert_twice (target first : Format) (input : ByteArray) :
+    convert target (convert first input) = convert target input := by
+  apply ByteArray.ext
+  apply Array.ext'
+  simp only [convert_spec, List.flatMap_assoc, translated_twice]
+
+def options (fallback : Format) (args : List String) : Except String (Format × List String) := do
+  let opts ← TextApplet.parseArgs args ["-u", "-d"] []
+  if opts.has "-u" && opts.has "-d" then throw "conflicting conversion directions"
+  let format := if opts.has "-u" then Format.unix else if opts.has "-d" then Format.dos else fallback
+  return (format, opts.operands)
+
+private def converter (format : Format) : ByteStreamTransducer Unit Unit :=
+  { initial := ()
+    step := fun _ bytes => ((), convert format bytes)
+    finish := fun _ => (ByteArray.empty, ()) }
+
+#guard convert .unix "a\r\r\nb\rc".toUTF8 == "a\nbc".toUTF8
+#guard convert .dos (ByteArray.mk #[0, 13, 10, 255, 10]) == ByteArray.mk #[0, 13, 10, 255, 13, 10]
+#guard (options .unix ["-d", "--", "-u"]).toOption == some (.dos, ["-u"])
+#guard (options .dos ["-u", "file"]).toOption == some (.unix, ["file"])
+#guard (options .unix ["-u", "-d"]).toOption.isNone
 
 @[extern "lu_sed_replace_file"] private opaque replaceFile (input : @& IO.FS.Handle)
     (name backup : @& String) (contents : @& ByteArray) : IO Unit
@@ -29,21 +98,11 @@ private def edit (format : Format) (path : System.FilePath) : IO Unit := do
 
 def command (defaultFormat : Format) : Applet := fun prog args =>
   TextApplet.run (prog ++ " [-u|-d] [FILE]...") (fun args => do
-    let opts ← TextApplet.parse args ["-u", "-d"] []
-    if opts.has "-u" && opts.has "-d" then
-      throw (IO.userError "conflicting conversion directions")
-    let format := match opts.flags.head? with
-      | some "-d" => Format.dos
-      | some "-u" => Format.unix
-      | _ => defaultFormat
-    if opts.operands.isEmpty then
-      let converter : ByteStreamTransducer Unit Unit :=
-        { initial := ()
-          step := fun _ bytes => ((), convert format bytes)
-          finish := fun _ => (ByteArray.empty, ()) }
-      runByteStream "-" .fourMiB converter
+    let (format, files) ← IO.ofExcept (options defaultFormat args)
+    if files.isEmpty then
+      runByteStream "-" .fourMiB (converter format)
     else
-      for path in opts.operands do
+      for path in files do
         try edit format path
         catch e =>
           reportFileError prog path e

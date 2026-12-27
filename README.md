@@ -314,7 +314,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `add-shell` | No | — |
 | BusyBox | `addgroup` | No | — |
 | BusyBox | `adduser` | No | — |
-| BusyBox | `adjtimex` | No | — |
+| BusyBox | `adjtimex` | Yes | Behavior cases |
 | BusyBox | `ar` | Yes | Behavior cases |
 | BusyBox | `arch` | Yes | Basic case |
 | BusyBox | `arp` | No | — |
@@ -330,7 +330,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `bc` | Yes | Behavior cases |
 | BusyBox | `beep` | No | — |
 | BusyBox | `blkdiscard` | No | — |
-| BusyBox | `blkid` | No | — |
+| BusyBox | `blkid` | Yes | Behavior cases |
 | BusyBox | `blockdev` | Yes | Basic case |
 | BusyBox | `bootchartd` | No | — |
 | BusyBox | `brctl` | No | — |
@@ -490,7 +490,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `load_policy` | No | — |
 | BusyBox | `loadfont` | No | — |
 | BusyBox | `loadkmap` | No | — |
-| BusyBox | `logger` | No | — |
+| BusyBox | `logger` | Yes | Behavior cases |
 | BusyBox | `login` | Yes | Basic case |
 | BusyBox | `logname` | Yes | Basic case |
 | BusyBox | `logread` | No | — |
@@ -532,7 +532,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `mkpasswd` | No | — |
 | BusyBox | `mkswap` | No | — |
 | BusyBox | `mktemp` | Yes | Basic case |
-| BusyBox | `modinfo` | No | — |
+| BusyBox | `modinfo` | Yes | Behavior cases |
 | BusyBox | `modprobe` | No | — |
 | BusyBox | `more` | Yes | Basic case |
 | BusyBox | `mount` | Yes | Basic case |
@@ -562,7 +562,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `partprobe` | No | — |
 | BusyBox | `passwd` | No | — |
 | BusyBox | `paste` | Yes | GNU/uutils corpus |
-| BusyBox | `patch` | No | — |
+| BusyBox | `patch` | Yes | Behavior cases |
 | BusyBox | `pgrep` | Yes | Basic case |
 | BusyBox | `pidof` | Yes | Basic case |
 | BusyBox | `ping` | No | — |
@@ -662,7 +662,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `svlogd` | No | — |
 | BusyBox | `svok` | Yes | Behavior cases |
 | BusyBox | `swapoff` | No | — |
-| BusyBox | `swapon` | No | — |
+| BusyBox | `swapon` | Yes | Behavior cases |
 | BusyBox | `switch_root` | No | — |
 | BusyBox | `sync` | Yes | Basic case |
 | BusyBox | `sysctl` | Yes | Behavior cases |
