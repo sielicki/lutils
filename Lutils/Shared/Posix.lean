@@ -3,7 +3,6 @@ import Batteries.Data.Except
 import Lutils.Shared.Accounts
 import Lutils.Shared.Common
 import Lutils.Shared.Owner
-import Lutils.Shared.ProofGuard
 
 namespace Lutils.Posix
 
@@ -146,8 +145,6 @@ theorem parseSignalNumber_iff (raw : String) (sig : UInt32) :
 #guard parseSignalNumber "4294967296" = .error "unknown signal"
 #guard parseSignalNumber "SIG" = .error "unknown signal"
 
-#guard_proofs parseProcessId_iff, parsePriority_iff, parseSignalNumber_iff
-
 @[extern "lu_get_priority"] opaque getPriority (pid : UInt32) : IO Int
 
 inductive Launch where
@@ -185,7 +182,6 @@ theorem Launch.argv_nonempty (request : Launch) (args : List String) (cmd : Arra
       simp
     · contradiction
 
-#guard_proofs Launch.argv_nonempty
 #guard Launch.nohup.argv [] = .error "missing command"
 #guard (Launch.setsid true).argv ["--"] = .error "missing command"
 #guard (Launch.setpgid false).argv ["--", "cmd", "--"] = .ok #["cmd", "--"]

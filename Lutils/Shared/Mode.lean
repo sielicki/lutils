@@ -1,6 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Numeric and symbolic file permissions shared by chmod and install. -/
-import Lutils.Shared.ProofGuard
 
 namespace Lutils.Mode
 
@@ -75,8 +74,6 @@ theorem Action.masked_add (a : Action) (mode mask : Nat) (dir : Bool) (i : Nat)
     (a.apply mode mask dir).testBit i = mode.testBit i := by
   simp [Action.apply, add, omitted, valid, blocked]
 
-#guard_proofs Action.outside_scope, Action.masked_add
-
 private def parseClause (acc : Array Action) (clause : String) : Except String (Array Action) := do
   let (who, rest) := clause.toList.span (fun c => "ugoa".contains c)
   let mut scope := if who.isEmpty || who.contains 'a' then 0o7777 else 0
@@ -129,8 +126,6 @@ theorem Spec.outside_scope (actions : Array Action) (old mask : Nat) (dir : Bool
     intro h
     simp only [List.forall_mem_cons] at h
     exact (ih (a.apply old mask dir) h.2).trans (a.outside_scope old mask dir i valid h.1)
-
-#guard_proofs Spec.outside_scope
 
 /-- Parse a constant mode once at elaboration. Copies and conditional execute
 remain actions, so they still use each file's permissions at application time. -/

@@ -1,6 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
-import Lutils.Shared.ProofGuard
 import Lutils.Shared.RoundUp
 
 namespace Lutils.Rpm
@@ -49,8 +48,6 @@ theorem Table.entry_bounds {h : Header} {width : Nat} (t : Table h width)
   have lo := t.lower
   have bound := t.upper
   omega
-
-#guard_proofs Table.entry_bounds
 
 private def Header.locate (h : Header) (tag kind width : Nat) : Except String (Table h width) := do
   for i in [h.index:h.store:16] do

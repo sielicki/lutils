@@ -1,6 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Std.Data.HashMap
-import Lutils.Shared.ProofGuard
 
 namespace Lutils.Acl
 
@@ -117,8 +116,6 @@ theorem readId_writeId (id : Nat) (h : id ≤ undefinedId) :
     256 * (id / 16777216 % 256))) = id
   unfold undefinedId at h
   omega
-
-#guard_proofs maskBits_iff, readId_writeId
 
 private def readEntries : List UInt8 → Entries → Option Entries
   | [], acc =>

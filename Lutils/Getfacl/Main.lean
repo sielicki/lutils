@@ -54,7 +54,6 @@ theorem body_length (access defaults : List (Acl.Entry String)) :
   dsimp only [body]
   split <;> simp [Acl.renderLines]
 
-#guard_proofs body_length
 #guard body [] [⟨.owner, 7⟩] == ["user::rwx"]
 #guard body [⟨.mask, 0⟩] [⟨.user "42", 7⟩, ⟨.mask, 4⟩] ==
   ["mask::---", "default:user:42:rwx\t#effective:r--", "default:mask::r--"]

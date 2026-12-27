@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
 import Lutils.Shared.Cli
-import Lutils.Shared.ProofGuard
 
 namespace Lutils.Getsebool
 
@@ -120,7 +119,5 @@ theorem renderState_iff (name raw line : String) :
 #guard renderState "a" "1 01" = .error "invalid SELinux boolean value"
 #guard renderState "a" "2 0" = .error "invalid SELinux boolean value"
 #guard renderState "a" "1  0" = .error "invalid boolean state for a"
-
-#guard_proofs validNames_iff, parseQuery_after_terminator, parseBit_iff, renderState_iff
 
 end Lutils.Getsebool

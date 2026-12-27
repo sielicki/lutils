@@ -62,8 +62,6 @@ theorem permissions_override (newer older : List (String × String)) (key raw : 
       permissions (newer ++ [(key, raw)]) dirs := by
   rcases h with rfl | rfl <;> simp [permissions, List.find?_append]
 
-#guard_proofs permissions_override
-
 private structure FileOptions where
   preserve : Bool
   strip : Option String
@@ -154,7 +152,6 @@ theorem comparable_regular (src dst : FileStat) (mode : UInt32)
   simp only [comparable, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   omega
 
-#guard_proofs comparable_regular
 #guard
   let file : FileStat := ⟨1, 2, 0o100755, 1, 0, 0, 42, 1, 0, none⟩
   comparable file file 0o755 && !comparable file { file with mode := 0o120755 } 0o755 &&

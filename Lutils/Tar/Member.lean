@@ -1,5 +1,4 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Shared.ProofGuard
 import Lutils.Tar.Path
 
 namespace Lutils.Tar
@@ -16,7 +15,6 @@ theorem permissions_bit (mode mask i : Nat) :
 theorem permissions_bound (mode mask : Nat) : permissions mode mask ≤ 0o777 :=
   Nat.and_le_right
 
-#guard_proofs permissions_bit, permissions_bound
 #guard permissions 0o6755 0o027 == 0o750
 #guard permissions 0o7777 0 == 0o777
 

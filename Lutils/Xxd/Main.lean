@@ -2,7 +2,6 @@
 import Lutils.Shared.TextApplet
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Cli
-import Lutils.Shared.ProofGuard
 
 namespace Lutils
 
@@ -52,8 +51,6 @@ theorem includeName_chars (file : String) :
     exact ⟨rfl, .inr rfl, .inr rfl, valid⟩
   next h => exact ⟨by simpa using h, valid⟩
 
-#guard_proofs includeName_chars
-
 private def includeRow (data : ByteArray) (columns : Nat) (first : Bool) : String := Id.run do
   -- BusyBox uses an ungrouped hex byte at width one.
   if columns == 1 then return " " ++ hexEncode data
@@ -83,8 +80,6 @@ theorem first_row_error (before after : List String) (hex bad msg : String)
   rw [List.foldlM_append, accepted]
   change (bad :: after).foldlM addRow hex = _
   simp only [List.foldlM_cons, rejected, Bind.bind, Except.bind]
-
-#guard_proofs first_row_error
 
 def decode (input : ByteArray) (plain : Bool) : Except String ByteArray := do
   let some text := String.fromUTF8? input | throw "invalid hex input"

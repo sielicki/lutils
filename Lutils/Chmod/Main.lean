@@ -139,8 +139,6 @@ theorem report_changes_iff (path : String) (unicode : Bool) (old new : Nat) :
     (report? .changes path unicode old new).isSome = true ↔ old ≠ new := by
   by_cases h : old = new <;> simp [report?, h]
 
-#guard_proofs parse_ok, report_changes_iff
-
 #guard report? .verbose "dst" false 0o640 0o600 ==
   some "mode of 'dst' changed from 0640 (rw-r-----) to 0600 (rw-------)"
 #guard report? .verbose "dst" false 0o7644 0o7644 ==

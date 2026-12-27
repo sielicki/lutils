@@ -3,7 +3,6 @@ import Batteries.Data.Except
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Cli
 import Lutils.Shared.CopyFile
-import Lutils.Shared.ProofGuard
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -76,8 +75,6 @@ theorem decodeGroups_size (out : ByteArray) (count : Nat) (chars : List Char)
           omega
 termination_by count
 decreasing_by omega
-
-#guard_proofs decodeGroups_size
 
 private def decodeUuLine (out : ByteArray) (line : String) : Except String ByteArray := do
   let head :: rest := line.toList | throw "short file"

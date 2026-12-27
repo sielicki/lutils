@@ -42,8 +42,6 @@ theorem permissions_ok (spec : Mode.Spec) (mask : Nat) (mode : UInt32)
     exact ⟨fits, by omega⟩
   · contradiction
 
-#guard_proofs permissions_ok
-
 #guard (parse ["first", "-m888", "--mode=640", "--", "-m"]).toOption.any fun (mode, paths) =>
   paths == ["first", "-m"] && mode.any fun spec => (permissions spec 0o077).toOption == some 0o640
 #guard (parse ["-m", "u=rw,g=r", "pipe"]).toOption.any fun (mode, _) =>

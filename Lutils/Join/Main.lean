@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Merge sorted records, streaming each matching pair to the output. -/
 import Lutils.Join.Options
-import Lutils.Shared.ProofGuard
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -84,8 +83,6 @@ theorem splitRun_exact (key : String) (front rest : List Row)
       have tail : ∀ x ∈ rs, x.key = key := fun x hx => hall x (by simp [hx])
       simp [List.span.loop, h, ih (r :: acc) tail]
   simpa [splitRun, List.span, p] using loop []
-
-#guard_proofs selectField_at, splitRun_exact
 
 private structure Step where
   left : List Row

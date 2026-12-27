@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ProofGuard
 import Lutils.Shared.Acl
 import Lutils.Shared.Cli
 

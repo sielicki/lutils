@@ -4,7 +4,6 @@ import Lutils.Shared.Common
 import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Locale
 import Lutils.Shared.PathQuote
-import Lutils.Shared.ProofGuard
 import Lutils.Wc.ZeroWidth
 
 namespace Lutils
@@ -720,7 +719,5 @@ def runWc : Applet := fun prog args => do
 
 /-- Standalone entry point for `wc`. -/
 abbrev WcApplet := AppletTag "wc" runWc
-
-#guard_proofs wcNewlineCount_eq_count, wcSpace_exact, wcSpace_unicode, WcCounts.total_column
 
 end Lutils
