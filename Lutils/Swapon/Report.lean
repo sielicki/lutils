@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Cli
 import Lutils.Shared.Linux
 import Lutils.Shared.TextApplet
 
@@ -35,9 +36,10 @@ structure Query where
   bytes : Bool
   headings : Bool
 
+open scoped TextApplet in
 def parseQuery (args : List String) : Except String Query := do
-  let opts ← TextApplet.parseArgs args ["-s", "--summary", "--show", "--raw", "--bytes",
-    "--noheadings"] ["--sysroot", "--show"]
+  let opts ← cli% args ["-s", "--summary", "--show" : optional, "--raw",
+    "--bytes", "--noheadings", "--sysroot" : required]
   unless opts.operands.isEmpty do throw "invalid arguments (see --help)"
   let cols := (opts.get "--show" "NAME,TYPE,SIZE,USED,PRIO").toUpper.splitOn ","
   let columns ← cols.mapM parseColumn

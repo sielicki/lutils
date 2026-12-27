@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Calendar
+import Lutils.Shared.Cli
 import Lutils.Shared.Linux
-import Lutils.Shared.TextArgs
 
 namespace Lutils.Hwclock
 
@@ -10,9 +10,10 @@ private def rtcIndex (path : String) : Except String Nat := do
   unless path.startsWith "/dev/rtc" do throw "invalid arguments (see --help)"
   Linux.parseNumber (path.drop 8).copy
 
+open scoped TextApplet in
 def queryPath (args : List String) : Except String System.FilePath := do
-  let opts ← TextApplet.parseArgs args ["-r", "--show", "-u", "--utc", "-ru", "-ur"]
-    ["-f", "--rtc", "--sysroot"]
+  let opts ← cli% args ["-r", "--show", "-u", "--utc", "-ru", "-ur",
+    "-f" : required, "--rtc" : required, "--sysroot" : required]
   unless opts.operands.isEmpty do throw "invalid arguments (see --help)"
   let i ← rtcIndex (opts.get "-f" (opts.get "--rtc" "/dev/rtc0"))
   let root := System.FilePath.mk (opts.get "--sysroot" "/")
