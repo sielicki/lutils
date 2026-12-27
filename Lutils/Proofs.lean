@@ -16,6 +16,7 @@ import Lutils.Shared.ProofGuard
 import Lutils.Shared.Rpm
 import Lutils.Tar.Member
 import Lutils.Unzip.Main
+import Lutils.Shared.Ubifs.Frame
 import Lutils.Uudecode.Main
 import Lutils.Wc.Main
 import Lutils.Xxd.Main
@@ -39,6 +40,8 @@ open scoped Lutils
 #guard_proofs Lutils.Posix.parseProcessId_iff, Lutils.Posix.parsePriority_iff, Lutils.Posix.parseSignalNumber_iff
 #guard_proofs Lutils.Posix.Launch.argv_nonempty
 #guard_proofs Lutils.Rpm.Table.entry_bounds
+#guard_proofs Lutils.Ubifs.Wire.slice_bounds, Lutils.Ubifs.Wire.read_write
+#guard_proofs Lutils.Ubifs.Kind.ofCode_code, Lutils.Ubifs.Frame.readAt_valid
 #guard_proofs Lutils.Tar.permissions_bit, Lutils.Tar.permissions_bound
 #guard_proofs Lutils.Unzip.Member.contents_valid
 #guard_proofs Lutils.Uudecode.decodeGroups_size
