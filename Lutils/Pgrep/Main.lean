@@ -36,8 +36,15 @@ def parse (args : List String) : Except String Query := do
     | [] => if parents.isEmpty && pidfile.isNone then throw invalid else pure none
     | [s] => pure (some s)
     | _ => throw invalid
-  return { pidfile, parents, pattern, full := opts.has "-f" || opts.has "--full",
-    exactMatch := opts.has "-x", listName := opts.has "-l", countOnly := opts.has "-c" }
+  return {
+    pidfile
+    parents
+    pattern
+    full := opts.has "-f" || opts.has "--full"
+    exactMatch := opts.has "-x"
+    listName := opts.has "-l"
+    countOnly := opts.has "-c"
+  }
 
 /-- procps reads a signed decimal long followed by whitespace or end of input. -/
 def parsePid (line : String) : Option Int := do
