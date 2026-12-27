@@ -44,6 +44,11 @@ def _packages(ctx):
     ctx.file("BUILD.bazel", """
 exports_files(glob(["**/*.lean", "UnicodeBasic/UnicodeCLib/*"]))
 filegroup(
+    name = "unicode_data",
+    srcs = glob(["UnicodeBasic/data/*.txt"]),
+    visibility = ["//visibility:public"],
+)
+filegroup(
     name = "unicode_c",
     srcs = glob(["UnicodeBasic/UnicodeCLib/*.c"]),
     visibility = ["//visibility:public"],

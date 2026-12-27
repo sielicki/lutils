@@ -49,7 +49,7 @@ _native_objects = rule(
     }),
 )
 
-def _compile(ctx, src, stem, imports, split = False):
+def _compile(ctx, src, stem, imports, split = False, data = []):
     # Sandbox sources are symlinks outside the execroot. Assign the module
     # name explicitly so Lean never has to infer it from a resolved path.
     setup = ctx.actions.declare_file("ir/" + stem + ".setup.json")
@@ -69,7 +69,7 @@ def _compile(ctx, src, stem, imports, split = False):
             outputs.append(ctx.actions.declare_file("lib/" + stem + suffix))
     _run(ctx, ctx.file._lean, "LeanCompile", [
         "-j1", "--setup=" + setup.path, "-o", outputs[0].path, "-c", c.path, src.path,
-    ], depset([src, setup], transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
+    ], depset([src, setup] + data, transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
     return outputs, _object(ctx, c, stem)
 
 def _module(ctx):
@@ -77,7 +77,7 @@ def _module(ctx):
     src = ctx.file.src
     deps = [dep[LeanInfo] for dep in ctx.attr.deps]
     imports = [dep.imports for dep in deps]
-    outputs, obj = _compile(ctx, src, stem, imports, ctx.attr.split)
+    outputs, obj = _compile(ctx, src, stem, imports, ctx.attr.split, ctx.files.data)
     return [
         DefaultInfo(files = depset(outputs + [obj])),
         LeanInfo(
@@ -92,6 +92,7 @@ _lean_module = rule(
         "src": attr.label(allow_single_file = [".lean"]),
         "deps": attr.label_list(providers = [LeanInfo]),
         "native_objects": attr.label_list(),
+        "data": attr.label_list(allow_files = True),
         "split": attr.bool(),
     }),
 )
@@ -141,6 +142,7 @@ def lutils_binaries(modules, libraries, applets):
             src = prefix + name.replace(".", "/") + ".lean",
             deps = [":" + dep for dep in imports],
             native_objects = objects,
+            data = ["@lean_packages//:unicode_data"] if name == "UnicodeBasic.TableLookup" else [],
             split = split,
         )
 
