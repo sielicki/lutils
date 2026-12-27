@@ -10,6 +10,9 @@ with tempfile.TemporaryDirectory() as tmp:
     spec = Path(tmp, "Mimfile")
     command = [sys.argv[1], "mim"]
     spec.write_text('show|alias:\n\tprintf "%s" "$1"\n')
+    for options in (["-f"], ["-c", "printf wrong > marker"]):
+        result = subprocess.run([*command, *options], cwd=tmp, capture_output=True, timeout=5)
+        assert result.returncode and result.stderr and not result.stdout, result
     literal = "$(printf wrong > marker)"
     result = subprocess.run([*command, "alias", literal], cwd=tmp, capture_output=True, timeout=5)
     assert (result.returncode, result.stdout, result.stderr) == (0, literal.encode(), b""), result
