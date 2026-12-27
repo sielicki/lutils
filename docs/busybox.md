@@ -21,8 +21,11 @@ Check the modes below before substituting one in a script.
 
 ## Archives and compression
 
-Use `-c` with named files. These filters write to standard output and keep
-the inputs. They buffer data in memory. For example, after building
+Use `-c` with named files to write to standard output and keep the inputs.
+Without `-c`, gzip and bzip2 filters write a new file beside each regular,
+single-link input and remove the input on success. Use `-k` to keep it.
+Existing destinations are refused. The filters buffer data in memory.
+For example, after building
 `//:gzip` and `//:gunzip`, run
 
 ```sh
