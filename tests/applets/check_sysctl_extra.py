@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Check name-only sysctl lookups on Linux."""
+"""Check read-only sysctl lookups and argument validation on Linux."""
 import subprocess
 import sys
 
@@ -17,3 +17,6 @@ check("--names", "kernel/ostype", output="kernel.ostype\n")
 check("--names", "kernel.lutils_missing_key", code=1)
 check("-N", "kernel..ostype", code=1)
 check("-N", code=1)
+check("-e", "kernel..ostype", code=1)
+check("--ignore", "--", "-N", code=1)
+check("--ignore", code=1)
