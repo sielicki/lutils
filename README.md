@@ -420,7 +420,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `fsck.minix` | No | — |
 | BusyBox | `fsfreeze` | Yes | Basic case |
 | BusyBox | `fstrim` | No | — |
-| BusyBox | `fsync` | No | — |
+| BusyBox | `fsync` | Yes | Behavior cases |
 | BusyBox | `ftpd` | No | — |
 | BusyBox | `ftpget` | No | — |
 | BusyBox | `ftpput` | No | — |
