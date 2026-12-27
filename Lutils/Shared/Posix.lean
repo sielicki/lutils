@@ -57,6 +57,15 @@ def sessions (args : List String) (history : Bool) : IO (List String) := do
 @[extern "lu_kill"] opaque sendSignal (pid sig : UInt32) : IO Unit
 @[extern "lu_priority"] opaque setPriority (pid shifted : UInt32) : IO Unit
 
+-- After the parser has checked its range, reduce equality at the native
+-- boundary to an equality of naturals. The range hypothesis discharges both.
+local macro "checked_uint32 " n:ident h:ident : tactic =>
+  `(tactic| (
+    have fits : (Nat.toUInt32 $n).toNat = $n :=
+      Nat.mod_eq_of_lt (show $n < 2 ^ 32 by omega)
+    simp only [ite_eq_left $h, Except.ok.injEq, ← UInt32.toNat_inj, fits, Option.some.injEq]
+    omega))
+
 def parseProcessId (raw : String) : Except String UInt32 :=
   match raw.toNat? with
   | none => .error "expected a positive PID"
@@ -73,9 +82,7 @@ theorem parseProcessId_iff (raw : String) (pid : UInt32) :
   | none => simp
   | some n =>
     by_cases h : 0 < n ∧ n ≤ 2147483647
-    · have fits : n.toUInt32.toNat = n := Nat.mod_eq_of_lt (show n < 2 ^ 32 by omega)
-      simp only [ite_eq_left h, Except.ok.injEq, ← UInt32.toNat_inj, fits, Option.some.injEq]
-      omega
+    · checked_uint32 n h
     · simp [h]
       omega
 
@@ -126,28 +133,63 @@ def priority (level : String) : IO UInt32 := IO.ofExcept (parsePriority level)
 def changePriority (pid level : String) : IO Unit := do
   setPriority (← processId pid) (← priority level)
 
-private def signals : List (String × UInt32) :=
+private def signals : List (String × Nat) :=
   [("HUP", 1), ("INT", 2), ("QUIT", 3), ("KILL", 9), ("PIPE", 13),
    ("ALRM", 14), ("TERM", 15)]
 
-def signalNumber (raw : String) : IO UInt32 := do
+/-- The small process utilities accept a SIG prefix on names and numbers.
+The standalone kill command has its own, stricter rules for numeric signals. -/
+def signalCode? (raw : String) : Option Nat :=
   let name := raw.toUpper
-  let key := if name.startsWith "SIG" then (name.drop 3).toString else name
-  if let some n := key.toNat? then
-    if n <= 64 then return n.toUInt32
-  let some (_, n) := signals.find? (fun pair => pair.1 == key) | invalid "unknown signal"
-  return n
+  let key := if name.startsWith "SIG" then (name.drop 3).copy else name
+  key.toNat? <|> signals.lookup key
 
-def signalArgs (args : List String) : IO Unit := do
-  if args == ["-l"] then return ← IO.println (" ".intercalate (signals.map Prod.fst))
+def parseSignalNumber (raw : String) : Except String UInt32 :=
+  match signalCode? raw with
+  | some n => if n ≤ 64 then .ok n.toUInt32 else .error "unknown signal"
+  | none => .error "unknown signal"
+
+/-- The native signal number is in range and equals the unbounded parsed value. -/
+theorem parseSignalNumber_iff (raw : String) (sig : UInt32) :
+    parseSignalNumber raw = .ok sig ↔ signalCode? raw = some sig.toNat ∧ sig.toNat ≤ 64 := by
+  unfold parseSignalNumber
+  cases signalCode? raw with
+  | none => simp
+  | some n =>
+    by_cases h : n ≤ 64
+    · checked_uint32 n h
+    · simp [h]
+      omega
+
+def signalNumber (raw : String) : IO UInt32 := IO.ofExcept (parseSignalNumber raw)
+
+inductive SignalRequest where
+  | list
+  | send (signal : UInt32) (targets : List UInt32)
+  deriving DecidableEq
+
+def parseSignalArgs (args : List String) : Except String SignalRequest := do
+  if args == ["-l"] then return .list
   let (raw, ids) := match args with
     | "-s" :: name :: ids => (name, ids)
-    | flag :: ids => if flag.startsWith "-" then ((flag.drop 1).toString, ids) else ("TERM", args)
+    | flag :: ids => if flag.startsWith "-" then ((flag.drop 1).copy, ids) else ("TERM", args)
     | [] => ("TERM", [])
-  if ids.isEmpty then invalid "missing process ID"
-  let sig ← signalNumber raw
-  let pids ← ids.mapM processId
-  for pid in pids do sendSignal pid sig
+  if ids.isEmpty then throw "missing process ID"
+  let sig ← parseSignalNumber raw
+  return .send sig (← ids.mapM parseProcessId)
+
+#guard parseSignalArgs ["-l"] = .ok .list
+#guard parseSignalArgs ["-s", "sigint", "7", "2"] = .ok (.send 2 [7, 2])
+#guard parseSignalArgs ["-0", "3"] = .ok (.send 0 [3])
+#guard parseSignalArgs ["-64", "4"] = .ok (.send 64 [4])
+#guard parseSignalArgs ["3", "0"] = .error "invalid PID"
+#guard parseSignalArgs ["-65"] = .error "missing process ID"
+#guard parseSignalArgs ["-4294967296", "3"] = .error "unknown signal"
+
+def signalArgs (args : List String) : IO Unit := do
+  match ← IO.ofExcept (parseSignalArgs args) with
+  | .list => IO.println (" ".intercalate (signals.map Prod.fst))
+  | .send sig pids => for pid in pids do sendSignal pid sig
 
 @[extern "lu_nice"] opaque currentNice : IO String
 @[extern "lu_launch"] private opaque exec (op option : @& String) (args : @& Array String) : IO Unit
