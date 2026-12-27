@@ -49,8 +49,12 @@ def runCp : Applet := fun prog args => do
     | "-a" | "--archive" =>
         recursive := true
         links := some .preserve
-        attrs := { attrs with mode := .preserve, owner := true, timestamps := true,
-          hardLinks := some hardLinks, xattrs := .archive }
+        attrs := { attrs with
+          mode := .preserve
+          owner := true
+          timestamps := true
+          hardLinks := some hardLinks
+          xattrs := .archive }
     | "-p" | "--preserve" => attrs := { attrs with mode := .preserve, owner := true, timestamps := true }
     | "-d" =>
         links := some .preserve
