@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Batteries.Data.Except
 import Lutils.Shared.Common
 
 namespace Lutils.Posix
@@ -56,16 +57,71 @@ def sessions (args : List String) (history : Bool) : IO (List String) := do
 @[extern "lu_kill"] opaque sendSignal (pid sig : UInt32) : IO Unit
 @[extern "lu_priority"] opaque setPriority (pid shifted : UInt32) : IO Unit
 
-def processId (raw : String) : IO UInt32 := do
-  let some n := raw.toNat? | invalid "expected a positive PID"
-  unless n > 0 && n <= 2147483647 do invalid "invalid PID"
-  return n.toUInt32
+def parseProcessId (raw : String) : Except String UInt32 :=
+  match raw.toNat? with
+  | none => .error "expected a positive PID"
+  | some n =>
+    if 0 < n ∧ n ≤ 2147483647 then .ok n.toUInt32
+    else .error "invalid PID"
 
-def priority (level : String) : IO UInt32 := do
-  let raw := if level.startsWith "+" then (level.drop 1).toString else level
-  let some n := raw.toInt? | invalid "expected a priority"
-  if n < -20 || n > 19 then invalid "priority out of range"
-  return (n + 20).toNat.toUInt32
+/-- The native PID is positive, fits a signed 32-bit integer, and preserves the input value. -/
+theorem parseProcessId_iff (raw : String) (pid : UInt32) :
+    parseProcessId raw = .ok pid ↔
+      raw.toNat? = some pid.toNat ∧ 0 < pid.toNat ∧ pid.toNat ≤ 2147483647 := by
+  unfold parseProcessId
+  cases raw.toNat? with
+  | none => simp
+  | some n =>
+    by_cases h : 0 < n ∧ n ≤ 2147483647
+    · have fits : n.toUInt32.toNat = n := Nat.mod_eq_of_lt (show n < 2 ^ 32 by omega)
+      simp only [ite_eq_left h, Except.ok.injEq, ← UInt32.toNat_inj, fits, Option.some.injEq]
+      omega
+    · simp [h]
+      omega
+
+#guard parseProcessId "bad" = .error "expected a positive PID"
+#guard parseProcessId "0" = .error "invalid PID"
+#guard parseProcessId "1" = .ok 1
+#guard parseProcessId "2147483647" = .ok 2147483647
+#guard parseProcessId "2147483648" = .error "invalid PID"
+
+def processId (raw : String) : IO UInt32 := IO.ofExcept (parseProcessId raw)
+
+def priorityValue? (level : String) : Option Int :=
+  let raw := if level.startsWith "+" then (level.drop 1).copy else level
+  raw.toInt?
+
+def parsePriority (level : String) : Except String UInt32 :=
+  match priorityValue? level with
+  | none => .error "expected a priority"
+  | some n =>
+    if -20 ≤ n ∧ n ≤ 19 then .ok (n + 20).toNat.toUInt32
+    else .error "priority out of range"
+
+/-- Subtracting 20 in the native adapter recovers exactly the requested nice value. -/
+theorem parsePriority_iff (level : String) (shifted : UInt32) :
+    parsePriority level = .ok shifted ↔
+      priorityValue? level = some ((shifted.toNat : Int) - 20) ∧ shifted.toNat ≤ 39 := by
+  unfold parsePriority
+  cases priorityValue? level with
+  | none => simp
+  | some n =>
+    by_cases h : -20 ≤ n ∧ n ≤ 19
+    · have fits : (n + 20).toNat.toUInt32.toNat = (n + 20).toNat :=
+        Nat.mod_eq_of_lt (show (n + 20).toNat < 2 ^ 32 by omega)
+      simp only [ite_eq_left h, Except.ok.injEq, ← UInt32.toNat_inj, fits, Option.some.injEq]
+      omega
+    · simp [h]
+      omega
+
+#guard parsePriority "+" = .error "expected a priority"
+#guard parsePriority "-21" = .error "priority out of range"
+#guard parsePriority "-20" = .ok 0
+#guard parsePriority "0" = .ok 20
+#guard parsePriority "+19" = .ok 39
+#guard parsePriority "20" = .error "priority out of range"
+
+def priority (level : String) : IO UInt32 := IO.ofExcept (parsePriority level)
 
 def changePriority (pid level : String) : IO Unit := do
   setPriority (← processId pid) (← priority level)
