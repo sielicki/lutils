@@ -8,6 +8,8 @@
   edits in their original checkout.
 - Keep one logical improvement per PR. Use small signed-off commits and
   include a regression case for each behavior change.
+- Follow [Conventional Commits](CONTRIBUTING.md) for every new non-merge
+  commit. Write the subject for readers of the generated release notes.
 - Coordinate concurrent edits to shared Lean modules, the test corpus and
   the CI applet list. Base dependent changes on the merged prerequisite.
 
