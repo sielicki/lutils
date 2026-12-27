@@ -11,7 +11,7 @@ def link_static(ctx, objects, exe):
     args.add("-L" + sdk + "/lib/lean").add("-L" + sdk + "/lib")
     args.add_all([
         "-Wl,--start-group",
-        "-lleancpp", "-lLean", "-lStd", "-lInit", "-lleanrt",
+        "-lleancpp", "-lLean", "-lStd", "-lInit", "-lleanrt", "-lcadical",
         "-lc++", "-lc++abi", "-lunwind", "-lgmp", "-luv", "-lssl", "-lcrypto",
         "-lm", "-lpthread", "-ldl", "-Wl,--end-group",
     ])
