@@ -15,7 +15,7 @@ stub = """
 #include <stdlib.h>
 #include <sys/ioctl.h>
 
-int ioctl(int fd, unsigned long request, ...) {
+extern "C" int ioctl(int fd, unsigned long request, ...) noexcept {
     if (request == KDSKBMODE) _Exit(90);
     if (request != KDGKBMODE) {
         errno = ENOTTY;
@@ -35,7 +35,7 @@ int ioctl(int fd, unsigned long request, ...) {
 
 with tempfile.TemporaryDirectory() as tmp:
     library = Path(tmp, "keyboard.so")
-    subprocess.run(["cc", "-shared", "-fPIC", "-x", "c", "-", "-o", library],
+    subprocess.run(["c++", "-std=c++23", "-shared", "-fPIC", "-x", "c++", "-", "-o", library],
                    input=stub, text=True, check=True, timeout=15)
     tty = Path(tmp, "tty")
     tty.write_bytes(b"unchanged")

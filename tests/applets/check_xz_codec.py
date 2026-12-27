@@ -16,7 +16,8 @@ def run(*args, data=b"", status=0):
 
 
 # Exercise long overlapping matches, executable code and incompressible LZMA2 chunks.
-binary = bytes(range(256)) * 257 + Path(sys.argv[1]).read_bytes()
+with Path(sys.executable).open("rb") as executable:
+    binary = bytes(range(256)) * 257 + executable.read(65536)
 noise = random.Random(42).randbytes(65537)
 for tool, fmt, codec in (("xz", lzma.FORMAT_XZ, lzma.FILTER_LZMA2),
                          ("lzma", lzma.FORMAT_ALONE, lzma.FILTER_LZMA1)):

@@ -23,7 +23,7 @@ stub = """
 #include <stdarg.h>
 #include <sys/ioctl.h>
 
-int ioctl(int fd, unsigned long request, ...) {
+extern "C" int ioctl(int fd, unsigned long request, ...) noexcept {
     if (request != BLKGETSIZE64) {
         errno = ENOTTY;
         return -1;
@@ -37,7 +37,7 @@ int ioctl(int fd, unsigned long request, ...) {
 """
 with tempfile.TemporaryDirectory() as tmp:
     library = Path(tmp, "device.so")
-    subprocess.run(["cc", "-shared", "-fPIC", "-x", "c", "-", "-o", library],
+    subprocess.run(["c++", "-std=c++23", "-shared", "-fPIC", "-x", "c++", "-", "-o", library],
                    input=stub, text=True, check=True, timeout=15)
     result = subprocess.run([*blockdev, "/dev/null", "/dev/null"],
                             env={**os.environ, "LD_PRELOAD": str(library)},

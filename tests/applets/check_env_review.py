@@ -15,7 +15,8 @@ def check(args, status=0):
         )
 
     reference = run(["env"])
-    actual = run([sys.argv[1], "env"])
+    # Bypass the shell driver, which may add PWD or reorder the environment.
+    actual = run([Path(sys.argv[1]).parent / "bin" / "env"])
     assert reference.returncode == actual.returncode == status, (reference, actual)
     assert (reference.stdout, reference.stderr) == (actual.stdout, actual.stderr), (reference, actual)
 
