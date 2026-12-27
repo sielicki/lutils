@@ -31,6 +31,10 @@ case "$mode" in
         # Reverse order puts native/ ahead of ir/ to expose porting errors
         # early. Response files contain one whitespace-free path per line.
         sort -ru "$@" > objects.list
+        # A separate Linux startup module, never part of an applet's link.
+        if [ "$(uname -s)" = Linux ] && [ -f commands/stdbuf.map ]; then
+            printf '%s\n' native/stdbuf.cpp.o ir/Lutils/Stdbuf/Hook.o >> objects.list
+        fi
         if grep -q '\.cpp\.o$' objects.list; then
             for dialect in c++26 c++2c c++23 c++2b; do
                 if "${CXX:-c++}" "-std=$dialect" -x c++ -E /dev/null >/dev/null 2>&1; then
@@ -48,6 +52,9 @@ case "$mode" in
                     *)
                         set -- "${CC:-cc}" -std=gnu11 -Werror=implicit-function-declaration "${obj%.o}.c" ;;
                 esac
+                case "$obj" in
+                    native/stdbuf.cpp.o|ir/Lutils/Stdbuf/Hook.o) set -- "$@" -fPIC -O2 ;;
+                esac
                 "$@" -Iinclude -DNDEBUG -ffunction-sections -fdata-sections \
                     -c -o "$obj" || exit 255
             done
@@ -57,6 +64,12 @@ case "$mode" in
     link)
         mkdir -p bin
         target=$(uname -s)
+        if [ "$target" = Linux ]; then
+            mkdir -p bin/lib
+            "${CC:-cc}" -shared -Wl,--gc-sections,-z,defs,-z,now,-z,relro \
+                -Wl,--version-script=commands/stdbuf.map -o bin/lib/lutils-stdbuf.so \
+                native/stdbuf.cpp.o ir/Lutils/Stdbuf/Hook.o
+        fi
         for manifest in commands/*.rsp; do
             name=${manifest##*/}
             if [ "$target" = FreeBSD ]; then
@@ -75,6 +88,9 @@ case "$mode" in
         # special '[' entry point and a command with no native bindings.
         set -x
         bin/true
+        if [ "$target" = Linux ]; then
+            bin/stdbuf -o0 bin/true
+        fi
         bin/\[ -f lean-version ']'
         bin/sleep 0
         printf 'one two\n' > input

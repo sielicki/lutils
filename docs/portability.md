@@ -55,6 +55,14 @@ response file separately against the target runtime, Lean libraries and
 their dependencies. A host `lean` executable can generate all the C.
 The target needs the corresponding compilers and compatible libraries.
 
+Linux `stdbuf` also needs a [startup hook](stdbuf.md) next to the executable
+in `lib/lutils-stdbuf.so`. Compile `native/stdbuf.cpp` and
+`ir/Lutils/Stdbuf/Hook.c` with `-fPIC -O2 -ffunction-sections -fdata-sections`.
+Link these two objects separately with the target C compiler using
+`-shared -Wl,--gc-sections,-z,defs,-z,now,-z,relro` and
+`-Wl,--version-script=commands/stdbuf.map`. The hook runs before the child
+enters `main` and depends only on libc.
+
 The [portability workflow](../.github/workflows/c-sources.yml) generates
 C on x86-64 Linux. It uses the [compile and link checks](../tests/c_sources.sh)
 to test several 64-bit targets.
