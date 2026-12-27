@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Alphabet
 import Lutils.Shared.Common
+import Lutils.Shared.ProofGuard
 
 namespace Lutils.BaseEncoding
 
@@ -173,6 +174,8 @@ theorem pack32_roundtrip (a b c d e : UInt8) :
   simp only [Prod.mk.injEq, pack32]
   repeat' constructor
   all_goals unpack_byte
+
+#guard_proofs alphabet_nodup, pack64_roundtrip, pack32_roundtrip
 
 private def encode32 (symbols : Alphabet 5) (input : ByteArray) : ByteArray := Id.run do
   let blocks := (input.size + 4) / 5
