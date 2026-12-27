@@ -247,6 +247,23 @@ def cases(sources: Path, locales: tuple[str, ...] = DEFAULT_LOCALES) -> list[Cas
     return permute_locales(extend_corpus(out), locales)
 
 
+def expected_result(case: Case) -> tuple:
+    """Use the same reference checks in the CI gate and the status report."""
+    if case.expected is not None:
+        return 0, case.expected, b"", fixture_snapshot(case)
+    provider = case.reference or case.family
+    elapsed: list[float] = []
+    result = execute(reference_command(provider, case.util), case, elapsed_out=elapsed)
+    if isinstance(result[0], int) and result[0] < 0:
+        raise RuntimeError(f"reference killed by signal {-result[0]}")
+    if problem := duration_error(case, elapsed[0]):
+        raise RuntimeError(problem)
+    if provider == "procps" and case.util == "uptime" and case.args in (("-s",), ("--since",)):
+        from command_cases.uptime import boot_expectation
+        return boot_expectation(result)
+    return result
+
+
 def compare_case(binary: Path, case: Case, sources: Path) -> tuple[str, str]:
     """Return a mismatch signature and detail. Infrastructure errors cannot be expected."""
     label = f"{case.family}/{case.util}/{case.name} [{case.locale}]"
@@ -254,19 +271,10 @@ def compare_case(binary: Path, case: Case, sources: Path) -> tuple[str, str]:
         source = sources/case.family/case.source
         if not source.is_file() or case.marker not in source.read_text():
             raise RuntimeError(f"{label}: upstream source marker missing")
-    reference_elapsed: list[float] = []
     try:
-        if case.expected is None:
-            expected = execute(reference_command(case.reference or case.family, case.util),
-                               case, elapsed_out=reference_elapsed)
-        else:
-            expected = (0, case.expected, b"", fixture_snapshot(case))
+        expected = expected_result(case)
     except (OSError, RuntimeError) as exc:
         raise RuntimeError(f"{label}: invalid reference: {exc}") from exc
-    if isinstance(expected[0], int) and expected[0] < 0:
-        raise RuntimeError(f"{label}: reference killed by signal {-expected[0]}")
-    if reference_elapsed and (problem := duration_error(case, reference_elapsed[0])):
-        raise RuntimeError(f"{label}: invalid reference: {problem}")
     try:
         actual_elapsed: list[float] = []
         actual = execute([str(binary), case.util], case, elapsed_out=actual_elapsed)

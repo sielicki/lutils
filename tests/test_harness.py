@@ -203,7 +203,6 @@ class HarnessTests(unittest.TestCase):
         with patch("corpus.reference_command", side_effect=RuntimeError("unavailable")):
             with self.assertRaisesRegex(RuntimeError, "invalid reference"):
                 run_cases(Path("unused"), [case], Path("unused"))
-        with patch("report.reference_command", side_effect=RuntimeError("unavailable")):
             with self.assertRaisesRegex(RuntimeError, "unavailable"):
                 check_case(case, Path("unused"))
 

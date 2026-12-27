@@ -17,6 +17,10 @@ Remove the entry when fixing a case. Timeouts, signals and broken references
 always fail. The unfiltered CLI run is strict unless passed
 `--known-failures tests/known-failures.txt`.
 
+For `uptime -s` and `uptime --since`, lutils must print the exact UTC boot
+time from Linux `/proc/stat`. CI also runs procps, which can report the
+following second. It logs that case and rejects any other discrepancy.
+
 To expand a command's reference coverage, add `tests/command_cases/NAME.py`
 (use `bracket.py` for `[`). Define a nonempty `CASES` list of `corpus.Case`
 objects. The loader adds these after baseline selection, so a new test
