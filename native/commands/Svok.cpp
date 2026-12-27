@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "fd.hpp"
-#include <lean/lean.h>
-#include <cstring>
+#include "../ffi.hpp"
 #include <fcntl.h>
 
 // Opening the supervision FIFO for writing detects a reader without
@@ -11,6 +9,5 @@ extern "C" lean_obj_res lu_service_ok(b_lean_obj_arg path) noexcept {
     if (fd) return lean_io_result_mk_ok(lean_box_uint32(0));
     int error = fd.error().code;
     if (error == ENOENT || error == ENXIO) return lean_io_result_mk_ok(lean_box_uint32(100));
-    auto message = lean_mk_string(std::strerror(error));
-    return lean_io_result_mk_error(lean_mk_io_user_error(message));
+    return lutils::io_error(error);
 }
