@@ -296,8 +296,6 @@ def expected_result(case: Case) -> tuple:
     result = execute(reference_command(provider, case.util), case, elapsed_out=elapsed)
     if isinstance(result[0], int) and result[0] < 0:
         raise RuntimeError(f"reference killed by signal {-result[0]}")
-    if provider == "busybox" and b"applet not found" in result[2]:
-        raise RuntimeError(f"BusyBox has no {case.util} applet")
     if problem := duration_error(case, elapsed[0]):
         raise RuntimeError(problem)
     if provider == "procps" and case.util == "uptime" and case.args in (("-s",), ("--since",)):

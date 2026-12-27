@@ -40,6 +40,14 @@ def validate_locale(locale: str) -> None:
         raise RuntimeError(f"locale {locale!r} is unavailable: {probe.stderr.strip()}")
 
 
+@lru_cache(maxsize=None)
+def busybox_applets(binary: Path) -> frozenset[str]:
+    result = subprocess.run([binary, "--list"], capture_output=True, text=True, timeout=10)
+    if result.returncode or not result.stdout:
+        raise RuntimeError(f"cannot list BusyBox applets from {binary}")
+    return frozenset(result.stdout.splitlines())
+
+
 def reference_command(family: str, util: str) -> list[str]:
     if family == "busybox":
         variable = "LUTILS_BUSYBOX_BIN"
@@ -67,7 +75,11 @@ def reference_command(family: str, util: str) -> list[str]:
     binary = Path(directory) / applet
     if not binary.is_file():
         raise RuntimeError(f"reference binary unavailable: {binary}")
-    return [str(binary), util] if family == "busybox" else [str(binary)]
+    if family == "busybox":
+        if util not in busybox_applets(binary):
+            raise RuntimeError(f"BusyBox has no {util} applet")
+        return [str(binary), util]
+    return [str(binary)]
 
 
 def snapshot(work: Path, check_mtimes: tuple[str, ...] = ()) -> tuple:

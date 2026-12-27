@@ -36,9 +36,12 @@ class CommandCasesTests(unittest.TestCase):
         with patch("corpus.validate_locale"):
             self.assertEqual(len(permute_locales([case])), 2)
         with patch.dict("os.environ", LUTILS_BUSYBOX_BIN="/test/bin"), \
-             patch("reference.Path.is_file", return_value=True):
+             patch("reference.Path.is_file", return_value=True), \
+             patch("reference.busybox_applets", return_value={"cat"}):
             self.assertEqual(reference_command(case.reference, case.util),
                              ["/test/bin/busybox", "cat"])
+            with self.assertRaisesRegex(RuntimeError, "no disabled applet"):
+                reference_command("busybox", "disabled")
 
     def test_invalid_modules_fail_loudly(self):
         case = Case("gnu", "split", "partial")
