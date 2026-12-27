@@ -39,10 +39,15 @@ private def parseSortKey (raw : String) : Except String KeySpec := do
     throw "incompatible key options"
   return { start, stop, modifiers }
 
-private def sortSeparator (raw : String) : Option UInt8 :=
-  if raw == "\\0" then some 0
-  else if raw.utf8ByteSize == 1 then some (raw.toUTF8.data.getD 0 0)
-  else none
+private inductive SortParseError where
+  | usage (message : String)
+  | invalidCheck (value : String)
+  | incompatible (flags : String)
+
+private def sortSeparator (raw : String) : Except SortParseError UInt8 :=
+  if raw == "\\0" then .ok 0
+  else if raw.utf8ByteSize == 1 then .ok (raw.toUTF8.data.getD 0 0)
+  else .error (.usage "expected a single-byte separator")
 
 private structure SortOptions where
   reverse : Bool := false
@@ -61,6 +66,11 @@ private structure SortOptions where
   separator : Option UInt8 := none
   keys : List KeySpec := []
   files : List String := []
+
+private def addSortKey (opts : SortOptions) (value : String) : Except SortParseError SortOptions :=
+  match parseSortKey value with
+  | .ok key => .ok { opts with keys := opts.keys ++ [key] }
+  | .error msg => .error (.usage msg)
 
 private def isBlankByte (b : UInt8) : Bool := b == 32 || b == 9
 
@@ -219,6 +229,41 @@ def sortCompare (opts : SortOptions) (a b : ByteArray) : Ordering :=
 def sortedLines (opts : SortOptions) (lines : List ByteArray) : List ByteArray :=
   lines.mergeSort (fun a b => sortCompare opts a b != .gt)
 
+/-- In unique mode the keys must increase strictly, even for different raw lines. -/
+private def inSortOrder (opts : SortOptions) (a b : ByteArray) : Bool :=
+  if opts.unique then keyCompare opts a b == .lt else sortCompare opts a b != .gt
+
+private theorem inSortOrder_iff (opts : SortOptions) (a b : ByteArray) :
+    inSortOrder opts a b = true ↔
+      sortCompare opts a b ≠ .gt ∧ (opts.unique → keyCompare opts a b ≠ .eq) := by
+  cases hu : opts.unique with
+  | false => simp [inSortOrder, hu]
+  | true =>
+    cases hk : keyCompare opts a b <;> simp [inSortOrder, sortCompare, hu, hk]
+
+/-- Report the first offending record and its one-based line number. -/
+private def firstDisorder (opts : SortOptions) (lines : List ByteArray) (lineNo : Nat := 2) :
+    Option (Nat × ByteArray) :=
+  match lines with
+  | prev :: line :: rest =>
+    if inSortOrder opts prev line then firstDisorder opts (line :: rest) (lineNo + 1)
+    else some (lineNo, line)
+  | _ => none
+
+/-- Check mode accepts exactly the files ordered at every adjacent pair,
+with no adjacent equal keys when `-u` is set. -/
+private theorem firstDisorder_none_iff (opts : SortOptions) (lines : List ByteArray) (lineNo : Nat) :
+    firstDisorder opts lines lineNo = none ↔ ∀ p ∈ lines.zip lines.tail,
+      sortCompare opts p.1 p.2 ≠ .gt ∧ (opts.unique → keyCompare opts p.1 p.2 ≠ .eq) := by
+  simp only [← inSortOrder_iff]
+  induction lines generalizing lineNo with
+  | nil => simp [firstDisorder]
+  | cons prev lines ih =>
+    cases lines with
+    | nil => simp [firstDisorder]
+    | cons line rest =>
+      cases h : inSortOrder opts prev line <;> simp [firstDisorder, h, ih]
+
 private def uniquified (opts : SortOptions) (lines : List ByteArray) :
     List ByteArray :=
   (lines.foldl (fun kept line =>
@@ -240,27 +285,15 @@ private def splitSortRecords (data : ByteArray) (zero : Bool) : List ByteArray :
     records := current :: records
   return records.reverse
 
-/-- `sort [OPTION]... [FILE]...`: sort lines of the concatenated inputs.
-Failure exits with status 2, as GNU `sort` does; a failed `-c` check is 1. -/
-def runSort : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "sort [OPTION]... [FILE]..." args then
-    return code
+private def parseSortOptions (args : List String) : Except SortParseError SortOptions := do
   let mut opts : SortOptions := {}
-  let arr := args.toArray
-  let mut i := 0
-  let mut literal := false
-  let tryMsg := s!"Try '{prog} --help' for more information."
-  let failWith (msg : String) : IO UInt32 := do
-    reportError prog msg
-    IO.eprintln tryMsg
-    return exitUsage
-  while i < arr.size do
-    let arg := arr.getD i ""
-    i := i + 1
-    if literal then
-      opts := { opts with files := opts.files ++ [arg] }
-    else if arg == "--" then
-      literal := true
+  let mut remaining := args
+  repeat
+    let arg :: tail := remaining | break
+    remaining := tail
+    if arg == "--" then
+      opts := { opts with files := opts.files ++ remaining }
+      break
     else if arg == "-" || !arg.startsWith "-" then
       opts := { opts with files := opts.files ++ [arg] }
     else if arg.startsWith "--" then
@@ -277,7 +310,7 @@ def runSort : Applet := fun prog args => do
       | "--numeric-sort" => opts := { opts with numeric := true }
       | "--month-sort" =>
           if value.isSome then
-            return ← failWith "option '--month-sort' doesn't allow an argument"
+            throw (.usage "option '--month-sort' doesn't allow an argument")
           opts := { opts with month := true }
       | "--stable" => opts := { opts with stable := true }
       | "--zero-terminated" => opts := { opts with zero := true }
@@ -288,46 +321,29 @@ def runSort : Applet := fun prog args => do
               opts := { opts with check := true, checkQuiet := false }
           | some "quiet" | some "silent" =>
               opts := { opts with check := true, checkQuiet := true }
-          | some bad =>
-              reportError prog s!"invalid argument '{bad}' for '--check'"
-              IO.eprintln "Valid arguments are:"
-              IO.eprintln "  - 'quiet', 'silent'"
-              IO.eprintln "  - 'diagnose-first'"
-              IO.eprintln tryMsg
-              return exitFail
+          | some bad => throw (.invalidCheck bad)
       | "--output" | "--field-separator" | "--key" =>
           let value ← match value with
             | some v => pure v
             | none =>
-                match arr[i]? with
-                | some v => i := i + 1; pure v
-                | none =>
-                    reportError prog s!"option '{name}' requires an argument"
-                    IO.eprintln tryMsg
-                    return exitUsage
+                let v :: rest := remaining | throw (.usage s!"option '{name}' requires an argument")
+                remaining := rest
+                pure v
           if name == "--output" then
             opts := { opts with output := some value }
           else if name == "--field-separator" then
-            let some sep := sortSeparator value | return ← failWith "expected a single-byte separator"
-            opts := { opts with separator := some sep }
+            opts := { opts with separator := some (← sortSeparator value) }
           else
-            match parseSortKey value with
-            | .ok key => opts := { opts with keys := opts.keys ++ [key] }
-            | .error msg => return ← failWith msg
+            opts ← addSortKey opts value
       | "--general-numeric-sort" | "--human-numeric-sort"
       | "--version-sort" | "--random-sort" =>
-          return ← failWith s!"option '{name}' is not yet implemented in lutils"
-      | _ =>
-          reportError prog s!"unrecognized option '{arg}'"
-          IO.eprintln tryMsg
-          return exitUsage
+          throw (.usage s!"option '{name}' is not yet implemented in lutils")
+      | _ => throw (.usage s!"unrecognized option '{arg}'")
     else
-      let chars := (arg.drop 1).toString.toList
-      let mut j := 0
-      let mut consumedNext := false
-      while j < chars.length do
-        let c := chars.getD j ' '
-        j := j + 1
+      let mut chars := (arg.drop 1).toString.toList
+      repeat
+        let c :: more := chars | break
+        chars := more
         match c with
         | 'r' => opts := { opts with reverse := true }
         | 'u' => opts := { opts with unique := true }
@@ -343,39 +359,75 @@ def runSort : Applet := fun prog args => do
         | 'c' => opts := { opts with check := true }
         | 'C' => opts := { opts with check := true, checkQuiet := true }
         | 'o' | 't' | 'k' =>
-            let rest := String.ofList (chars.drop j)
-            let value ←
-              if !rest.isEmpty then pure rest
-              else match arr[i]? with
-                | some v => consumedNext := true; pure v
-                | none =>
-                    reportError prog s!"option requires an argument -- '{c}'"
-                    IO.eprintln tryMsg
-                    return exitUsage
+            let mut value := String.ofList more
+            if more.isEmpty then
+              let v :: rest := remaining | throw (.usage s!"option requires an argument -- '{c}'")
+              remaining := rest
+              value := v
             if c == 'o' then
               opts := { opts with output := some value }
             else if c == 't' then
-              let some sep := sortSeparator value | return ← failWith "expected a single-byte separator"
-              opts := { opts with separator := some sep }
+              opts := { opts with separator := some (← sortSeparator value) }
             else
-              match parseSortKey value with
-              | .ok key => opts := { opts with keys := opts.keys ++ [key] }
-              | .error msg => return ← failWith msg
-            j := chars.length
+              opts ← addSortKey opts value
+            break
         | 'g' | 'h' | 'V' | 'R' =>
-            return ← failWith s!"option '-{c}' is not yet implemented in lutils"
-        | _ =>
-            reportError prog s!"invalid option -- '{c}'"
-            IO.eprintln tryMsg
-            return exitUsage
-      if consumedNext then i := i + 1
+            throw (.usage s!"option '-{c}' is not yet implemented in lutils")
+        | _ => throw (.usage s!"invalid option -- '{c}'")
   if opts.month && (opts.numeric || opts.dictionaryOrder || opts.ignoreNonprinting) then
     let flags := (if opts.dictionaryOrder then "d" else "") ++
       (if opts.ignoreCase then "f" else "") ++
       (if opts.ignoreNonprinting && !opts.dictionaryOrder then "i" else "") ++
       "M" ++ (if opts.numeric then "n" else "")
-    reportError prog s!"options '-{flags}' are incompatible"
-    return exitUsage
+    throw (.incompatible flags)
+  return opts
+
+private def renderSorted (opts : SortOptions) (lines : List ByteArray) : ByteArray :=
+  let delim : UInt8 := if opts.zero then 0 else 10
+  let sorted := sortedLines opts lines
+  let result := if opts.unique then uniquified opts sorted else sorted
+  result.foldl (fun (acc : ByteArray) line => (acc.fastAppend line).push delim) ByteArray.empty
+
+#guard firstDisorder { numeric := true } ["1".toUTF8, "01".toUTF8] == some (2, "01".toUTF8)
+#guard firstDisorder { numeric := true, stable := true } ["1".toUTF8, "01".toUTF8] == none
+#guard match parseSortOptions ["-Cut:", "--key", "2,2n"] with
+  | .ok opts => opts.check && opts.checkQuiet &&
+    firstDisorder opts ["x:1".toUTF8, "a:02".toUTF8, "b:2".toUTF8, "c:0".toUTF8] ==
+      some (3, "b:2".toUTF8)
+  | .error _ => false
+#guard match parseSortOptions ["-uz", "--field-separator=,", "-k1,1", "--", "-r"] with
+  | .ok opts => opts.files == ["-r"] &&
+    renderSorted opts ["b,z".toUTF8, "a,y".toUTF8, "b,a".toUTF8] == "a,y\x00b,z\x00".toUTF8
+  | .error _ => false
+#guard match parseSortOptions ["--check=wrong"] with
+  | .error (.invalidCheck "wrong") => true
+  | _ => false
+#guard match parseSortOptions ["-iMn"] with
+  | .error (.incompatible "iMn") => true
+  | _ => false
+
+/-- `sort [OPTION]... [FILE]...`: sort lines of the concatenated inputs.
+Failure exits with status 2, as GNU `sort` does. A failed `-c` check is 1. -/
+def runSort : Applet := fun prog args => do
+  if let some code ← handleMetaFlags prog "sort [OPTION]... [FILE]..." args then
+    return code
+  let tryMsg := s!"Try '{prog} --help' for more information."
+  let opts ← match parseSortOptions args with
+    | .ok opts => pure opts
+    | .error (.usage msg) =>
+      reportError prog msg
+      IO.eprintln tryMsg
+      return exitUsage
+    | .error (.invalidCheck bad) =>
+      reportError prog s!"invalid argument '{bad}' for '--check'"
+      IO.eprintln "Valid arguments are:"
+      IO.eprintln "  - 'quiet', 'silent'"
+      IO.eprintln "  - 'diagnose-first'"
+      IO.eprintln tryMsg
+      return exitFail
+    | .error (.incompatible flags) =>
+      reportError prog s!"options '-{flags}' are incompatible"
+      return exitUsage
   -- Read every input first, so `-o` may name an input file.
   let mut inputs : List (String × List ByteArray) := []
   for file in operandsOrStdin opts.files do
@@ -385,31 +437,15 @@ def runSort : Applet := fun prog args => do
     catch e =>
       reportError prog s!"cannot read: {file}: {describeError e}"
       return exitUsage
-  let delim : UInt8 := if opts.zero then 0 else 10
   if opts.check then
     for (file, lines) in inputs do
-      let mut previous : Option ByteArray := none
-      let mut lineNo := 0
-      for line in lines do
-        lineNo := lineNo + 1
-        match previous with
-        | some prev =>
-            let disordered := sortCompare opts prev line == .gt ||
-              (opts.unique && keyCompare opts prev line == .eq)
-            if disordered then
-              if !opts.checkQuiet then
-                let stderr ← IO.getStderr
-                stderr.write (s!"{prog}: {file}:{lineNo}: disorder: ".toUTF8 ++
-                  line ++ "\n".toUTF8)
-              return exitFail
-        | none => pure ()
-        previous := some line
+      if let some (lineNo, line) := firstDisorder opts lines then
+        if !opts.checkQuiet then
+          let stderr ← IO.getStderr
+          stderr.write (s!"{prog}: {file}:{lineNo}: disorder: ".toUTF8 ++ line ++ "\n".toUTF8)
+        return exitFail
     return exitOk
-  let allLines := inputs.foldl (fun acc (_, lines) => acc ++ lines) []
-  let sorted := sortedLines opts allLines
-  let result := if opts.unique then uniquified opts sorted else sorted
-  let rendered := result.foldl (fun (acc : ByteArray) line => (acc.fastAppend line).push delim)
-    ByteArray.empty
+  let rendered := renderSorted opts (inputs.flatMap (·.2))
   try
     match opts.output with
     | some path => IO.FS.writeBinFile path rendered

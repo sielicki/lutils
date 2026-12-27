@@ -45,17 +45,42 @@ private def grepClassBytes : List UInt8 → List UInt8
     else a :: grepClassBytes (dash :: b :: rest)
   | bytes => bytes
 
-private def grepBracket (bytes : List UInt8) : Except String (GrepAtom × List UInt8) :=
-  let (inverted, bytes) := match bytes with
-    | 94 :: rest => (true, rest)
-    | rest => (false, rest)
-  let (body, tail) := bytes.span (· != 93)
-  match tail with
-  | [] => .error "Unmatched ["
-  | _ :: rest => .ok (.bracket (grepClassBytes body) inverted, rest)
+/-- Scanning a character class partitions the input without losing bytes. -/
+theorem grepClass_span (bytes : List UInt8) :
+    let parts := bytes.span (· != 93)
+    parts.1 ++ parts.2 = bytes := by
+  let p := fun b : UInt8 => b != 93
+  have loop (xs acc : List UInt8) :
+      (List.span.loop p xs acc).1 ++ (List.span.loop p xs acc).2 = acc.reverse ++ xs := by
+    induction xs generalizing acc with
+    | nil => simp [List.span.loop]
+    | cons x xs ih =>
+      cases h : p x <;> simp [List.span.loop, h, ih]
+  simpa [List.span, p] using loop bytes []
+
+/-- A successful class consumes at least its closing bracket. -/
+private def grepBracket (bytes : List UInt8) :
+    Except String (GrepAtom × {tail : List UInt8 // tail.length < bytes.length}) :=
+  let inverted := bytes.head? == some 94
+  let body := if inverted then bytes.drop 1 else bytes
+  match h : body.span (· != 93) with
+  | (_, []) => .error "Unmatched ["
+  | (members, _ :: rest) =>
+    have shorter : rest.length < bytes.length := by
+      have size := congrArg List.length (grepClass_span body)
+      rw [h] at size
+      simp only [List.length_append, List.length_cons] at size
+      have : body.length ≤ bytes.length := by unfold body; split <;> simp
+      omega
+    .ok (.bracket (grepClassBytes members) inverted, ⟨rest, shorter⟩)
+
+private def setRepeat (reversed : List GrepPiece) (repetition : GrepRepeat) : List GrepPiece :=
+  match reversed with
+  | [] => [⟨.literal 42, .once⟩]
+  | piece :: tail => { piece with repetition } :: tail
 
 /-- Parse the supported single-branch BRE/ERE operators into a typed program. -/
-partial def grepCompileRegex (extended : Bool) (pattern : ByteArray) : Except String GrepRegex := do
+def grepCompileRegex (extended : Bool) (pattern : ByteArray) : Except String GrepRegex := do
   let bytes := pattern.toList
   let (startAnchor, bytes) := match bytes with
     | 94 :: rest => (true, rest)
@@ -69,23 +94,24 @@ where
     | [] => .ok reversed
     | 92 :: escaped :: rest =>
       if !extended && (escaped == 43 || escaped == 63) then
-        setRepeat reversed (if escaped == 43 then .some else .optional) rest
+        go (setRepeat reversed (if escaped == 43 then .some else .optional)) rest
       else if (!extended && (escaped == 40 || escaped == 41 || escaped == 124 ||
           escaped == 123 || (49 ≤ escaped.toNat && escaped.toNat ≤ 57))) ||
           (extended && 49 ≤ escaped.toNat && escaped.toNat ≤ 57) then
         .error "unsupported regular expression construct"
       else go (⟨.literal escaped, .once⟩ :: reversed) rest
     | [92] => go (⟨.literal 92, .once⟩ :: reversed) []
-    | 91 :: rest => do
-      let (atom, tail) ← grepBracket rest
-      go (⟨atom, .once⟩ :: reversed) tail
+    | 91 :: rest =>
+      match grepBracket rest with
+      | .error msg => .error msg
+      | .ok (atom, ⟨tail, _⟩) => go (⟨atom, .once⟩ :: reversed) tail
     | 46 :: rest => go (⟨.any, .once⟩ :: reversed) rest
-    | 42 :: rest => setRepeat reversed .many rest
+    | 42 :: rest => go (setRepeat reversed .many) rest
     | 43 :: rest =>
-      if extended then setRepeat reversed .some rest
+      if extended then go (setRepeat reversed .some) rest
       else go (⟨.literal 43, .once⟩ :: reversed) rest
     | 63 :: rest =>
-      if extended then setRepeat reversed .optional rest
+      if extended then go (setRepeat reversed .optional) rest
       else go (⟨.literal 63, .once⟩ :: reversed) rest
     | byte :: rest =>
       if extended && (byte == 40 || byte == 41 || byte == 124 || byte == 123) then
@@ -95,11 +121,8 @@ where
       else if extended && byte == 36 then
         go (⟨.finish, .once⟩ :: reversed) rest
       else go (⟨.literal byte, .once⟩ :: reversed) rest
-  setRepeat (reversed : List GrepPiece) (repetition : GrepRepeat) (rest : List UInt8) :
-      Except String (List GrepPiece) :=
-    match reversed with
-    | [] => go (⟨.literal 42, .once⟩ :: reversed) rest
-    | piece :: tail => go ({ piece with repetition := repetition } :: tail) rest
+  termination_by bytes => bytes.length
+  decreasing_by all_goals simp <;> omega
 
 /-- File filters are anchored shell globs, independently of the syntax
 chosen for matching input records. -/
@@ -122,7 +145,7 @@ def grepCompileGlob (pattern : String) : GrepRegex := Id.run do
       match grepBracket cls with
       | .ok (atom, more) =>
         pieces := ⟨atom, .once⟩ :: pieces
-        rest := more
+        rest := more.val
       | .error _ =>
         pieces := ⟨.literal 91, .once⟩ :: pieces
         rest := tail
@@ -187,6 +210,17 @@ def GrepRegex.findPositive (regex : GrepRegex) (line : ByteArray)
             grepMatchPieces regex.pieces (line.extract 0 stop) start true then
           return some (start, stop)
   return none
+
+#guard match grepCompileRegex true "^[a-c]+[^x]$".toUTF8 with
+  | .ok regex => regex.matches "abc!".toUTF8 && !regex.matches "abcx".toUTF8
+  | .error _ => false
+#guard match grepCompileRegex false "^[a-c]\\+d$".toUTF8 with
+  | .ok regex => regex.matches "bad".toUTF8 && !regex.matches "d".toUTF8
+  | .error _ => false
+#guard match grepCompileRegex true "[a-z][^".toUTF8 with
+  | .error msg => msg == "Unmatched ["
+  | .ok _ => false
+#guard (grepCompileGlob "[!a]x").matches "bx".toUTF8
 
 theorem grepMatchPieces_empty (line : ByteArray) (offset : Nat) :
     grepMatchPieces [] line offset false = true := by

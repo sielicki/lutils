@@ -2,56 +2,112 @@
 import Lutils.Shared.TextApplet
 
 namespace Lutils
+namespace Ar
 
-private def arString (bytes : ByteArray) : IO String := do
-  let some name := String.fromUTF8? bytes | throw (IO.userError "invalid archive text")
-  return name
+private def text (bytes : ByteArray) : Except String String := do
+  let some s := String.fromUTF8? bytes | throw "invalid archive text"
+  return s
 
-/-- Read ordinary System V archives and GNU and BSD long member names. -/
-def foldAr {α : Type} (bytes : ByteArray) (init : α)
+private def firstOffset (bytes : ByteArray) : Except String Nat :=
+  let magic := "!<arch>\n".toUTF8
+  if bytes.extract 0 magic.size == magic then .ok magic.size else .error "invalid archive"
+
+/-- A 60-byte header precedes each payload. Odd lengths require a padding byte. -/
+def nextOffset (pos size : Nat) : Nat := pos + 60 + size + size % 2
+
+structure Frame (bytes : ByteArray) (pos : Nat) where
+  field : String
+  size : Nat
+  fits : nextOffset pos size ≤ bytes.size
+
+def Frame.payload {bytes : ByteArray} {pos : Nat} (frame : Frame bytes pos) : ByteArray :=
+  bytes.extract (pos + 60) (pos + 60 + frame.size)
+
+/-- The cursor advances even for empty members, preserves alignment and skips
+padding without exposing it to the name decoder or the output stream. -/
+theorem Frame.bounds {bytes : ByteArray} {pos : Nat} (frame : Frame bytes pos) :
+    pos < nextOffset pos frame.size ∧ nextOffset pos frame.size % 2 = pos % 2 ∧
+      frame.payload.size = frame.size := by
+  have fits := frame.fits
+  rw [Frame.payload, ByteArray.size_extract]
+  unfold nextOffset at fits ⊢
+  omega
+
+def parseFrame (bytes : ByteArray) (pos : Nat) : Except String (Frame bytes pos) := do
+  if pos + 60 > bytes.size || bytes.extract (pos + 58) (pos + 60) != "`\n".toUTF8 then
+    throw "invalid member header"
+  -- The fixed-width field is padded on the right. Leading spaces are data.
+  let field := ((← text (bytes.extract pos (pos + 16))).dropEndWhile (· == ' ')).copy
+  let size ← TextApplet.parseNatural (← text (bytes.extract (pos + 48) (pos + 58))).trimAscii.copy
+  if fits : nextOffset pos size ≤ bytes.size then return ⟨field, size, fits⟩
+  else throw "truncated member"
+
+private def tableName (table : ByteArray) (offset : Nat) : Except String String := do
+  if offset >= table.size then throw "bad string table offset"
+  for h : stop in [offset:table.size] do
+    if table[stop] == 10 then return ← text (table.extract offset stop)
+  throw "unterminated member name"
+
+/-- Decode System V, GNU and BSD names, returning the current string table
+and an optional file. Symbol indexes and the table itself produce no file. -/
+def Frame.decode {bytes : ByteArray} {pos : Nat} (frame : Frame bytes pos) (table : ByteArray) :
+    Except String (ByteArray × Option (String × ByteArray)) := do
+  let field := frame.field
+  if field == "/" || field == "/SYM64/" then return (table, none)
+  if field == "//" then return (frame.payload, none)
+  let mut name := field
+  let mut payload := frame.payload
+  if field.startsWith "/" then
+    name ← tableName table (← TextApplet.parseNatural (field.drop 1).copy)
+  else if field.startsWith "#1/" then
+    let len ← TextApplet.parseNatural (field.drop 3).copy
+    if len > frame.size then throw "truncated member name"
+    name ← text (ByteArray.mk ((payload.extract 0 len).toList.takeWhile (· != 0)).toArray)
+    payload := payload.extract len frame.size
+  if name.endsWith "/" then name := (name.dropEnd 1).copy
+  if name.isEmpty then throw "empty member name"
+  if ["__.SYMDEF", "__.SYMDEF SORTED", "__.SYMDEF_64", "__.SYMDEF_64 SORTED"].contains name then
+    return (table, none)
+  return (table, some (name, payload))
+
+private def oddMember :=
+  ("#1/2" ++ TextApplet.spaces 44 ++ "3" ++ TextApplet.spaces 9 ++ "`\nxyZ").toUTF8
+
+#guard (firstOffset "!<arch>\n".toUTF8).toOption == some 8
+#guard (firstOffset "!<arch>".toUTF8).toOption.isNone
+#guard match parseFrame oddMember 0 with
+  | .error msg => msg == "truncated member"
+  | _ => false
+#guard ((parseFrame (oddMember.push 10) 0).bind (·.decode ByteArray.empty)).toOption ==
+  some (ByteArray.empty, some ("xy", "Z".toUTF8))
+#guard (tableName "a/\nlong/\n".toUTF8 3).toOption == some "long/"
+#guard (tableName "name".toUTF8 0).toOption.isNone
+
+/-- Visit decoded files in archive order without collecting their payloads. -/
+def foldMembers {α : Type} (bytes : ByteArray) (init : α)
     (visit : α → String → ByteArray → IO α) : IO α := do
-  unless bytes.extract 0 8 == "!<arch>\n".toUTF8 do throw (IO.userError "invalid archive")
-  let mut table := ByteArray.empty
-  let mut pos := 8
-  let mut acc := init
-  while pos < bytes.size do
-    if pos + 60 > bytes.size || bytes.extract (pos + 58) (pos + 60) != "`\n".toUTF8 then
-      throw (IO.userError "invalid member header")
-    -- The fixed-width field is padded on the right. Leading spaces are data.
-    let field := ((← arString (bytes.extract pos (pos + 16))).dropEndWhile (· == ' ')).copy
-    let size ← TextApplet.natural (← arString (bytes.extract (pos + 48) (pos + 58))).trimAscii.copy
-    let start := pos + 60
-    pos := start + size + size % 2
-    if pos > bytes.size then throw (IO.userError "truncated member")
-    let mut payload := bytes.extract start (start + size)
-    if field == "/" || field == "/SYM64/" then continue
-    if field == "//" then
-      table := payload
-      continue
-    let mut name := field
-    if field.startsWith "/" then
-      let offset ← TextApplet.natural (field.drop 1).copy
-      if offset >= table.size then throw (IO.userError "bad string table offset")
-      let mut stop := offset
-      while stop < table.size && table[stop]! != 10 do stop := stop + 1
-      if stop == table.size then throw (IO.userError "unterminated member name")
-      name ← arString (table.extract offset stop)
-    else if field.startsWith "#1/" then
-      let len ← TextApplet.natural (field.drop 3).copy
-      if len > size then throw (IO.userError "truncated member name")
-      name ← arString (ByteArray.mk ((payload.extract 0 len).toList.takeWhile (· != 0)).toArray)
-      payload := payload.extract len size
-    if name.endsWith "/" then name := (name.dropEnd 1).copy
-    if name.isEmpty then throw (IO.userError "empty member name")
-    if ["__.SYMDEF", "__.SYMDEF SORTED", "__.SYMDEF_64", "__.SYMDEF_64 SORTED"].contains name then
-      continue
-    acc ← visit acc name payload
-  return acc
+  go (← IO.ofExcept (firstOffset bytes)) ByteArray.empty init
+where
+  go (pos : Nat) (table : ByteArray) (acc : α) : IO α :=
+    if _more : pos < bytes.size then do
+      let frame ← IO.ofExcept (parseFrame bytes pos)
+      let (table, file) ← IO.ofExcept (frame.decode table)
+      let acc ← match file with
+        | some (name, payload) => visit acc name payload
+        | none => pure acc
+      go (nextOffset pos frame.size) table acc
+    else pure acc
+  termination_by bytes.size - pos
+  decreasing_by
+    have := (Frame.bounds frame).1
+    omega
+
+end Ar
 
 def runAr : Applet := TextApplet.run "ar t|p ARCHIVE [FILE]..." fun args => do
   let action :: archive :: names := args | throw (IO.userError "missing operation or archive")
   unless ["t", "p", "-t", "-p"].contains action do throw (IO.userError "expected t or p")
-  let missing ← foldAr (← readOperandBytes archive) names fun missing name payload => do
+  let missing ← Ar.foldMembers (← readOperandBytes archive) names fun missing name payload => do
     if !names.isEmpty && !names.contains name then return missing
     if action.endsWith "t" then IO.println name else writeStdout payload
     return missing.filter (· != name)

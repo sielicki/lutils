@@ -9,7 +9,7 @@ private structure DebParts where
   archive : Option ByteArray := none
 
 private def debArchive (bytes : ByteArray) (part : String) : IO ByteArray := do
-  let result ← foldAr bytes ({} : DebParts) fun parts name payload => do
+  let result ← Ar.foldMembers bytes ({} : DebParts) fun parts name payload => do
     if !parts.version then
       unless name == "debian-binary" && payload == "2.0\n".toUTF8 do
         throw (IO.userError "expected Debian package version 2.0")
@@ -29,7 +29,7 @@ def runDpkgDeb : Applet := TextApplet.run "dpkg-deb -f|--ctrl-tarfile|--fsys-tar
   let part := if action == "--fsys-tarfile" then "data.tar" else "control.tar"
   let data ← debArchive (← readOperandBytes path) part
   if action == "-f" || action == "--field" then
-    readTar { action := 'x', stdout := true, names := ["control"] } data (exactFile := true)
+    Tar.printFile data "control"
   else
     writeStdout data
   return exitOk
