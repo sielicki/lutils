@@ -16,12 +16,14 @@ bazel build --config=static //:true //:cat --execution_log_json_file="$scratch/s
 jq -es 'map(select(.mnemonic | test("^(Lean|Cpp)")) | .mnemonic) ==
         ["LeanStaticLink", "LeanStaticLink"]' "$scratch/switch.json"
 bazel build --config=static //:applets
-stat -c '%s %n' bazel-bin/bin/* | sort -nr > "$scratch/sizes"
+bazel cquery --config=static //:applet_executables --output=files > "$scratch/executables"
+mapfile -t commands < "$scratch/executables"
+stat -c '%s %n' "${commands[@]}" | sort -nr > "$scratch/sizes"
 head -15 "$scratch/sizes"
 awk '{counts[int($1/1000000)]++} END {for (i in counts) print i " MB", counts[i]}' "$scratch/sizes" | sort -n
 python3 tests/standalone.py --static
 sh tests/portable.sh
-find bazel-bin/bin -maxdepth 1 -type f -exec readelf -lWd {} + > "$scratch/elf"
+readelf -lWd "${commands[@]}" > "$scratch/elf"
 grep -q 'File: .*/cat$' "$scratch/elf"
 if grep -E 'INTERP|NEEDED' "$scratch/elf"; then
     echo "Static applets must not require an ELF loader or dynamic libraries" >&2

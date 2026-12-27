@@ -2,7 +2,7 @@
 """Link the applet object closure with the static Linux runtime and system libc."""
 
 def link_static(ctx, objects, exe):
-    """Link only. Ordinary and static targets share the very same object actions."""
+    """Share object actions with ordinary binaries and change only the link."""
     archives = ctx.attr._archives[DefaultInfo].files
     sdk = ctx.file._clang.dirname.removesuffix("/bin")
     args = ctx.actions.args()
