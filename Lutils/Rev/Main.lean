@@ -74,9 +74,9 @@ theorem step_append (sep : UInt8) (pending a b : ByteArray) :
   have commute (acc : ByteArray × ByteArray) (x : UInt8) :
       emit sep (prepend acc) x = prepend (emit sep acc x) := by
     by_cases h : x = sep
-    · simp only [emit, prepend, if_pos h, ← ByteArray.append_toByteArray_singleton,
+    · simp only [emit, prepend, ite_eq_left h, ← ByteArray.append_toByteArray_singleton,
         ByteArray.append_assoc]
-    · simp only [emit, prepend, if_neg h]
+    · simp only [emit, prepend, ite_eq_right h]
   simp only [foldBytes_eq_foldl]
   simpa only [prepend, ByteArray.append_empty] using
     List.foldl_hom prepend (g₁ := emit sep) (g₂ := emit sep)
