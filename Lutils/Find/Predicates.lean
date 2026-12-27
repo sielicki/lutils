@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Glob
 import Lutils.Shared.Path
 import Lutils.Shared.Regex
 
@@ -25,8 +26,6 @@ def targetMetadata (path : FilePath) : IO IO.FS.Metadata := do
   | .error (.noFileOrDirectory ..) | .error (.inappropriateType _ 20 _) => path.symlinkMetadata
   | .error e => throw e
 
-@[extern "lu_find_glob"] private opaque glob (pattern path : @& String)
-    (insensitive : Bool) : IO Bool
 @[extern "lu_readlink"] private opaque linkBytes (path : @& String) : IO ByteArray
 
 @[extern "lu_find_access"] private opaque accessible (path : @& String) (mode : UInt8) : IO Bool
@@ -62,17 +61,21 @@ private def emacsPattern (raw : String) : String := Id.run do
 def patternTest (op raw : String) (extended : Bool) : IO Test := do
   let insensitive := op.startsWith "-i"
   if op.endsWith "lname" then
+    let pattern := Glob.compile raw insensitive
     return fun e => do
       if e.md.type != .symlink then return false
       let some target := String.fromUTF8? (← linkBytes e.path.toString)
         | throw (IO.userError "expected UTF-8 link target")
-      glob raw target insensitive
+      return pattern.matches target.toUTF8
   if op.endsWith "regex" then
     let pattern := if extended then raw else emacsPattern raw
     let regex ← IO.ofExcept (PosixRegex.compile pattern true insensitive)
     return fun e => pure (regex.matches e.path.toString.toUTF8)
   let full := op.endsWith "path" || op.endsWith "wholename"
-  return fun e => glob raw (if full then e.path.toString else baseNameOf e.path.toString) insensitive
+  let pattern := Glob.compile raw insensitive
+  return fun e =>
+    let name := if full then e.path.toString else baseNameOf e.path.toString
+    pure (pattern.matches name.toUTF8)
 
 def kindTest (raw : String) (alternate : Bool) : IO Test := do
   let kinds ← (raw.splitOn ",").mapM fun s => do

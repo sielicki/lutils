@@ -1,11 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Cli
+import Lutils.Shared.Glob
 import Lutils.Shared.TextApplet
 
 namespace Lutils
-
-@[extern "lu_cpio_glob"] private opaque cpioMatch (pattern : @& String)
-    (nulName : @& ByteArray) : IO Bool
 
 private def cpioRead (input : IO.FS.Stream) (count : Nat) : IO ByteArray := do
   let mut bytes := ByteArray.empty
@@ -113,6 +111,7 @@ end Cpio
 open Cpio in
 def runCpio : Applet := TextApplet.run "cpio (-t | -i --to-stdout) [--quiet] [-F FILE] [PATTERN]..." fun args => do
   let opts ← IO.ofExcept (options args)
+  let patterns := opts.patterns.map fun raw => Glob.compile raw
   let input ← if opts.source == "-" then IO.getStdin
     else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk opts.source .read
   let stdout ← IO.getStdout
@@ -122,10 +121,7 @@ def runCpio : Applet := TextApplet.run "cpio (-t | -i --to-stdout) [--quiet] [-F
     let name ← IO.ofExcept (parseName (← cpioRead input header.nameSize))
     offset ← skipPadding input offset (headerSize + header.nameSize)
     if ← IO.ofExcept (header.isTrailer name) then break
-    let selected ← if opts.patterns.isEmpty then pure true
-      else
-        let nulName := name.push 0
-        opts.patterns.anyM (fun pat => cpioMatch pat nulName)
+    let selected := patterns.isEmpty || patterns.any (fun pat => pat.matches name)
     if selected && opts.listing then
       -- Render only the display name. Pattern matching and payloads stay byte-exact.
       let display := (decodeLossy name).map fun c =>
