@@ -7,7 +7,7 @@ private def statTime (time : IO.FS.SystemTime) : String :=
   let day := Std.Time.PlainDate.ofEpochDay (.ofInt (time.sec / 86400))
   let two := fun n : Nat => padLeft 2 '0' (toString n)
   let date := padLeft 4 '0' (toString day.year.toInt) ++ "-" ++
-    two day.month.val ++ "-" ++ two day.day.val
+    padLeft 2 '0' (toString day.month.val) ++ "-" ++ padLeft 2 '0' (toString day.day.val)
   let sec := (time.sec % 86400).toNat
   let clock := two (sec / 3600) ++ ":" ++ two (sec / 60 % 60) ++ ":" ++ two (sec % 60)
   date ++ " " ++ clock ++ "." ++ padLeft 9 '0' (toString time.nsec) ++ " +0000"
