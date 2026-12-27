@@ -4,7 +4,7 @@ Usage: chacl -l FILE... | chacl -R FILE... | chacl ACL FILE...
 List access and default ACLs, remove extended access entries, or replace access ACLs.
 -/
 import Batteries.Data.Except
-import Lutils.Shared.Posix
+import Lutils.Shared.Acl
 
 namespace Lutils
 
@@ -58,16 +58,15 @@ private def parseChacl (args : List String) : Except String (AclMode × List Str
   .ok (.replace "u::rw-,g::r--,o::---", ["-f"])
 
 -- The mode's group bits reflect the mask, so keep the actual owning-group entry.
-private def isBaseEntry (line : String) : Bool :=
-  line.startsWith "user::" || line.startsWith "group::" || line.startsWith "other::"
+private def isBaseEntry (entry : Acl.Entry Nat) : Bool := entry.tag.base
 
-private def baseAcl (lines : List String) : Except String String :=
-  let base := lines.filter isBaseEntry
-  if base.length == 3 then .ok ("\n".intercalate base)
+private def baseAcl (entries : Acl.Entries) : Except String Acl.Entries :=
+  let base := entries.filter isBaseEntry
+  if base.length == 3 then .ok base
   else .error "incomplete access ACL"
 
 /-- An extended entry anywhere in the ACL changes neither the replacement nor its validity. -/
-private theorem baseAcl_skip (before after : List String) (entry : String)
+private theorem baseAcl_skip (before after : Acl.Entries) (entry : Acl.Entry Nat)
     (h : isBaseEntry entry = false) :
     baseAcl (before ++ entry :: after) = baseAcl (before ++ after) := by
   have skip : (entry :: after).filter isBaseEntry = after.filter isBaseEntry := by
@@ -76,14 +75,12 @@ private theorem baseAcl_skip (before after : List String) (entry : String)
   unfold baseAcl
   rw [List.filter_append, skip, List.filter_append]
 
-#guard baseAcl ["user::rwx", "user:0:r--", "group::r-x", "mask::r--", "other::---"] =
-  .ok "user::rwx\ngroup::r-x\nother::---"
-#guard baseAcl ["user::rwx", "mask::r--", "other::---"] = .error "incomplete access ACL"
-
-@[extern "lu_chacl_text"] private opaque shortAcl (path : @& String) (isDefault : Bool) : IO String
+#guard baseAcl [⟨.owner, 7⟩, ⟨.user 0, 4⟩, ⟨.owningGroup, 5⟩, ⟨.mask, 4⟩, ⟨.other, 0⟩] =
+  .ok (Acl.fromMode 0o750)
+#guard baseAcl [⟨.owner, 7⟩, ⟨.mask, 4⟩, ⟨.other, 0⟩] = .error "incomplete access ACL"
 
 private def readShortAcl (path : String) (isDefault : Bool) : IO String := do
-  try shortAcl path isDefault
+  try Acl.text path true isDefault
   catch e =>
     let kind := if isDefault then "default" else "access"
     invalid s!"cannot get {kind} ACL on '{path}': {describeError e}"
@@ -102,9 +99,8 @@ private def listAcls (prog : String) (paths : List String) : IO UInt32 := do
   return failed
 
 private def removeExtendedAcl (path : String) : IO Unit := do
-  let lines := (← accessAcl path "").splitOn "\n"
-  let spec ← IO.ofExcept (baseAcl lines)
-  discard (accessAcl path spec)
+  let entries ← Acl.read path
+  Acl.write path (← IO.ofExcept (baseAcl entries))
 
 private def editAcls (prog : String) (paths : List String) (edit : String → IO Unit) : IO UInt32 := do
   for path in paths do
@@ -123,7 +119,7 @@ def runChacl : Applet := fun prog args => do
     return exitFail
   | .ok (.list, paths) => listAcls prog paths
   | .ok (.remove, paths) => editAcls prog paths removeExtendedAcl
-  | .ok (.replace spec, paths) => editAcls prog paths fun path => discard (accessAcl path spec)
+  | .ok (.replace spec, paths) => editAcls prog paths fun path => Acl.replaceAccess path spec
 
 /-- Standalone entry point for `chacl`. -/
 abbrev ChaclApplet := AppletTag "chacl" runChacl
