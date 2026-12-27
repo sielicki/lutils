@@ -11,6 +11,7 @@ import Lutils.Shared.Acl.Entries
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
 import Lutils.Shared.Dhcp.Field
+import Lutils.Shared.Dhcp.Packet
 import Lutils.Shared.Dhcp.Wire
 import Lutils.Shared.Mode
 import Lutils.Shared.Posix
@@ -32,6 +33,10 @@ open scoped Lutils
   Lutils.Dhcp.Step.truncated, Lutils.Dhcp.Field.body_bound, Lutils.Dhcp.Field.size,
   Lutils.Dhcp.Field.scan_encode, Lutils.Dhcp.Field.roundtrip, Lutils.Dhcp.Field.scan_lossless,
   Lutils.Dhcp.Field.parse_iff, Lutils.Dhcp.Field.terminated
+#guard_proofs Lutils.Dhcp.Packet.roundtrip, Lutils.Dhcp.Packet.parse_iff, Lutils.Dhcp.Packet.injective,
+  Lutils.Dhcp.Packet.size, Lutils.Dhcp.Packet.minimum, Lutils.Dhcp.Packet.wrong_cookie,
+  Lutils.Dhcp.payload_append, Lutils.Dhcp.payload_other, Lutils.Dhcp.fragment_roundtrip,
+  Lutils.Dhcp.lookup_fragment, Lutils.Dhcp.Aggregate.order, Lutils.Dhcp.Packet.plain
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
