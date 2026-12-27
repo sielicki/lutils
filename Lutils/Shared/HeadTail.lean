@@ -297,7 +297,7 @@ private def prepareHeadTail (kind : HeadTailKind) (opts : HeadTailOpts) (path : 
   | .head, .lines (.plain n) | .head, .lines (.plus n) =>
       preparePrefix path n (some (if opts.zeroTerminated then 0 else 10))
   | .tail, .bytes (.plus n) | .tail, .lines (.plus n) =>
-      let readChunk ← operandChunkReader path ⟨8 * 1024, by native_decide⟩
+      let readChunk ← operandChunkReader path .eightKiB
       let delimiter : Option UInt8 := match opts.mode with
         | .bytes _ => none
         | .lines _ => some (if opts.zeroTerminated then 0 else 10)

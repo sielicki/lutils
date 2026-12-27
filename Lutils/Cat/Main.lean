@@ -143,7 +143,7 @@ def runCat : Applet := fun prog args => do
   let opts : CatOptions := ⟨numbering, squeeze, showEnds, showTabs, showNonprinting⟩
   let mut status := exitOk
   let mut state : CatState := {}
-  let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
+  let chunk : ByteChunkSize := .sixtyFourKiB
   for file in operandsOrStdin files do
     try
       let input ← catOpen file
