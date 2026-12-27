@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Isolated execution and snapshots shared by conformance and mutation checks."""
 
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import os
 from pathlib import Path
 import re
 import selectors
+import socket
 import stat
 import subprocess
 import tempfile
@@ -157,9 +160,37 @@ def fixture_snapshot(case) -> tuple:
         return snapshot(work, case.check_mtimes)
 
 
+def execute_tcp(binary, case, timeout, elapsed_out):
+    """Replay one request line per connection, using only an ephemeral loopback port."""
+    def serve():
+        for expected, reply in case.tcp:
+            with server.accept()[0] as conn:
+                conn.settimeout(timeout)
+                with conn.makefile("rb") as stream:
+                    line = stream.readline(len(expected) + 1)
+                    if line != expected:
+                        raise RuntimeError(f"expected {expected!r} on TCP, got {line!r}")
+                    conn.sendall(reply)
+
+    with socket.socket() as server, ThreadPoolExecutor(max_workers=1) as worker:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        server.settimeout(timeout)
+        port = str(server.getsockname()[1])
+        args = tuple(port if arg == "{port}" else arg for arg in case.args)
+        future = worker.submit(serve)
+        status, out, err, tree = execute(binary, replace(case, args=args, tcp=()),
+                                         timeout=timeout, elapsed_out=elapsed_out)
+        future.result()
+    endpoint = f"127.0.0.1:{port}".encode()
+    return status, out.replace(endpoint, b"127.0.0.1:{port}"), err, tree
+
+
 def execute(binary: list[str], case, *, timeout: float = 10,
             elapsed_out: list[float] | None = None) -> tuple:
     """Run a case in a fresh directory; return status, streams, and tree."""
+    if getattr(case, "tcp", ()):
+        return execute_tcp(binary, case, timeout, elapsed_out)
     validate_locale(case.locale)
     with tempfile.TemporaryDirectory(prefix="lutils-reference-") as tmp:
         work = Path(tmp)
