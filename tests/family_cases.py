@@ -57,6 +57,17 @@ def family_cases() -> list[Case]:
     add("xargs", "replacement", ["-I", "{}", "printf", "<%s>\\n", "{}"],
         stdin=b"first item\nsecond\n")
     add("xargs", "no-run-if-empty", ["-r", "printf", "unexpected"], stdin=b"")
+    add("xargs", "strip-hook", ["-r", "-0", "-n1", "-P", "2", "--", "touch"],
+        stdin=b"lib a.so\0lib\nb.so\0")
+    add("xargs", "relative-link-hook", ["-0rn2", "-P2", "sh", "-c",
+        'printf "%s" "$2" > "$1"', "sh"], stdin=b"one\0one file\0two\0two files\0")
+    add("xargs", "attached-replacement", ["-0", "-I@", "printf", "<@>\\n"],
+        stdin=b"a b\0c\nd\0")
+    add("xargs", "long-options", ["--max-procs=1", "--replace={}", "printf", "[{}]"],
+        stdin=b"first item\nsecond\n")
+    add("xargs", "parallel-failure", ["-P2", "-n1", "test", "-z"],
+        stdin=b"first second")
+    add("xargs", "cluster-empty", ["-0r", "-n", "64", "-P", "2", "touch", "ran"])
 
     left = (("left", b"one\ntwo\nthree\n"),
             ("right", b"one\nTWO\nthree\n"))

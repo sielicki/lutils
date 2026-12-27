@@ -13,7 +13,7 @@ See [the file checks](../tests/applets/check_files.py) and the dedicated
 - `tty` checks standard input and uses Linux procfs for device names. `-s` suppresses output. `nologin` always refuses login with the default message.
 - `env` supports `-i`, `-u NAME`, assignments and command execution. Printing inherited entries uses Linux procfs.
 - `timeout [-k GRACE] DURATION COMMAND ...` sends TERM at the deadline. Use `-k` or `--kill-after` with a positive grace interval to send KILL if the child is still running. A zero duration disables the timeout.
-- `xargs` buffers UTF-8 input and supports quoting, `-0`, `-n N`, `-r` and simple line replacement with `-I`. Default output joins arguments with spaces.
+- `xargs` buffers UTF-8 input and supports quoting, `-0`, `-d`, `-n N`, `-r`, simple line replacement with `-I` and parallel workers with `-P N`. Short options may be combined as in `-0rn1`. A process count of zero removes the worker limit. Default output joins arguments with spaces.
 - `touch` updates access and modification times to now and creates missing files unless `-c` or `--no-create` is given.
 - `install` copies one regular file to a new executable file with mode 0755. `-d` creates directories using the process umask.
 - `truncate -s SIZE` checks and resizes a single-link regular file through the same open descriptor. Extensions can be sparse. `-c` skips missing files.
