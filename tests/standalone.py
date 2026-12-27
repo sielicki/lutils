@@ -51,7 +51,7 @@ for name in size_probes:
 print(f"Total executable bytes: {sum(sizes.values()):,}")
 print("Largest executables:", sorted(sizes.items(), key=lambda item: -item[1])[:10])
 if sys.platform == "linux":
-    for name in size_probes:
+    for name in sizes:
         assert sizes[name] < 24 * 1024 * 1024, f"Check Lean imports for {name} ({sizes[name]} bytes)"
 
 # Neither argv[0] nor an applet name in argv[1] may redirect the entry point.
