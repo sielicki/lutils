@@ -350,7 +350,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `chrt` | No | — |
 | BusyBox | `chvt` | No | — |
 | BusyBox | `cksum` | Yes | GNU/uutils corpus |
-| BusyBox | `clear` | No | — |
+| BusyBox | `clear` | Yes | Behavior cases |
 | BusyBox | `cmp` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `comm` | Yes | GNU/uutils corpus |
 | BusyBox | `conspy` | No | — |
