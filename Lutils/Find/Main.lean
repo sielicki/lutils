@@ -15,8 +15,10 @@ private structure Options where
   prunes : Bool := false
   implicitPrint : Bool := true
   extended : Bool := false
+  rootsFile : Option String := none
 
 private structure Plan where
+  optimize : Bool
   options : IO.Ref Options
   failed : IO.Ref Bool
   pending : IO.Ref (List (IO Unit))
@@ -24,7 +26,8 @@ private structure Plan where
 private def primary (plan : Plan) (op : String) (args : List String) :
     IO (Test × List String) := do
   let opts ← plan.options.get
-  if ["-print", "-print0", "-printf", "-ls", "-delete", "-exec", "-execdir"].contains op then
+  if ["-print", "-print0", "-printf", "-fprint", "-fprint0", "-fprintf",
+      "-ls", "-delete", "-exec", "-execdir"].contains op then
     plan.options.modify fun o => { o with implicitPrint := false }
   match op with
   | "-print" => return (printTest "\n", args)
@@ -50,6 +53,10 @@ private def primary (plan : Plan) (op : String) (args : List String) :
   | _ =>
     let raw :: rest := args | throw (IO.userError s!"invalid or incomplete expression {op}")
     match op with
+    | "-files0-from" =>
+      if opts.rootsFile.isSome then throw (IO.userError "repeated -files0-from")
+      plan.options.modify fun o => { o with rootsFile := some raw }
+      return (always, rest)
     | "-mindepth" | "-maxdepth" =>
       let some depth := raw.toNat? | throw (IO.userError "invalid depth")
       if op == "-mindepth" then plan.options.modify fun o => { o with minDepth := depth }
@@ -66,13 +73,59 @@ private def primary (plan : Plan) (op : String) (args : List String) :
     | "-perm" => return (← permTest raw, rest)
     | "-size" => return (← sizeTest raw, rest)
     | "-newer" => return (← newerTest raw (opts.follow || opts.followRoots), rest)
+    | "-samefile" => return (← sameFileTest raw (opts.follow || opts.followRoots), rest)
+    | "-newermt" => return (← newerTimeTest raw, rest)
     | "-printf" => return (← formatTest raw, rest)
+    | "-fprint" | "-fprint0" =>
+      let term := if op == "-fprint" then "\n" else "\x00"
+      return (printTest term (← fileWriter raw), rest)
+    | "-fprintf" =>
+      let fmt :: more := rest | throw (IO.userError "missing -fprintf format")
+      return (← formatTest fmt (← fileWriter raw), more)
     | _ => throw (IO.userError s!"unsupported find expression {op}")
 
-/-- Compile a short-circuiting predicate before any side effects. Negation
-binds tighter than conjunction (including adjacency), then disjunction. -/
-private partial def expression (plan : Plan) (args : List String) (precedence : Nat) :
+private def testOrder : String → Option Nat
+  | "-name" | "-iname" | "-path" | "-ipath" | "-wholename" | "-iwholename"
+  | "-regex" | "-iregex" => some 0
+  | "-type" | "-xtype" => some 1
+  | "-size" | "-newer" | "-newermt" | "-perm" | "-samefile" => some 2
+  | _ => none
+
+#guard ["-size", "-name", "-type", "-quit", "-exec", "-o"].map testOrder ==
+  [some 2, some 0, some 1, none, none, none]
+
+/-- At -O2, compile adjacent tests in argument order, then check names
+before types and inode data. An action or a group ends the run. -/
+private def conjunction (plan : Plan) (op : String) (args : List String) (precedence : Nat) :
     IO (Test × List String) := do
+  let (first, tail) ← primary plan op args
+  if !plan.optimize || precedence > 2 then return (first, tail)
+  let some rank := testOrder op | return (first, tail)
+  let mut tests := [(rank, first)]
+  let mut rest := tail
+  while !rest.isEmpty do
+    let next :: more := (match rest with
+      | "-a" :: xs | "-and" :: xs => xs
+      | xs => xs) | break
+    let some priority := testOrder next | break
+    let (test, remaining) ← primary plan next more
+    tests := (priority, test) :: tests
+    rest := remaining
+  let ordered := tests.reverse.mergeSort (fun a b => a.1 ≤ b.1)
+  let check : Test := fun e => do
+    for (_, test) in ordered do
+      unless ← test e do return false
+    return true
+  return (check, rest)
+
+/-- None stops evaluation, even through negation or a disjunction. -/
+private abbrev Expression := Entry → IO (Option Bool)
+
+private def evaluate (test : Test) : Expression := fun e => some <$> test e
+
+/-- Negation binds tighter than conjunction (including adjacency), then disjunction. -/
+private partial def expression (plan : Plan) (args : List String) (precedence : Nat) :
+    IO (Expression × List String) := do
   let op :: args := args | throw (IO.userError "missing expression")
   let (first, tail) ← match op with
     | "(" => do
@@ -81,9 +134,12 @@ private partial def expression (plan : Plan) (args : List String) (precedence : 
       pure (inside, rest)
     | "!" | "-not" => do
       let (test, rest) ← expression plan args 3
-      let negate : Test := fun e => do return !(← test e)
+      let negate : Expression := fun e => do return (← test e).map Bool.not
       pure (negate, rest)
-    | _ => primary plan op args
+    | "-quit" => pure (((fun _ => pure none) : Expression), args)
+    | _ => do
+      let (test, rest) ← conjunction plan op args precedence
+      pure (evaluate test, rest)
   let mut left := first
   let mut rest := tail
   while !rest.isEmpty do
@@ -96,16 +152,16 @@ private partial def expression (plan : Plan) (args : List String) (precedence : 
     let (right, more) ← expression plan rest (binding + 1)
     let previous := left
     left := fun e => do
-      let ok ← previous e
-      if ok == disjunction then return ok
+      let some ok ← previous e | return none
+      if ok == disjunction then return some ok
       right e
     rest := more
   return (left, rest)
 
 /-- Track only the current branch so sibling links to the same directory
-are both searched. Keep the original paths for predicates and output. -/
-private partial def walk (prog root : String) (opts : Options) (test : Test)
-    (path : FilePath) (depth : Nat) (ancestors : List FilePath) : IO UInt32 := do
+are both searched. Return true on -quit, independently of earlier errors. -/
+private partial def walk (prog root : String) (opts : Options) (test : Expression)
+    (failed : IO.Ref Bool) (path : FilePath) (depth : Nat) (ancestors : List FilePath) : IO Bool := do
   try
     let follow := opts.follow || (depth == 0 && opts.followRoots)
     let md ← if follow then targetMetadata path else path.symlinkMetadata
@@ -114,54 +170,91 @@ private partial def walk (prog root : String) (opts : Options) (test : Test)
       let resolved ← IO.FS.realPath path
       if ancestors.contains resolved then
         reportError prog s!"File system loop detected at '{path}'"
-        return exitFail
+        failed.set true
+        return false
       stack := resolved :: ancestors
     let prune ← IO.mkRef false
     let entry : Entry := { root, path, md, follow, depth, prune }
-    let visit : IO Unit := do
-      if depth >= opts.minDepth then
-        let matched ← test entry
-        if matched && opts.implicitPrint then discard (printTest "\n" entry)
+    let visit : IO Bool := do
+      if depth < opts.minDepth then return false
+      let some matched ← test entry | return true
+      if matched && opts.implicitPrint then discard (printTest "\n" putStr entry)
+      return false
     let after := opts.postorder || opts.deletes
-    if !after then visit
-    let mut status := exitOk
+    if !after then
+      if ← visit then return true
     if md.type == .dir && opts.maxDepth != some depth && !(← prune.get) then
       for child in ← path.readDir do
         -- FilePath.join inserts a slash even if the supplied root already
         -- ends in one. Preserve the original root for -path, -printf and -exec.
         let next : FilePath := if path.toString.endsWith "/" then
           path.toString ++ child.fileName else child.path
-        let code ← walk prog root opts test next (depth + 1) stack
-        if code != exitOk then status := exitFail
-    if after then visit
-    return status
+        if ← walk prog root opts test failed next (depth + 1) stack then return true
+    if after then visit else return false
   catch e =>
     reportFileError prog path.toString e
-    return exitFail
+    failed.set true
+    return false
+
+/-- Visit NUL-delimited starting points incrementally. Stop reading immediately
+on -quit and accept a final nonempty name without its delimiter. -/
+private def visitRootsFile (prog file : String) (failed : IO.Ref Bool)
+    (visit : String → IO Bool) : IO Unit := do
+  let readChunk ← operandChunkReader file .eightKiB
+  let process : ByteArray → IO Bool := fun bytes => do
+    let some name := String.fromUTF8? bytes | throw (IO.userError "expected UTF-8 starting point")
+    if name.isEmpty then
+      reportError prog "empty starting point in -files0-from"
+      failed.set true
+      return false
+    visit name
+  let mut name := ByteArray.empty
+  repeat
+    let chunk ← readChunk
+    if chunk.isEmpty then break
+    for byte in chunk do
+      if byte == 0 then
+        if ← process name then return
+        name := ByteArray.empty
+      else name := name.push byte
+  unless name.isEmpty do discard (process name)
 
 def run : Applet := fun prog args => do
-  let usage := "find [-P|-H|-L] [PATH...] [EXPRESSION]"
+  let usage := "find [-P|-H|-L] [-O2] [PATH...] [EXPRESSION]"
   if let some code ← handleMetaFlags prog usage (args.take 1) then return code
-  let (flags, operands) := args.span (fun arg => ["-P", "-H", "-L"].contains arg)
-  let follow := flags.getLast? == some "-L"
-  let followRoots := flags.getLast? == some "-H"
+  let (flags, operands) := args.span (fun arg => ["-P", "-H", "-L", "-O2"].contains arg)
+  let policy := (flags.filter (· != "-O2")).getLast?
+  let follow := policy == some "-L"
+  let followRoots := policy == some "-H"
   let (roots, tokens) := operands.span fun s =>
     (!s.startsWith "-" || s == "-") && s != "!" && s != "("
-  let roots := if roots.isEmpty then ["."] else roots
   try
     let plan : Plan := {
+      optimize := flags.contains "-O2"
       options := ← IO.mkRef ({ follow, followRoots } : Options)
       failed := ← IO.mkRef false
       pending := ← IO.mkRef []
     }
-    let (test, extra) ← if tokens.isEmpty then pure (always, []) else expression plan tokens 0
+    let (test, extra) ← if tokens.isEmpty then pure (evaluate always, []) else expression plan tokens 0
     unless extra.isEmpty do throw (IO.userError "unexpected closing parenthesis")
     let opts ← plan.options.get
     if opts.prunes && opts.deletes && !opts.postorder then
       throw (IO.userError "-delete makes -prune ineffective, use -depth to confirm")
-    for root in roots do
-      if (← walk prog root opts test root 0 []) != exitOk then plan.failed.set true
-    for flush in (← plan.pending.get).reverse do flush
+    let visit := fun root => walk prog root opts test plan.failed root 0 []
+    if let some file := opts.rootsFile then
+      unless roots.isEmpty do throw (IO.userError "cannot combine paths and -files0-from")
+      try visitRootsFile prog file plan.failed visit
+      catch e =>
+        reportFileError prog file e
+        plan.failed.set true
+    else
+      for root in (if roots.isEmpty then ["."] else roots) do
+        if ← visit root then break
+    for flush in (← plan.pending.get).reverse do
+      try flush
+      catch e =>
+        reportError prog (describeError e)
+        plan.failed.set true
     return if ← plan.failed.get then exitFail else exitOk
   catch e =>
     reportError prog (describeError e)
