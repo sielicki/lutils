@@ -31,7 +31,7 @@ theorem ofNanos_fields (total : Int) (stamp : UnixTime) :
   · obtain ⟨s, ⟨n, _⟩, fits⟩ := stamp
     dsimp only [ofNanos?]
     rintro ⟨rfl, rfl⟩
-    rw [dif_pos fits]
+    rw [dite_eq_left fits]
 
 theorem ofNanos_exact (total : Int) (t : UnixTime) (h : ofNanos? total = some t) :
     t.seconds * 1000000000 + t.nanos.val = total := by
