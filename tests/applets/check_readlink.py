@@ -26,6 +26,8 @@ with tempfile.TemporaryDirectory() as work:
     check("dir/link", output=b"../file\n")
     check("--", "-dangling", output=b"missing/leaf\n")
     check("long", output=target + b"\n")
+    check("-n", "long", output=target)
+    check("--no-newline", "--zero", "long", output=target)
     check("file", output=b"", status=1)
     check("-z", "--", "dir/link", "file", "-dangling",
           output=b"../file\0missing/leaf\0", status=1)
