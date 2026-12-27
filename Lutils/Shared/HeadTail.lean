@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Shared head/tail support. -/
+import Batteries.Data.Except
 import Lutils.Shared.Common
 
 namespace Lutils
@@ -30,30 +31,31 @@ inductive SliceCount where
   | plain (value : Nat)
   | negative (value : Nat)
   | plus (value : Nat)
+  deriving DecidableEq
 
-/-- Parse a `head`/`tail`-style count such as `10`, `+3`, `-5`, or `2K`. -/
-def parseCount (prog usage valueDesc : String) (s : String) :
-    IO (Except UInt32 SliceCount) := do
-  let rest :=
-    if s.startsWith "+" || s.startsWith "-" then String.ofList (s.toList.drop 1)
-    else s
-  let digits := String.ofList (rest.toList.takeWhile (·.isDigit))
-  let suffix := String.ofList (rest.toList.dropWhile (·.isDigit))
-  match digits.toNat?, sizeSuffixMultiplier suffix with
-  | some n, some mult =>
-      let value := n * mult
-      return .ok (if s.startsWith "+" then .plus value
-                  else if s.startsWith "-" then .negative value
-                  else .plain value)
-  | _, _ =>
-      reportError prog s!"invalid {valueDesc}: '{s}'"
-      IO.eprintln s!"Usage: {usage}"
-      return .error exitFail
+inductive HeadTailError where
+  | missing (flag : Char)
+  | invalidCount (unit value : String)
+  | invalidOption (arg : String)
+  | follow
+  deriving DecidableEq
+
+/-- Parse a count once, keeping its sign separate from the scaled magnitude. -/
+def parseCount (unit s : String) : Except HeadTailError SliceCount :=
+  let (wrap, rest) := match s.toList with
+    | '+' :: xs => (SliceCount.plus, xs)
+    | '-' :: xs => (SliceCount.negative, xs)
+    | xs => (SliceCount.plain, xs)
+  let (digits, suffix) := rest.span Char.isDigit
+  match (String.ofList digits).toNat?, sizeSuffixMultiplier (String.ofList suffix) with
+  | some n, some mult => .ok (wrap (n * mult))
+  | _, _ => .error (.invalidCount unit s)
 
 /-- The last count option determines the unit used by `head` or `tail`. -/
 inductive HeadTailMode where
   | lines (count : SliceCount)
   | bytes (count : SliceCount)
+  deriving DecidableEq
 
 /-- Parse the obsolete `head -NUM[bck]` byte-count syntax. -/
 def obsoleteHeadByteCount? (arg : String) : Option Nat := do
@@ -78,88 +80,77 @@ structure HeadTailOpts where
   verbose : Bool := false
   zeroTerminated : Bool := false
   files : List String := []
+  deriving DecidableEq
 
-/-- Parse `head`/`tail` arguments. Supports `-n NUM`, `-c NUM`, the combined
-`-nNUM` forms, long options, and the obsolete `-NUM` line count. -/
-def parseHeadTail (kind : HeadTailKind) (prog : String) (args : List String) :
-    IO (Except UInt32 HeadTailOpts) := do
-  let usage := s!"{prog} [OPTION]... [FILE]..."
-  let mut opts : HeadTailOpts := {}
-  let mut filesRev : List String := []
-  let arr := args.toArray
-  let mut i := 0
-  let mut stopOpts := false
-  while i < arr.size do
-    let some a := arr[i]? | break
-    i := i + 1
-    let obsoleteByteCount := if kind == .head then obsoleteHeadByteCount? a else none
-    if stopOpts then
-      filesRev := a :: filesRev
-    else if a == "--" then
-      stopOpts := true
-    else if a == "-q" || a == "--quiet" || a == "--silent" then
-      opts := { opts with quiet := true, verbose := false }
-    else if a == "-v" || a == "--verbose" then
-      opts := { opts with verbose := true, quiet := false }
-    else if a == "-z" || a == "--zero-terminated" then
-      opts := { opts with zeroTerminated := true }
-    else if a == "-n" || a == "--lines" then
-      let some value := arr[i]? | do
-        reportError prog s!"option requires an argument -- 'n'"
-        return .error exitFail
-      match ← parseCount prog usage "number of lines" value with
-      | .error code => return .error code
-      | .ok count => opts := { opts with mode := .lines count }
-      i := i + 1
-    else if a.startsWith "--lines=" then
-      let v := String.ofList (a.toList.drop "--lines=".length)
-      match ← parseCount prog usage "number of lines" v with
-      | .error code => return .error code
-      | .ok count => opts := { opts with mode := .lines count }
-    else if a.startsWith "-n" && a.length > 2 then
-      let v := String.ofList (a.toList.drop 2)
-      match ← parseCount prog usage "number of lines" v with
-      | .error code => return .error code
-      | .ok count => opts := { opts with mode := .lines count }
-    else if a == "-c" || a == "--bytes" then
-      let some value := arr[i]? | do
-        reportError prog s!"option requires an argument -- 'c'"
-        return .error exitFail
-      match ← parseCount prog usage "number of bytes" value with
-      | .error code => return .error code
-      | .ok count => opts := { opts with mode := .bytes count }
-      i := i + 1
-    else if a.startsWith "--bytes=" then
-      let v := String.ofList (a.toList.drop "--bytes=".length)
-      match ← parseCount prog usage "number of bytes" v with
-      | .error code => return .error code
-      | .ok count => opts := { opts with mode := .bytes count }
-    else if a.startsWith "-c" && a.length > 2 then
-      let v := String.ofList (a.toList.drop 2)
-      match ← parseCount prog usage "number of bytes" v with
-      | .error code => return .error code
-      | .ok count => opts := { opts with mode := .bytes count }
-    else if a == "-f" || a == "--follow" then
-      reportError prog "option -f/--follow is not supported yet"
-      return .error exitFail
-    else if let some count := obsoleteByteCount then
-      opts := { opts with mode := .bytes (.plain count) }
-    else if a.startsWith "-" && a.length > 1 && a != "-" &&
-        (a.toList.drop 1).all (·.isDigit) then
-      -- Obsolete `head -5` form.
-      match (String.ofList (a.toList.drop 1)).toNat? with
-      | some n => opts := { opts with mode := .lines (.plain n) }
-      | none =>
-          reportError prog s!"invalid option -- '{a}'"
-          return .error exitFail
-    else if a.startsWith "-" && a.length > 1 && a != "-" then
-      reportError prog s!"invalid option -- '{a}'"
-      IO.eprintln s!"Usage: {usage}"
-      return .error exitFail
-    else
-      filesRev := a :: filesRev
-  opts := { opts with files := filesRev.reverse }
-  return .ok opts
+private def countMode (flag : Char) (s : String) : Except HeadTailError HeadTailMode :=
+  if flag == 'n' then HeadTailMode.lines <$> parseCount "lines" s
+  else HeadTailMode.bytes <$> parseCount "bytes" s
+
+/-- Attaching a unit never masks or changes the count parser's diagnostic. -/
+theorem countMode_error (flag : Char) (s : String) (err : HeadTailError) :
+    countMode flag s = .error err ↔
+      parseCount (if flag == 'n' then "lines" else "bytes") s = .error err := by
+  unfold countMode
+  by_cases h : flag == 'n' <;> simp only [h, if_true, if_false, Except.map_eq_error]
+
+/-- Accumulate files in reverse until the first option terminator. -/
+def parseHeadTail (kind : HeadTailKind) (args : List String) : Except HeadTailError HeadTailOpts :=
+  go {} args
+where
+  go (opts : HeadTailOpts) : List String → Except HeadTailError HeadTailOpts
+    | [] => .ok { opts with files := opts.files.reverse }
+    | "--" :: rest => .ok { opts with files := opts.files.reverse ++ rest }
+    | a :: rest => do
+      if a == "-q" || a == "--quiet" || a == "--silent" then
+        go { opts with quiet := true, verbose := false } rest
+      else if a == "-v" || a == "--verbose" then
+        go { opts with verbose := true, quiet := false } rest
+      else if a == "-z" || a == "--zero-terminated" then
+        go { opts with zeroTerminated := true } rest
+      else if ["-n", "--lines", "-c", "--bytes"].contains a then
+        let flag := if a == "-n" || a == "--lines" then 'n' else 'c'
+        let value :: more := rest | throw (.missing flag)
+        go { opts with mode := ← countMode flag value } more
+      else if a.startsWith "--lines=" || a.startsWith "-n" then
+        let value := (a.drop (if a.startsWith "-n" then 2 else "--lines=".length)).copy
+        go { opts with mode := ← countMode 'n' value } rest
+      else if a.startsWith "--bytes=" || a.startsWith "-c" then
+        let value := (a.drop (if a.startsWith "-c" then 2 else "--bytes=".length)).copy
+        go { opts with mode := ← countMode 'c' value } rest
+      else if a == "-f" || a == "--follow" then
+        throw .follow
+      else if let some n := (if kind == .head then obsoleteHeadByteCount? a else none) then
+        go { opts with mode := .bytes (.plain n) } rest
+      else if a.startsWith "-" && a != "-" then
+        let some n := (a.drop 1).copy.toNat? | throw (.invalidOption a)
+        go { opts with mode := .lines (.plain n) } rest
+      else
+        go { opts with files := a :: opts.files } rest
+
+theorem parseHeadTail_literal (kind : HeadTailKind) (files : List String) :
+    parseHeadTail kind ("--" :: files) = .ok { files } := by
+  simp [parseHeadTail, parseHeadTail.go]
+
+#guard parseHeadTail .head ["-n", "2", "-c+1KiB", "--", "-f"] =
+  .ok { mode := .bytes (.plus 1024), files := ["-f"] }
+#guard parseHeadTail .tail ["--lines=-2", "-q", "-v"] =
+  .ok { mode := .lines (.negative 2), verbose := true }
+#guard parseHeadTail .head ["-5b"] = .ok { mode := .bytes (.plain 2560) }
+#guard parseHeadTail .tail ["-5b"] = .error (.invalidOption "-5b")
+#guard parseHeadTail .head ["--bytes="] = .error (.invalidCount "bytes" "")
+#guard parseHeadTail .tail ["-n"] = .error (.missing 'n')
+
+private def HeadTailError.report (prog usage : String) (err : HeadTailError) : IO UInt32 := do
+  match err with
+  | .missing flag => reportError prog s!"option requires an argument -- '{flag}'"
+  | .follow => reportError prog "option -f/--follow is not supported yet"
+  | .invalidCount unit value =>
+    reportError prog s!"invalid number of {unit}: '{value}'"
+    IO.eprintln s!"Usage: {usage}"
+  | .invalidOption arg =>
+    reportError prog s!"invalid option -- '{arg}'"
+    IO.eprintln s!"Usage: {usage}"
+  return exitFail
 
 /-- Select through the requested delimiter and carry the remaining count
 to the next chunk. A delimiter at the very end can also finish the read. -/
@@ -309,8 +300,8 @@ private def prepareHeadTail (kind : HeadTailKind) (opts : HeadTailOpts) (path : 
 def runHeadTail (kind : HeadTailKind) : Applet := fun prog args => do
   let usage := s!"{prog} [OPTION]... [FILE]..."
   if let some code ← handleMetaFlags prog usage args then return code
-  match ← parseHeadTail kind prog args with
-  | .error code => return code
+  match parseHeadTail kind args with
+  | .error err => err.report prog usage
   | .ok opts =>
       let files := operandsOrStdin opts.files
       let showHeaders := opts.verbose || (files.length > 1 && !opts.quiet)
