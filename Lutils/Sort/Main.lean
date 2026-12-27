@@ -1,8 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Bytewise whole-line and field sorting in the C locale. -/
 import Lutils.Shared.Common
+import Lutils.Sort.Compare
 
 namespace Lutils
+
+open SortOrder (isAlphaByte isDigitByte)
 
 private structure KeyPosition where
   field : Nat
@@ -16,7 +19,7 @@ private structure KeySpec where
 
 private def parsePosition (raw : String) (ending : Bool) : Except String KeyPosition := do
   let (number, flags) := raw.toList.span fun c => c.isDigit || c == '.'
-  unless flags.all (fun c => "bdfiMnr".toList.contains c) do
+  unless flags.all (fun c => "bdfghiMnrV".toList.contains c) do
     throw s!"invalid key modifiers in '{raw}'"
   let (field, charPos) ← match (String.ofList number).splitOn "." with
     | [f] => pure (f.toNat?, some (if ending then 0 else 1))
@@ -35,13 +38,12 @@ private def parseSortKey (raw : String) : Except String KeySpec := do
     | [b] => some <$> parsePosition b true
     | _ => throw s!"invalid key '{raw}'"
   let modifiers := start.flags ++ (stop.map (·.flags)).getD []
-  if modifiers.contains 'M' && modifiers.any (fun c => "din".toList.contains c) then
-    throw "incompatible key options"
   return { start, stop, modifiers }
 
 private inductive SortParseError where
   | usage (message : String)
   | invalidCheck (value : String)
+  | invalidSort (value : String)
   | incompatible (flags : String)
 
 private def sortSeparator (raw : String) : Except SortParseError UInt8 :=
@@ -57,6 +59,9 @@ private structure SortOptions where
   ignoreNonprinting : Bool := false
   dictionaryOrder : Bool := false
   numeric : Bool := false
+  human : Bool := false
+  general : Bool := false
+  versionSort : Bool := false
   month : Bool := false
   stable : Bool := false
   check : Bool := false
@@ -74,12 +79,7 @@ private def addSortKey (opts : SortOptions) (value : String) : Except SortParseE
 
 private def isBlankByte (b : UInt8) : Bool := b == 32 || b == 9
 
-private def isDigitByte (b : UInt8) : Bool := 48 ≤ b && b ≤ 57
-
 private def isPrintableByte (b : UInt8) : Bool := 32 ≤ b && b ≤ 126
-
-private def isAlnumByte (b : UInt8) : Bool :=
-  isDigitByte b || (97 ≤ b && b ≤ 122) || (65 ≤ b && b ≤ 90)
 
 private def toUpperByte (b : UInt8) : UInt8 :=
   if 97 ≤ b && b ≤ 122 then b - 32 else b
@@ -92,31 +92,26 @@ def sortKey (opts : SortOptions) (line : ByteArray) : List UInt8 := Id.run do
   if opts.ignoreLeadingBlanks then
     bytes := bytes.dropWhile isBlankByte
   if opts.dictionaryOrder then
-    bytes := bytes.filter (fun b => isAlnumByte b || isBlankByte b)
+    bytes := bytes.filter (fun b => isAlphaByte b || isDigitByte b || isBlankByte b)
   if opts.ignoreNonprinting then
     bytes := bytes.filter isPrintableByte
   if opts.ignoreCase then
     bytes := bytes.map toUpperByte
   return bytes
 
-/-- A leading number as `sort -n` sees it: sign, integer digits, fraction. -/
+/-- A leading decimal plus the first byte following it, used for human units. -/
 private structure NumParts where
   negative : Bool
   intPart : List UInt8
   fracPart : List UInt8
+  suffix : Option UInt8
 
-private def parseNumeric (line : ByteArray) : NumParts := Id.run do
-  let mut bytes := line.toList.dropWhile isBlankByte
-  let mut negative := false
-  if bytes.head? == some 45 then
-    negative := true
-    bytes := bytes.tail
-  let intDigits := bytes.takeWhile isDigitByte
-  bytes := bytes.drop intDigits.length
-  let mut fracDigits : List UInt8 := []
-  if bytes.head? == some 46 then
-    fracDigits := bytes.tail.takeWhile isDigitByte
-  return ⟨negative, intDigits, fracDigits⟩
+private def parseNumeric (line : List UInt8) : NumParts :=
+  let bytes := line.dropWhile isBlankByte
+  let negative := bytes.head? == some 45
+  let (whole, rest) := (if negative then bytes.tail else bytes).span isDigitByte
+  let (frac, tail) := if rest.head? == some 46 then rest.tail.span isDigitByte else ([], rest)
+  ⟨negative, whole, frac, tail.head?⟩
 
 private def numSign (n : NumParts) : Int :=
   if (n.intPart.all (· == 48)) && (n.fracPart.all (· == 48)) then 0
@@ -135,10 +130,7 @@ private def compareMagnitude (a b : NumParts) : Ordering :=
     let bf := b.fracPart ++ List.replicate (width - b.fracPart.length) 48
     compare af bf
 
-/-- Numerical comparison of the leading numbers of two lines. -/
-def compareNumeric (a b : ByteArray) : Ordering :=
-  let na := parseNumeric a
-  let nb := parseNumeric b
+private def compareNumbers (na nb : NumParts) : Ordering :=
   let (sa, sb) := (numSign na, numSign nb)
   if sa != sb then
     if sa < sb then .lt else .gt
@@ -147,6 +139,24 @@ def compareNumeric (a b : ByteArray) : Ordering :=
   else
     let mag := compareMagnitude na nb
     if sa < 0 then mag.swap else mag
+
+/-- Numerical comparison of the leading numbers of two lines. -/
+def compareNumeric (a b : ByteArray) : Ordering :=
+  compareNumbers (parseNumeric a.toList) (parseNumeric b.toList)
+
+/-- Unit order precedes magnitude. Zero has no unit and negative numbers
+reverse the unit order. Only kilo accepts both cases without `-f`. -/
+private def unitOrder (n : NumParts) : Int :=
+  let units := "KMGTPEZYRQ".toUTF8.toList
+  let unit := n.suffix.getD 0
+  let i := units.idxOf (if unit == 107 then 75 else unit)
+  if i == units.length then 0 else numSign n * Int.ofNat (i + 1)
+
+private def compareHuman (a b : List UInt8) : Ordering :=
+  let x := parseNumeric a
+  let y := parseNumeric b
+  let order := compare (unitOrder x) (unitOrder y)
+  if order == .eq then compareNumbers x y else order
 
 private def monthNames : List String :=
   ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
@@ -163,6 +173,9 @@ private def monthRank (line : ByteArray) : Nat := Id.run do
 
 private def comparePart (opts : SortOptions) (a b : ByteArray) : Ordering :=
   if opts.numeric then compareNumeric a b
+  else if opts.general then SortOrder.general a b
+  else if opts.human then compareHuman (sortKey opts a) (sortKey opts b)
+  else if opts.versionSort then SortOrder.version (sortKey opts a) (sortKey opts b)
   else if opts.month then compare (monthRank a) (monthRank b)
   else compare (sortKey opts a) (sortKey opts b)
 
@@ -199,22 +212,27 @@ private def fieldKey (opts : SortOptions) (key : KeySpec) (line : ByteArray) :
 
 /-- A key with its own ordering modifiers overrides the global ordering.
 Blank skipping was already applied to each key boundary. -/
+private def keyOrder (opts : SortOptions) (key : KeySpec) : SortOptions :=
+  let flags := key.modifiers
+  if flags.isEmpty then { opts with ignoreLeadingBlanks := false }
+  else {
+    reverse := flags.contains 'r'
+    numeric := flags.contains 'n'
+    human := flags.contains 'h'
+    general := flags.contains 'g'
+    versionSort := flags.contains 'V'
+    month := flags.contains 'M'
+    dictionaryOrder := flags.contains 'd'
+    ignoreCase := flags.contains 'f'
+    ignoreNonprinting := flags.contains 'i'
+  }
+
 private def keyCompare (opts : SortOptions) (a b : ByteArray) : Ordering := Id.run do
   if opts.keys.isEmpty then
     let result := comparePart opts a b
     return if opts.reverse then result.swap else result
   for key in opts.keys do
-    let flags := key.modifiers
-    let order : SortOptions := if flags.isEmpty then
-      { opts with ignoreLeadingBlanks := false }
-    else {
-      reverse := flags.contains 'r'
-      numeric := flags.contains 'n'
-      month := flags.contains 'M'
-      dictionaryOrder := flags.contains 'd'
-      ignoreCase := flags.contains 'f'
-      ignoreNonprinting := flags.contains 'i'
-    }
+    let order := keyOrder opts key
     let result := comparePart order (fieldKey opts key a) (fieldKey opts key b)
     if result != .eq then return if order.reverse then result.swap else result
   return .eq
@@ -285,6 +303,27 @@ private def splitSortRecords (data : ByteArray) (zero : Bool) : List ByteArray :
     records := current :: records
   return records.reverse
 
+private def setSortType (opts : SortOptions) (mode : String) : Except SortParseError SortOptions :=
+  match mode with
+  | "numeric" => .ok { opts with numeric := true }
+  | "month" => .ok { opts with month := true }
+  | "general-numeric" => .ok { opts with general := true }
+  | "human-numeric" => .ok { opts with human := true }
+  | "version" => .ok { opts with versionSort := true }
+  | "random" => .error (.usage "option '--random-sort' is not yet implemented in lutils")
+  | _ => .error (.invalidSort mode)
+
+/-- Check each effective key separately. Version order accepts filtered
+input, while numeric and month order exclude filtering. -/
+private def validateOrder (o : SortOptions) : Except SortParseError Unit := do
+  let filtered := o.dictionaryOrder || o.ignoreNonprinting
+  let modes := [o.numeric, o.general, o.human, o.month, o.versionSort || filtered]
+  if modes.count true > 1 then
+    let flags := [('d', o.dictionaryOrder), ('f', o.ignoreCase), ('g', o.general),
+      ('h', o.human), ('i', o.ignoreNonprinting && !o.dictionaryOrder),
+      ('M', o.month), ('n', o.numeric), ('V', o.versionSort)]
+    throw (.incompatible (String.ofList ((flags.filter (·.2)).map (·.1))))
+
 private def parseSortOptions (args : List String) : Except SortParseError SortOptions := do
   let mut opts : SortOptions := {}
   let mut remaining := args
@@ -307,11 +346,10 @@ private def parseSortOptions (args : List String) : Except SortParseError SortOp
       | "--ignore-leading-blanks" => opts := { opts with ignoreLeadingBlanks := true }
       | "--ignore-nonprinting" => opts := { opts with ignoreNonprinting := true }
       | "--dictionary-order" => opts := { opts with dictionaryOrder := true }
-      | "--numeric-sort" => opts := { opts with numeric := true }
-      | "--month-sort" =>
-          if value.isSome then
-            throw (.usage "option '--month-sort' doesn't allow an argument")
-          opts := { opts with month := true }
+      | "--numeric-sort" | "--month-sort" | "--version-sort"
+      | "--general-numeric-sort" | "--human-numeric-sort" =>
+          if value.isSome then throw (.usage s!"option '{name}' doesn't allow an argument")
+          opts ← setSortType opts ((name.drop 2).dropEnd "-sort".length).copy
       | "--stable" => opts := { opts with stable := true }
       | "--zero-terminated" => opts := { opts with zero := true }
       | "--merge" => pure ()
@@ -322,21 +360,22 @@ private def parseSortOptions (args : List String) : Except SortParseError SortOp
           | some "quiet" | some "silent" =>
               opts := { opts with check := true, checkQuiet := true }
           | some bad => throw (.invalidCheck bad)
-      | "--output" | "--field-separator" | "--key" =>
+      | "--output" | "--field-separator" | "--key" | "--sort" =>
           let value ← match value with
             | some v => pure v
             | none =>
                 let v :: rest := remaining | throw (.usage s!"option '{name}' requires an argument")
                 remaining := rest
                 pure v
-          if name == "--output" then
+          if name == "--sort" then
+            opts ← setSortType opts value
+          else if name == "--output" then
             opts := { opts with output := some value }
           else if name == "--field-separator" then
             opts := { opts with separator := some (← sortSeparator value) }
           else
             opts ← addSortKey opts value
-      | "--general-numeric-sort" | "--human-numeric-sort"
-      | "--version-sort" | "--random-sort" =>
+      | "--random-sort" =>
           throw (.usage s!"option '{name}' is not yet implemented in lutils")
       | _ => throw (.usage s!"unrecognized option '{arg}'")
     else
@@ -352,6 +391,9 @@ private def parseSortOptions (args : List String) : Except SortParseError SortOp
         | 'i' => opts := { opts with ignoreNonprinting := true }
         | 'd' => opts := { opts with dictionaryOrder := true }
         | 'n' => opts := { opts with numeric := true }
+        | 'g' => opts := { opts with general := true }
+        | 'h' => opts := { opts with human := true }
+        | 'V' => opts := { opts with versionSort := true }
         | 'M' => opts := { opts with month := true }
         | 's' => opts := { opts with stable := true }
         | 'z' => opts := { opts with zero := true }
@@ -371,15 +413,12 @@ private def parseSortOptions (args : List String) : Except SortParseError SortOp
             else
               opts ← addSortKey opts value
             break
-        | 'g' | 'h' | 'V' | 'R' =>
+        | 'R' =>
             throw (.usage s!"option '-{c}' is not yet implemented in lutils")
         | _ => throw (.usage s!"invalid option -- '{c}'")
-  if opts.month && (opts.numeric || opts.dictionaryOrder || opts.ignoreNonprinting) then
-    let flags := (if opts.dictionaryOrder then "d" else "") ++
-      (if opts.ignoreCase then "f" else "") ++
-      (if opts.ignoreNonprinting && !opts.dictionaryOrder then "i" else "") ++
-      "M" ++ (if opts.numeric then "n" else "")
-    throw (.incompatible flags)
+  if opts.keys.isEmpty then validateOrder opts
+  else
+    for key in opts.keys do validateOrder (keyOrder opts key)
   return opts
 
 private def renderSorted (opts : SortOptions) (lines : List ByteArray) : ByteArray :=
@@ -405,6 +444,13 @@ private def renderSorted (opts : SortOptions) (lines : List ByteArray) : ByteArr
 #guard match parseSortOptions ["-iMn"] with
   | .error (.incompatible "iMn") => true
   | _ => false
+#guard (parseSortOptions ["--version-sort=bad"]).toOption.isNone
+#guard (parseSortOptions ["-k2g,2h"]).toOption.isNone
+#guard (parseSortOptions ["--sort=unknown"]).toOption.isNone
+#guard (parseSortOptions ["-k2,2Vx"]).toOption.isNone
+#guard renderSorted { human := true, unique := true }
+    ["1M".toUTF8, "12K".toUTF8, "2".toUTF8, "01M".toUTF8, "-3K".toUTF8] ==
+  "-3K\n2\n12K\n1M\n".toUTF8
 
 /-- `sort [OPTION]... [FILE]...`: sort lines of the concatenated inputs.
 Failure exits with status 2, as GNU `sort` does. A failed `-c` check is 1. -/
@@ -423,6 +469,13 @@ def runSort : Applet := fun prog args => do
       IO.eprintln "Valid arguments are:"
       IO.eprintln "  - 'quiet', 'silent'"
       IO.eprintln "  - 'diagnose-first'"
+      IO.eprintln tryMsg
+      return exitFail
+    | .error (.invalidSort bad) =>
+      reportError prog s!"invalid argument '{bad}' for '--sort'"
+      IO.eprintln "Valid arguments are:"
+      for mode in ["general-numeric", "human-numeric", "month", "numeric", "random", "version"] do
+        IO.eprintln s!"  - '{mode}'"
       IO.eprintln tryMsg
       return exitFail
     | .error (.incompatible flags) =>

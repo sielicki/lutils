@@ -209,11 +209,18 @@ private def search (re : Program) (input : ByteArray) (offset : Nat) : Option Hi
 
 /-- Group zero is followed by pairs of absolute byte offsets. A group that
 did not participate expands as an empty slice. -/
-def Program.find (re : Program) (input : ByteArray) (offset : Nat) : Array Nat :=
-  match search re input offset with
+private def bounds (input : ByteArray) : Option Hit → Array Nat
   | none => #[]
   | some hit =>
     #[hit.start, hit.stop] ++ hit.slots.map (fun p => if p ≤ input.size then p else 0)
+
+def Program.find (re : Program) (input : ByteArray) (offset : Nat) : Array Nat :=
+  bounds input (search re input offset)
+
+/-- Return the longest match starting at byte zero, with the same capture
+offsets as `find`. A failed prefix never starts a search further on. -/
+def Program.matchPrefix (re : Program) (input : ByteArray) : Array Nat :=
+  bounds input (run re input 0 true)
 
 def Program.matches (re : Program) (input : ByteArray) : Bool :=
   (run re input 0 true).any fun hit => hit.stop == input.size
@@ -223,7 +230,9 @@ def Program.matches (re : Program) (input : ByteArray) : Bool :=
       re.find "abcdez".toUTF8 1 == #[5, 6, 0, 0]
   | .error _ => false
 #guard match compile "\\(a\\+\\)\\1" false false with
-  | .ok re => re.find "xaaaaa".toUTF8 0 == #[1, 5, 1, 3]
+  | .ok re => re.find "xaaaaa".toUTF8 0 == #[1, 5, 1, 3] &&
+      (re.matchPrefix "xaaaaa".toUTF8).isEmpty &&
+      re.matchPrefix "aaaaa".toUTF8 == #[0, 4, 0, 2]
   | .error _ => false
 #guard match compile "^(ab{1,2}){2,3}$" true false with
   | .ok re => re.find "abbababb".toUTF8 0 == #[0, 8, 5, 8] &&

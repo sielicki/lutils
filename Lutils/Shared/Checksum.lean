@@ -50,7 +50,7 @@ private def expandShort (arg : String) : List String :=
 
 /-- Parse `*sum` options. In `cksum` style, digest output is tagged by
 default and `--untagged` is accepted; the plain `*sum` applets reject it. -/
-private def parse (prog : String) (cksumStyle : Bool) (args : List String) :
+def parse (prog : String) (cksumStyle : Bool) (args : List String) :
     IO (Option Options) :=
   let (before, after) := args.span (· != "--")
   go { tag := cksumStyle } false (before.flatMap expandShort ++ after)
@@ -202,27 +202,23 @@ private def checkFile (prog : String) (parseFn : String → Option ManifestEntry
     return false
   return missing == 0 && mismatched == 0 && (!opts.strict || malformed == 0)
 
-/-- GNU-compatible checksum frontend shared by the `*sum` applets.
-In `cksum` style the output is tagged unless `--untagged` is given. -/
-def runWith (alg : Algorithm) (cksumStyle : Bool) (prog : String)
-    (args : List String) : IO UInt32 := do
-  if let some code ← handleMetaFlags prog s!"{prog} [OPTION]... [FILE]..." args then return code
-  let some opts ← parse prog cksumStyle args | return exitFail
+/-- Validate option combinations before opening an operand, including for raw output. -/
+def Options.usageError (opts : Options) (cksumStyle : Bool) : Option String := Id.run do
   if opts.check && (opts.zero || opts.tagSpecified || opts.modeSpecified) then
-    let message := if opts.zero then "the --zero option is not supported when verifying checksums"
+    return some (if opts.zero then "the --zero option is not supported when verifying checksums"
       else if opts.tagSpecified then "the --tag option is meaningless when verifying checksums"
-      else "the --binary and --text options are meaningless when verifying checksums"
-    reportError prog message
-    IO.eprintln s!"Try '{prog} --help' for more information."
-    return exitFail
-  if cksumStyle && opts.tag && opts.textSpecified then
-    reportError prog "--text mode is only supported with --untagged"
-    IO.eprintln s!"Try '{prog} --help' for more information."
-    return exitFail
+      else "the --binary and --text options are meaningless when verifying checksums")
   if opts.tag && opts.textSpecified then
-    reportError prog "--tag does not support --text mode"
-    IO.eprintln s!"Try '{prog} --help' for more information."
-    return exitFail
+    return some (if cksumStyle then "--text mode is only supported with --untagged"
+      else "--tag does not support --text mode")
+  if !opts.check && (opts.quiet || opts.status || opts.warn || opts.strict || opts.ignoreMissing) then
+    let option := if opts.quiet then "--quiet" else if opts.status then "--status"
+      else if opts.warn then "--warn" else if opts.strict then "--strict" else "--ignore-missing"
+    return some s!"the {option} option is meaningful only when verifying checksums"
+  return none
+
+/-- Run a validated fixed-size digest query or print its textual checksum. -/
+def runParsed (alg : Algorithm) (prog : String) (opts : Options) : IO UInt32 := do
   if opts.check then
     let mut good := true
     for file in operandsOrStdin opts.files do
@@ -230,11 +226,6 @@ def runWith (alg : Algorithm) (cksumStyle : Bool) (prog : String)
           (fun entry => entry.alg.digest <$> readOperandBytes entry.name)
           (some alg.tagName) opts file) then good := false
     return if good then exitOk else exitFail
-  if opts.quiet || opts.status || opts.warn || opts.strict || opts.ignoreMissing then
-    let option := if opts.quiet then "--quiet" else if opts.status then "--status" else if opts.warn then "--warn" else if opts.strict then "--strict" else "--ignore-missing"
-    reportError prog s!"the {option} option is meaningful only when verifying checksums"
-    IO.eprintln s!"Try '{prog} --help' for more information."
-    return exitFail
   let mut good := true
   for file in operandsOrStdin opts.files do
     try
@@ -246,25 +237,18 @@ def runWith (alg : Algorithm) (cksumStyle : Bool) (prog : String)
   return if good then exitOk else exitFail
 
 /-- The plain `*sum` frontend: untagged output by default. -/
-def run (alg : Algorithm) (prog : String) (args : List String) : IO UInt32 :=
-  runWith alg false prog args
-
-/-- The `cksum -a ALGORITHM` frontend: tagged output by default. -/
-def runCksum (alg : Algorithm) (prog : String) (args : List String) : IO UInt32 :=
-  runWith alg true prog args
-
-/-- Plain `cksum --check`, which auto-detects each line's algorithm.
-The caller has already confirmed that a `--check` option is present. -/
-def runCksumCheckAny (prog : String) (args : List String) : IO UInt32 := do
+def run (alg : Algorithm) (prog : String) (args : List String) : IO UInt32 := do
   if let some code ← handleMetaFlags prog s!"{prog} [OPTION]... [FILE]..." args then return code
-  let some opts ← parse prog true args | return exitFail
-  if opts.zero || opts.tagSpecified || opts.modeSpecified then
-    let message := if opts.zero then "the --zero option is not supported when verifying checksums"
-      else if opts.tagSpecified then "the --tag option is meaningless when verifying checksums"
-      else "the --binary and --text options are meaningless when verifying checksums"
+  let some opts ← parse prog false args | return exitFail
+  if let some message := opts.usageError false then
     reportError prog message
     IO.eprintln s!"Try '{prog} --help' for more information."
     return exitFail
+  runParsed alg prog opts
+
+/-- Plain `cksum --check`, which auto-detects each line's algorithm.
+The caller has already confirmed that a `--check` option is present. -/
+def runCksumCheckAny (prog : String) (opts : Options) : IO UInt32 := do
   let mut good := true
   for file in operandsOrStdin opts.files do
     if !(← checkFile prog parseLineAny

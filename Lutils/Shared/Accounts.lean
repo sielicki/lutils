@@ -5,8 +5,8 @@ namespace Lutils.Posix
 
 @[extern "lu_login_name"] private opaque loginName : IO String
 @[extern "lu_host_id"] private opaque hostId : IO UInt32
-@[extern "lu_effective_uid"] private opaque effectiveUid : IO UInt32
-@[extern "lu_effective_gid"] private opaque effectiveGid : IO UInt32
+@[extern "lu_effective_uid"] opaque effectiveUid : IO UInt32
+@[extern "lu_effective_gid"] opaque effectiveGid : IO UInt32
 @[extern "lu_user_name"] private opaque userName? (uid : UInt32) : IO (Option String)
 @[extern "lu_group_name"] private opaque groupName? (gid : UInt32) : IO (Option String)
 @[extern "lu_user_id"] opaque userId (name : @& String) : IO UInt32

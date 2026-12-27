@@ -19,8 +19,12 @@ with tempfile.TemporaryDirectory() as work:
                                      capture_output=True, timeout=10)
             assert (decoded.returncode, decoded.stdout, decoded.stderr) == (0, data, b""), decoded
         assert path.read_bytes() == data
+    dest = path.with_suffix(".gz")
+    dest.write_bytes(b"existing")
     rejected = subprocess.run([*command, path], capture_output=True, timeout=10)
     assert rejected.returncode != 0 and rejected.stderr and not rejected.stdout
+    assert dest.read_bytes() == b"existing"
+    dest.unlink()
     assert list(Path(work).iterdir()) == [path] and path.read_bytes() == data
     invalid = subprocess.run([*command, "-dc"], input=b"invalid", capture_output=True, timeout=10)
     assert invalid.returncode and invalid.stderr and not invalid.stdout
