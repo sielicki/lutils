@@ -38,7 +38,7 @@ def runCp : Applet := fun prog args => do
               mode := mode
               owner := enabled
               timestamps := enabled
-              xattrs := if enabled then .all else .skip
+              xattrs := if enabled then attrs.xattrs.includeAll false else .skip
               hardLinks := if enabled then some hardLinks else none }
         | _ =>
             reportError prog s!"unsupported attribute '{name}'"
@@ -54,7 +54,7 @@ def runCp : Applet := fun prog args => do
           owner := true
           timestamps := true
           hardLinks := some hardLinks
-          xattrs := .archive }
+          xattrs := attrs.xattrs.includeAll true }
     | "-p" | "--preserve" => attrs := { attrs with mode := .preserve, owner := true, timestamps := true }
     | "-d" =>
         links := some .preserve

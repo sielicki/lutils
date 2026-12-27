@@ -124,10 +124,11 @@ with tempfile.TemporaryDirectory() as tmp:
     dst.chmod(0o555)
     os.setxattr(src, KEY, VALUE)
     if not os.access(dst, os.W_OK):
-        result = subprocess.run([*LOCAL, "-RT", "--preserve=xattr", src, dst],
-                                capture_output=True, timeout=5)
-        assert result.returncode == 1 and result.stderr and not result.stdout, result
-        assert stat.S_IMODE(dst.stat().st_mode) == 0o555
+        for extra in ([], ["-a"], ["--preserve=all"]):
+            result = subprocess.run([*LOCAL, "-RT", "--preserve=xattr", *extra, src, dst],
+                                    capture_output=True, timeout=5)
+            assert result.returncode == 1 and result.stderr and not result.stdout, result
+            assert stat.S_IMODE(dst.stat().st_mode) == 0o555
 
 
 # Ordinary recursion must not keep descriptors open for every ancestor.

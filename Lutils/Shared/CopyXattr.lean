@@ -12,6 +12,18 @@ inductive CopyXattrs where
 
 namespace CopyXattrs
 
+/-- Archive and "all" requests never relax an explicit preservation requirement.
+Once archive mode suppresses optional diagnostics, "all" keeps them suppressed. -/
+def includeAll (policy : CopyXattrs) (archive : Bool) : CopyXattrs :=
+  if policy == .required then .required
+  else if archive || policy == .archive then .archive
+  else .all
+
+#guard includeAll .skip false == .all
+#guard includeAll .all true == .archive
+#guard includeAll .archive false == .archive
+#guard includeAll .required false == .required && includeAll .required true == .required
+
 -- The kernel lists NUL-delimited byte strings. Neither names nor values need
 -- to be UTF-8, and an empty value must still create an attribute.
 private def splitNames (raw : ByteArray) : Except String (List ByteArray) := do
