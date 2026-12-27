@@ -26,13 +26,22 @@ esac
 printf 'hello\n' | ./cat
 ```
 
-The POSIX bindings require system headers. Tar also uses a system C++
+The POSIX bindings require system headers. Tar and some other commands use a system C++
 compiler. Bazel selects C++26 (including its draft spelling) when available
 and supports C++23 for older systems. Keep the bindings compatible with
 both versions. Exceptions and RTTI are disabled. The final link uses the
 existing Lean runtime and requires no additional C++ library. The example uses
 `LEAN_CC=/usr/bin/cc` for these files and the SDK’s default linker
 settings for the last step.
+
+## Command-specific bindings
+
+Put the C++ binding for `Lutils/Name/Main.lean` in `native/commands/Name.cpp`.
+The Bazel rules add the native object to this Lean module and include its
+sources only in exports that depend on the module. The common headers
+`../fd.hpp` and `../ffi.hpp` provide checked descriptor ownership and Lean
+I/O results. Mark C entry points `extern "C"` and `noexcept`. See
+[`readahead`](../native/commands/Readahead.cpp) for a Linux-only syscall.
 
 ## Cross-compilation
 
