@@ -44,10 +44,10 @@ private def fromFileTime (t : IO.FS.SystemTime) : IO UnixTime := do
 private def touchTimes (reference date : String) : IO (UnixTime × UnixTime) := do
   let relative := date.startsWith "+" || date.startsWith "-" || date.startsWith "now "
   if reference.isEmpty && !relative then
-    let stamp ← UnixTime.parse date
+    let stamp ← UnixTime.resolve date
     return (stamp, stamp)
   let times ← if reference.isEmpty then do
-      let now ← UnixTime.parse "now"
+      let now ← UnixTime.resolve "now"
       pure (now, now)
     else do
       let metaData ← (System.FilePath.mk reference).metadata
@@ -56,7 +56,7 @@ private def touchTimes (reference date : String) : IO (UnixTime × UnixTime) := 
   if relative then
     let some change := adjustment date | throw (IO.userError "invalid relative timestamp")
     return (← shiftTime change times.1, ← shiftTime change times.2)
-  let stamp ← UnixTime.parse date
+  let stamp ← UnixTime.resolve date
   return (stamp, stamp)
 
 private def compactTimestamp (stamp : String) : IO String := do

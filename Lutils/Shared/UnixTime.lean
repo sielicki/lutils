@@ -32,6 +32,30 @@ theorem ofNanos_defined (total : Int) :
   dsimp only [ofNanos?]
   split <;> simp <;> omega
 
+def toNanos (stamp : UnixTime) : Int :=
+  stamp.seconds * 1000000000 + stamp.nanos.val
+
+/-- A normalized timestamp is the unique representation of its nanosecond count. -/
+theorem toNanos_injective {a b : UnixTime} (h : a.toNanos = b.toNanos) : a = b := by
+  obtain ⟨sa, na, ha⟩ := a
+  obtain ⟨sb, nb, hb⟩ := b
+  dsimp [toNanos] at h
+  have hs : sa = sb := by omega
+  have hn : na = nb := Fin.ext (by omega)
+  subst sb
+  subst nb
+  rfl
+
+theorem ofNanos_toNanos (stamp : UnixTime) : ofNanos? stamp.toNanos = some stamp := by
+  have valid : (ofNanos? stamp.toNanos).isSome = true := by
+    rw [ofNanos_defined]
+    have bounds := stamp.fits
+    unfold toNanos
+    omega
+  cases h : ofNanos? stamp.toNanos with
+  | none => simp [h] at valid
+  | some value => exact congrArg some (toNanos_injective (ofNanos_exact _ _ h))
+
 private def digits (cs : List Char) (width : Nat) : Option (Nat × List Char) := do
   let (part, rest) := cs.span Char.isDigit
   guard (!part.isEmpty && part.length ≤ width)
@@ -101,15 +125,42 @@ private def calendar (cs : List Char) : Option UnixTime := do
     else none
   else none
 
-def parse (input : String) : IO UnixTime := do
-  let parsed ← match input.toList with
-    | ['n', 'o', 'w'] => do
-      let now ← Std.Time.Timestamp.now
-      pure (ofNanos? now.toNanosecondsSinceUnixEpoch.toInt)
-    | '@' :: cs => pure (epoch cs)
-    | cs => pure (calendar cs)
-  let some t := parsed | throw (IO.userError "invalid timestamp")
-  return t
+inductive Source where
+  | now
+  | fixed (stamp : UnixTime)
+
+/-- Parsing an explicit timestamp never consults the clock. -/
+def parse (input : String) : Except String Source := do
+  if input == "now" then return .now
+  let parsed := match input.toList with
+    | '@' :: cs => epoch cs
+    | cs => calendar cs
+  let some stamp := parsed | throw "invalid timestamp"
+  return .fixed stamp
+
+def Source.resolve : Source → IO UnixTime
+  | .fixed stamp => pure stamp
+  | .now => do
+    let now ← Std.Time.Timestamp.now
+    let some stamp := ofNanos? now.toNanosecondsSinceUnixEpoch.toInt
+      | throw (IO.userError "invalid timestamp")
+    return stamp
+
+def resolve (input : String) : IO UnixTime := do
+  (← IO.ofExcept (parse input)).resolve
+
+private def parsedNanos (input : String) : Option Int := do
+  let .fixed stamp ← (parse input).toOption | none
+  return stamp.toNanos
+
+#guard parsedNanos "@-0.000000001" == some (-1)
+#guard parsedNanos "1970-01-01T01:00:00+01:00" == some 0
+#guard parsedNanos "1969-12-31T23:59:59.5Z" == some (-500000000)
+#guard parsedNanos "@-9223372036854775808" == some (-9223372036854775808000000000)
+#guard parsedNanos "@9223372036854775807.999999999" == some 9223372036854775807999999999
+#guard (parse "@9223372036854775808").toOption.isNone
+#guard (parse "@-9223372036854775808.000000001").toOption.isNone
+#guard (parse "2025-02-29").toOption.isNone
 
 end UnixTime
 end Lutils
