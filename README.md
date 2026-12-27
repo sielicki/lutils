@@ -314,7 +314,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `add-shell` | No | — |
 | BusyBox | `addgroup` | No | — |
 | BusyBox | `adduser` | No | — |
-| BusyBox | `adjtimex` | No | — |
+| BusyBox | `adjtimex` | Yes | Behavior cases |
 | BusyBox | `ar` | Yes | Behavior cases |
 | BusyBox | `arch` | Yes | Basic case |
 | BusyBox | `arp` | No | — |
