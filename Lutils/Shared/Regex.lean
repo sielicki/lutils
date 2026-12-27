@@ -19,7 +19,7 @@ structure Program where
   private code : Array Op
   private entry : Nat
   private insensitive : Bool
-  private references : Bool
+  private references : List Nat
   captures : Nat
   deriving Inhabited
 
@@ -60,9 +60,10 @@ private def emit (expr : Expr) (next : Nat) (code : Array Op) : Nat × Array Op 
 def compile (pattern : String) (extended insensitive : Bool) : Except String Program := do
   let (expr, groups) ← parse pattern extended insensitive
   let (entry, code) := emit expr 0 #[.accept]
-  let references := code.any fun op => match op with
-    | .reference .. => true
-    | _ => false
+  let mut references : List Nat := []
+  for op in code do
+    if let .reference slot _ := op then
+      unless references.contains slot do references := slot :: (slot + 1) :: references
   return { code, entry, insensitive, references, captures := min 9 groups }
 
 private def wordAt (input : ByteArray) (i : Nat) : Bool :=
@@ -79,11 +80,19 @@ private def holds (input : ByteArray) (i : Nat) (kind : Anchor) : Bool :=
   | .beginWord => !before && after
   | .endWord => before && !after
 
+private structure Counter where
+  gate : Nat
+  count : Nat
+  start : Nat
+  canExit : Bool
+  history : List Nat
+  deriving BEq, Hashable
+
 private structure Thread where
   pc : Nat
   start : Nat
   slots : Array Nat
-  counters : List (Nat × Nat) := []
+  counters : List Counter := []
   progress : Nat := 0
 
 private structure Hit where
@@ -101,22 +110,30 @@ private theorem prefer_leftmost_longest (a b : Hit) :
   unfold prefer
   split <;> omega
 
-/-- A repetition counter belongs to the current loop only. Re-entering an
-inner interval from an outer one starts its count afresh. -/
-private def counted (t : Thread) (lower : Nat) (upper : Option Nat) (body next : Nat)
-    (pending : List Thread) : List Thread :=
-  let (count, outer) := match t.counters with
-    | (gate, count) :: rest => if gate == t.pc then (count, rest) else (0, t.counters)
-    | [] => (0, [])
-  let pending := if count ≥ lower then { t with pc := next, counters := outer } :: pending
-    else pending
-  if upper == some count then pending else
-  let advanced := if upper.isNone && count ≥ lower then count else count + 1
-  { t with pc := body, counters := (t.pc, advanced) :: outer } :: pending
+/-- An empty iteration can supply any remaining minimum without consuming
+input. Once exiting is possible, another empty iteration with unchanged
+back-references cannot improve the match. Keep the consuming alternatives. -/
+private def counted (t : Thread) (pos : Nat) (history : List Nat) (lower : Nat)
+    (upper : Option Nat) (body next : Nat) (pending : List Thread) : List Thread := Id.run do
+  let mut count := 0
+  let mut canExit := lower == 0
+  let mut outer := t.counters
+  if let frame :: rest := t.counters then
+    if frame.gate == t.pc then
+      outer := rest
+      count := frame.count
+      let empty := frame.start == pos
+      if empty && frame.canExit && frame.history == history then return pending
+      canExit := empty || frame.canExit || count ≥ lower
+  let pending := if canExit then { t with pc := next, counters := outer } :: pending else pending
+  if upper == some count then return pending
+  let advanced := if upper.isNone && canExit then 0 else count + 1
+  let frame : Counter := ⟨t.pc, advanced, pos, canExit, history⟩
+  return { t with pc := body, counters := frame :: outer } :: pending
 
 /-- Ordinary instructions need one visit per input position. Distinguish
 paths with different remaining interval counts or back-reference data. -/
-private abbrev StateKey := Nat × List (Nat × Nat) × Nat × Array Nat
+private abbrev StateKey := Nat × List Counter × Nat × List Nat
 
 /-- Walk byte positions in order. An earlier start has priority over any
 new search at the same position. Follow non-consuming instructions before
@@ -138,8 +155,10 @@ private def run (re : Program) (input : ByteArray) (offset : Nat) (anchored : Bo
       let t :: rest := pending | break
       pending := rest
       if best.any (fun hit => t.start > hit.start) then continue
-      if re.references || !t.counters.isEmpty then
-        let key := (t.pc, t.counters, t.progress, if re.references then t.slots else #[])
+      -- Captures used only for rendering do not affect which paths can succeed.
+      let history := re.references.map fun i => (t.slots[i]?).getD missing
+      if !history.isEmpty || !t.counters.isEmpty then
+        let key := (t.pc, t.counters, t.progress, history)
         if seen.contains key then continue
         seen := seen.insert key
       else
@@ -163,7 +182,7 @@ private def run (re : Program) (input : ByteArray) (offset : Nat) (anchored : Bo
       | .split first second =>
         pending := { t with pc := first } :: { t with pc := second } :: pending
       | .counted lower upper body next =>
-        pending := counted t lower upper body next pending
+        pending := counted t pos history lower upper body next pending
       | .reference slot next =>
         let some a := t.slots[slot]? | continue
         let some b := t.slots[slot + 1]? | continue
@@ -183,7 +202,7 @@ private def run (re : Program) (input : ByteArray) (offset : Nat) (anchored : Bo
 /-- A back-reference can depend on the exact start of a capture. Search one
 start at a time in that case to avoid retaining histories for later starts. -/
 private def search (re : Program) (input : ByteArray) (offset : Nat) : Option Hit := Id.run do
-  if !re.references then return run re input offset false
+  if re.references.isEmpty then return run re input offset false
   for start in [offset:input.size + 1] do
     if let some hit := run re input start true then return some hit
   return none
@@ -212,6 +231,15 @@ def Program.matches (re : Program) (input : ByteArray) : Bool :=
   | .error _ => false
 #guard match compile "(a?)*" true false with
   | .ok re => re.matches .empty && re.find "aaa".toUTF8 0 == #[0, 3, 2, 3]
+  | .error _ => false
+#guard match compile "((a?){32767}){32767}" true false with
+  | .ok re => re.matches .empty && re.matches "a".toUTF8 && !re.matches "b".toUTF8
+  | .error _ => false
+#guard match compile "(^|a){2}" true false with
+  | .ok re => re.matches "a".toUTF8 && !re.matches "aaa".toUTF8
+  | .error _ => false
+#guard match compile "^(a*)(a*)(a*)(a*)\\1$" true false with
+  | .ok re => re.find "aaaaa".toUTF8 0 == #[0, 5, 0, 2, 2, 3, 3, 3, 3, 3]
   | .error _ => false
 #guard match compile "\\<([[:alpha:]]+)\\>" true false with
   | .ok re => re.find "éabc1 ok!".toUTF8 2 == #[7, 9, 7, 9]
