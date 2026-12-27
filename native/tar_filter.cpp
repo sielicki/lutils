@@ -33,6 +33,7 @@ Result failure(const char *message) noexcept {
 Result decompress(void *lib, Filter filter, Bytes source) noexcept {
     LOAD(void *, archive_read_new, (void));
     LOAD(int, archive_read_support_format_raw, (void *));
+    LOAD(int, archive_read_support_format_empty, (void *));
     LOAD(int, archive_read_open_memory, (void *, const void *, size_t));
     LOAD(int, archive_read_next_header, (void *, void **));
     LOAD(ssize_t, archive_read_data, (void *, void *, size_t));
@@ -41,10 +42,13 @@ Result decompress(void *lib, Filter filter, Bytes source) noexcept {
     void *entry = nullptr;
     if (!reader) return failure("cannot create decompressor");
     if (filter(reader.get()) || archive_read_support_format_raw(reader.get()) ||
-        archive_read_open_memory(reader.get(), source.data(), source.size()) ||
-        archive_read_next_header(reader.get(), &entry)) {
+        archive_read_support_format_empty(reader.get()) ||
+        archive_read_open_memory(reader.get(), source.data(), source.size())) {
         return failure("cannot open compressed archive");
     }
+    int status = archive_read_next_header(reader.get(), &entry);
+    if (status == 1) return lean_io_result_mk_ok(lean_alloc_sarray(1, 0, 0)); // ARCHIVE_EOF
+    if (status) return failure("cannot read compressed stream");
     size_t used = 0, capacity = 65536;
     Buffer out(lean_alloc_sarray(1, 0, capacity));
     for (;;) {
