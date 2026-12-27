@@ -2,9 +2,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-#include <lean/lean.h>
-#include <cerrno>
-#include <cstring>
+#include "../ffi.hpp"
 #include <memory>
 #include <sys/socket.h>
 #include <netdb.h>
@@ -16,7 +14,7 @@ static lean_obj_res failure(const char *message) noexcept {
 
 extern "C" lean_obj_res lu_canonical_hostname() noexcept {
     char host[256] {};
-    if (gethostname(host, sizeof host - 1)) return failure(std::strerror(errno));
+    if (gethostname(host, sizeof host - 1)) return lutils::io_error();
     addrinfo hints {};
     hints.ai_flags = AI_CANONNAME;
     hints.ai_family = AF_INET;
