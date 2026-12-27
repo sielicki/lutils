@@ -151,6 +151,54 @@ private def batched (argv : List String) (localDir : Bool) (failed : IO.Ref Bool
     queue.modify fun b => { cwd, paths := path :: b.paths, size := b.size + cost }
     return true
 
+private inductive ExecCommand where
+  | single (argv : List String)
+  | batch (argv : List String)
+  deriving BEq
+
+private def parseExec (args : List String) : Except String (ExecCommand × List String) :=
+  go [] args
+where
+  go (rev : List String) : List String → Except String (ExecCommand × List String)
+    | [] => .error "unterminated -exec"
+    | arg :: rest =>
+      match arg, rest with
+      | ";", more =>
+        if rev.isEmpty then .error "missing command"
+        else .ok (.single rev.reverse, more)
+      | "{}", "+" :: more =>
+        if rev.isEmpty || rev.any (·.contains "{}") then
+          .error "expected one {} at the end of -exec … +"
+        else .ok (.batch rev.reverse, more)
+      | _, _ => go (arg :: rev) rest
+
+/-- Splitting off a command and its terminator preserves every argument in order,
+including the remainder of the find expression. -/
+private theorem parseExec_split (args rev rest : List String) (cmd : ExecCommand)
+    (h : parseExec.go rev args = .ok (cmd, rest)) :
+    rev.reverse ++ args = match cmd with
+      | .single argv => argv ++ (";" :: rest)
+      | .batch argv => argv ++ ("{}" :: "+" :: rest) := by
+  induction args generalizing rev with
+  | nil => cases h
+  | cons arg args ih =>
+    rw [parseExec.go] at h
+    split at h
+    · subst_vars
+      split at h <;> cases h <;> rfl
+    · subst_vars
+      split at h <;> cases h <;> rfl
+    · simpa using ih (arg :: rev) h
+
+#guard (parseExec ["echo", "+", "x{}y", "{}", ";", "-print"]).toOption ==
+  some (.single ["echo", "+", "x{}y", "{}"], ["-print"])
+#guard (parseExec ["rm", "--", "{}", "+", "-o", "-true"]).toOption ==
+  some (.batch ["rm", "--"], ["-o", "-true"])
+#guard (parseExec ["echo", "x{}y", "{}", "+"]).toOption.isNone
+#guard (parseExec ["{}", "+"]).toOption.isNone
+#guard (parseExec [";"]).toOption.isNone
+#guard (parseExec ["echo", "{}"]).toOption.isNone
+
 def execTest (args : List String) (localDir : Bool) (failed : IO.Ref Bool)
     (pending : IO.Ref (List (IO Unit))) : IO (Test × List String) := do
   if localDir then
@@ -159,25 +207,13 @@ def execTest (args : List String) (localDir : Bool) (failed : IO.Ref Bool)
       throw (IO.userError "-execdir requires absolute PATH entries")
     if (args.headD "").contains "{}" then
       throw (IO.userError "-execdir does not allow {} in the command name")
-  let mut rest := args
-  let mut rev : List String := []
-  while !rest.isEmpty do
-    match rest with
-    | [] => break
-    | ";" :: more =>
-      if rev.isEmpty then throw (IO.userError "missing command")
-      let argv := rev.reverse
-      let action : Test := fun e => do
-        let (cwd, path) := commandPath localDir e
-        launch (argv.map fun arg => arg.replace "{}" path) cwd
-      return (action, more)
-    | "{}" :: "+" :: more =>
-      if rev.isEmpty || rev.any (·.contains "{}") then
-        throw (IO.userError "expected one {} at the end of -exec … +")
-      return (← batched rev.reverse localDir failed pending, more)
-    | arg :: more =>
-      rev := arg :: rev
-      rest := more
-  throw (IO.userError "unterminated -exec")
+  let (cmd, rest) ← IO.ofExcept (parseExec args)
+  match cmd with
+  | .single argv =>
+    let action : Test := fun e => do
+      let (cwd, path) := commandPath localDir e
+      launch (argv.map fun arg => arg.replace "{}" path) cwd
+    return (action, rest)
+  | .batch argv => return (← batched argv localDir failed pending, rest)
 
 end Lutils.Find
