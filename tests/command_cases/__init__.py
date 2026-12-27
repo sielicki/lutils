@@ -25,7 +25,7 @@ def extend_corpus(existing: list[Case]) -> list[Case]:
     for path in sorted(Path(__file__).parent.glob("*.py")):
         if path.name.startswith("_"):
             continue
-        util = "[" if path.stem == "bracket" else path.stem
+        util = {"bracket": "[", "double_bracket": "[["}.get(path.stem, path.stem)
         cases = import_module(f"{__name__}.{path.stem}").CASES
         if not cases:
             raise ValueError(f"{path.name}: no reference cases")
