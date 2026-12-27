@@ -16,7 +16,7 @@ bazel-bin/bin/cat README.md
 ```
 
 Use `bazel build //:applets` for the full set in `bazel-bin/bin/`. The
-target for `[` is `//:bracket`. Renaming a binary leaves its behavior unchanged.
+targets for `[` and `[[` are `//:bracket` and `//:double_bracket`. Renaming a binary leaves its behavior unchanged.
 Build and run all commands with ordinary user permissions.
 
 The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
@@ -307,7 +307,7 @@ A basic case may exercise only argument validation. The
 | Login | `su` | Yes | Basic case |
 | Grep | `grep` | Yes | GNU corpus |
 | BusyBox | `[` | Yes | Basic case |
-| BusyBox | `[[` | No | — |
+| BusyBox | `[[` | Yes | Behavior cases |
 | BusyBox | `acpid` | No | — |
 | BusyBox | `add-shell` | No | — |
 | BusyBox | `addgroup` | No | — |
