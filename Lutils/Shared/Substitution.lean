@@ -123,9 +123,9 @@ private def nextSearch (first stop : Nat) : Nat :=
   if first = stop then stop + 1 else stop
 
 /-- Even an empty match at the end of the input advances past the current search. -/
-private theorem nextSearch_bounds (cursor first stop size : Nat)
+private theorem nextSearch_decreases (cursor first stop size : Nat)
     (start : cursor ≤ first) (ordered : first ≤ stop) (fits : stop ≤ size) :
-    cursor < nextSearch first stop ∧ nextSearch first stop ≤ size + 1 := by
+    size + 1 - nextSearch first stop < size + 1 - cursor := by
   unfold nextSearch
   split <;> omega
 
@@ -159,8 +159,7 @@ where
     else finish input copied out
   termination_by input.size + 1 - search
   decreasing_by
-    have := nextSearch_bounds search first stop input.size _valid.1 _valid.2.1 _valid.2.2
-    omega
+    exact nextSearch_decreases search first stop input.size _valid.1 _valid.2.1 _valid.2.2
 
 #guard match sedCompile "(x|xx)([0-9]+)?" 2 true, sedParts "[\\2:\\1:&]" with
   | .ok regex, .ok (parts, _) =>
