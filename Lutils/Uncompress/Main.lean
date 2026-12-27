@@ -1,21 +1,34 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Cli
+import Lutils.Shared.RoundUp
 import Lutils.Shared.TextApplet
 
 namespace Lutils
+namespace Uncompress
 
 -- UNIX compress packs up to eight little-endian codes per group. A
 -- reset or a change of code width starts a fresh, byte-aligned group.
-private def nextGroup (start pos width : Nat) : Nat :=
+def nextGroup (start pos width : Nat) : Nat :=
   let group := 8 * width
-  start + (pos - start + group - 1) / group * group
+  start + ceilDiv (pos - start) group * group
 
-private def uncompressBytes (input : ByteArray) : IO ByteArray := do
-  if input.size < 3 || input[0]! != 0x1f || input[1]! != 0x9d then
-    throw (IO.userError "not in compress format")
-  let flags := input[2]!.toNat
+/-- A reset or width change advances to a group boundary without skipping a full group. -/
+theorem nextGroup_spec (start pos width : Nat) (started : start ≤ pos) (positive : 0 < width) :
+    pos ≤ nextGroup start pos width ∧ nextGroup start pos width < pos + 8 * width ∧
+      8 * width ∣ nextGroup start pos width - start := by
+  have bounds := ceilDiv_bounds (pos - start) (show 0 < 8 * width by omega)
+  dsimp only [nextGroup]
+  refine ⟨by omega, by omega, ceilDiv (pos - start) (8 * width), ?_⟩
+  rw [Nat.mul_comm (8 * width)]
+  omega
+
+def decode (input : ByteArray) : Except String ByteArray := do
+  let flags ← match input[0]?, input[1]?, input[2]? with
+    | some 0x1f, some 0x9d, some byte => pure byte.toNat
+    | _, _, _ => throw "not in compress format"
   let limit := flags % 32
   if limit < 9 || limit > 16 || flags % 128 >= 32 then
-    throw (IO.userError "invalid compress flags")
+    throw "invalid compress flags"
   let reset := flags >= 128
   let first := if reset then 257 else 256
   let mut width := 9
@@ -52,25 +65,47 @@ private def uncompressBytes (input : ByteArray) : IO ByteArray := do
       let (base, count) ←
         if code == next && previous < here then pure (previous, here - previous + 1)
         else if let some entry := entries[code - first]? then pure entry
-        else throw (IO.userError "invalid compress dictionary index")
+        else throw "invalid compress dictionary index"
       for i in [:count] do
-        let value := out[base + i]!
+        let some value := out[base + i]? | throw "invalid compress dictionary index"
         out := out.push value
     if previous < here && next < 2 ^ limit then
       entries := entries.push (previous, here - previous + 1)
     previous := here
   -- A final partial byte can contain padding, but an unfinished code
   -- with at least eight bits left indicates a truncated stream.
-  if input.size * 8 > pos + 7 then throw (IO.userError "truncated compress code")
+  if input.size * 8 > pos + 7 then throw "truncated compress code"
   return out
 
-def runUncompress : Applet := TextApplet.run "uncompress [-c FILE...]" fun args => do
-  let opts ← TextApplet.parse args ["-c", "--stdout"] []
+open scoped TextApplet in
+def parseFiles (args : List String) : Except String (List String) := do
+  let opts ← cli% args ["-c", "--stdout"]
   let files := operandsOrStdin opts.operands
   if !opts.has "-c" && !opts.has "--stdout" && files.any (· != "-") then
-    throw (IO.userError "use -c to keep the input file and write to stdout")
+    throw "use -c to keep the input file and write to stdout"
+  return files
+
+#guard parseFiles [] = .ok ["-"]
+#guard parseFiles ["-", "a.Z"] = .error "use -c to keep the input file and write to stdout"
+#guard parseFiles ["a.Z", "-x"] = .error "unsupported option: '-x'"
+#guard parseFiles ["--stdout", "a.Z", "--", "-c"] = .ok ["a.Z", "-c"]
+
+-- Codes 65, 257, 258 copy from the growing output. A reset discards the group padding.
+#guard decode (ByteArray.mk #[0x1f, 0x9d, 0x90, 65, 2, 10, 4]) = .ok "AAAAAA".toUTF8
+#guard decode (ByteArray.mk #[0x1f, 0x9d, 0x90, 65, 0, 2, 0, 0, 0, 0, 0, 0, 66, 2, 2]) =
+  .ok "ABBB".toUTF8
+#guard decode (ByteArray.mk #[0x1f, 0x9d]) = .error "not in compress format"
+#guard decode (ByteArray.mk #[0x1f, 0x9d, 0x98]) = .error "invalid compress flags"
+#guard decode (ByteArray.mk #[0x1f, 0x9d, 0x90, 65]) = .error "truncated compress code"
+#guard decode (ByteArray.mk #[0x1f, 0x9d, 0x90, 255, 1]) = .error "invalid compress dictionary index"
+
+end Uncompress
+
+def runUncompress : Applet := TextApplet.run "uncompress [-c FILE...]" fun args => do
+  let files ← IO.ofExcept (Uncompress.parseFiles args)
   for file in files do
-    writeStdout (← uncompressBytes (← readOperandBytes file))
+    let input ← readOperandBytes file
+    writeStdout (← IO.ofExcept (Uncompress.decode input))
   return exitOk
 
 abbrev UncompressApplet := AppletTag "uncompress" runUncompress

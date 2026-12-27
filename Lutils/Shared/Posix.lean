@@ -1,5 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Batteries.Data.Except
 import Lutils.Shared.Common
+import Lutils.Shared.ProofGuard
 
 namespace Lutils.Posix
 
@@ -56,42 +58,109 @@ def sessions (args : List String) (history : Bool) : IO (List String) := do
 @[extern "lu_kill"] opaque sendSignal (pid sig : UInt32) : IO Unit
 @[extern "lu_priority"] opaque setPriority (pid shifted : UInt32) : IO Unit
 
-def processId (raw : String) : IO UInt32 := do
-  let some n := raw.toNat? | invalid "expected a positive PID"
-  unless n > 0 && n <= 2147483647 do invalid "invalid PID"
-  return n.toUInt32
+-- After the parser has checked its range, reduce equality at the native
+-- boundary to an equality of naturals. The range hypothesis discharges both.
+local macro "checked_uint32 " n:term " using " h:ident : tactic =>
+  `(tactic| (
+    have fits : (Nat.toUInt32 $n).toNat = $n :=
+      Nat.mod_eq_of_lt (show $n < 2 ^ 32 by omega)
+    simp only [ite_eq_left $h, Except.ok.injEq, ← UInt32.toNat_inj, fits, Option.some.injEq]
+    omega))
 
-def priority (level : String) : IO UInt32 := do
-  let raw := if level.startsWith "+" then (level.drop 1).toString else level
-  let some n := raw.toInt? | invalid "expected a priority"
-  if n < -20 || n > 19 then invalid "priority out of range"
-  return (n + 20).toNat.toUInt32
+def parseProcessId (raw : String) : Except String UInt32 :=
+  match raw.toNat? with
+  | none => .error "expected a positive PID"
+  | some n =>
+    if 0 < n ∧ n ≤ 2147483647 then .ok n.toUInt32
+    else .error "invalid PID"
 
-def changePriority (pid level : String) : IO Unit := do
-  setPriority (← processId pid) (← priority level)
+/-- The native PID is positive, fits a signed 32-bit integer, and preserves the input value. -/
+theorem parseProcessId_iff (raw : String) (pid : UInt32) :
+    parseProcessId raw = .ok pid ↔
+      raw.toNat? = some pid.toNat ∧ 0 < pid.toNat ∧ pid.toNat ≤ 2147483647 := by
+  unfold parseProcessId
+  cases raw.toNat? with
+  | none => simp
+  | some n =>
+    by_cases h : 0 < n ∧ n ≤ 2147483647
+    · checked_uint32 n using h
+    · simp [h]
+      omega
 
-private def signals : List (String × UInt32) :=
+#guard parseProcessId "bad" = .error "expected a positive PID"
+#guard parseProcessId "0" = .error "invalid PID"
+#guard parseProcessId "1" = .ok 1
+#guard parseProcessId "2147483647" = .ok 2147483647
+#guard parseProcessId "2147483648" = .error "invalid PID"
+
+def priorityValue? (level : String) : Option Int :=
+  let raw := if level.startsWith "+" then (level.drop 1).copy else level
+  raw.toInt?
+
+def parsePriority (level : String) : Except String UInt32 :=
+  match priorityValue? level with
+  | none => .error "expected a priority"
+  | some n =>
+    if -20 ≤ n ∧ n ≤ 19 then .ok (n + 20).toNat.toUInt32
+    else .error "priority out of range"
+
+/-- Subtracting 20 in the native adapter recovers exactly the requested nice value. -/
+theorem parsePriority_iff (level : String) (shifted : UInt32) :
+    parsePriority level = .ok shifted ↔
+      priorityValue? level = some ((shifted.toNat : Int) - 20) ∧ shifted.toNat ≤ 39 := by
+  unfold parsePriority
+  cases priorityValue? level with
+  | none => simp
+  | some n =>
+    by_cases h : -20 ≤ n ∧ n ≤ 19
+    · checked_uint32 (n + 20).toNat using h
+    · simp [h]
+      omega
+
+#guard parsePriority "+" = .error "expected a priority"
+#guard parsePriority "-21" = .error "priority out of range"
+#guard parsePriority "-20" = .ok 0
+#guard parsePriority "0" = .ok 20
+#guard parsePriority "+19" = .ok 39
+#guard parsePriority "20" = .error "priority out of range"
+
+private def signals : List (String × Nat) :=
   [("HUP", 1), ("INT", 2), ("QUIT", 3), ("KILL", 9), ("PIPE", 13),
    ("ALRM", 14), ("TERM", 15)]
 
-def signalNumber (raw : String) : IO UInt32 := do
+/-- The small process utilities accept a SIG prefix on names and numbers.
+The standalone kill command has its own, stricter rules for numeric signals. -/
+def signalCode? (raw : String) : Option Nat :=
   let name := raw.toUpper
-  let key := if name.startsWith "SIG" then (name.drop 3).toString else name
-  if let some n := key.toNat? then
-    if n <= 64 then return n.toUInt32
-  let some (_, n) := signals.find? (fun pair => pair.1 == key) | invalid "unknown signal"
-  return n
+  let key := if name.startsWith "SIG" then (name.drop 3).copy else name
+  key.toNat? <|> signals.lookup key
 
-def signalArgs (args : List String) : IO Unit := do
-  if args == ["-l"] then return ← IO.println (" ".intercalate (signals.map Prod.fst))
-  let (raw, ids) := match args with
-    | "-s" :: name :: ids => (name, ids)
-    | flag :: ids => if flag.startsWith "-" then ((flag.drop 1).toString, ids) else ("TERM", args)
-    | [] => ("TERM", [])
-  if ids.isEmpty then invalid "missing process ID"
-  let sig ← signalNumber raw
-  let pids ← ids.mapM processId
-  for pid in pids do sendSignal pid sig
+def parseSignalNumber (raw : String) : Except String UInt32 :=
+  match signalCode? raw with
+  | some n => if n ≤ 64 then .ok n.toUInt32 else .error "unknown signal"
+  | none => .error "unknown signal"
+
+/-- The native signal number is in range and equals the unbounded parsed value. -/
+theorem parseSignalNumber_iff (raw : String) (sig : UInt32) :
+    parseSignalNumber raw = .ok sig ↔ signalCode? raw = some sig.toNat ∧ sig.toNat ≤ 64 := by
+  unfold parseSignalNumber
+  cases signalCode? raw with
+  | none => simp
+  | some n =>
+    by_cases h : n ≤ 64
+    · checked_uint32 n using h
+    · simp [h]
+      omega
+
+#guard parseSignalNumber "sigint" = .ok 2
+#guard parseSignalNumber "SIG9" = .ok 9
+#guard parseSignalNumber "0" = .ok 0
+#guard parseSignalNumber "64" = .ok 64
+#guard parseSignalNumber "65" = .error "unknown signal"
+#guard parseSignalNumber "4294967296" = .error "unknown signal"
+#guard parseSignalNumber "SIG" = .error "unknown signal"
+
+#guard_proofs parseProcessId_iff, parsePriority_iff, parseSignalNumber_iff
 
 @[extern "lu_nice"] opaque currentNice : IO String
 @[extern "lu_launch"] private opaque exec (op option : @& String) (args : @& Array String) : IO Unit

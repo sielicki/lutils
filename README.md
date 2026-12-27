@@ -316,7 +316,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `add-shell` | No | — |
 | BusyBox | `addgroup` | No | — |
 | BusyBox | `adduser` | No | — |
-| BusyBox | `adjtimex` | No | — |
+| BusyBox | `adjtimex` | Yes | Behavior cases |
 | BusyBox | `ar` | Yes | Behavior cases |
 | BusyBox | `arch` | Yes | Basic case |
 | BusyBox | `arp` | No | — |
@@ -329,10 +329,10 @@ A basic case may exercise only argument validation. The
 | BusyBox | `basename` | Yes | GNU suite; uutils cases; GNU/uutils corpus; NetBSD cases |
 | BusyBox | `bash` | No | — |
 | BusyBox | `bbconfig` | No | — |
-| BusyBox | `bc` | No | — |
+| BusyBox | `bc` | Yes | Behavior cases |
 | BusyBox | `beep` | No | — |
 | BusyBox | `blkdiscard` | No | — |
-| BusyBox | `blkid` | No | — |
+| BusyBox | `blkid` | Yes | Behavior cases |
 | BusyBox | `blockdev` | Yes | Basic case |
 | BusyBox | `bootchartd` | No | — |
 | BusyBox | `brctl` | No | — |
@@ -349,7 +349,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `chmod` | Yes | GNU/uutils corpus |
 | BusyBox | `chown` | Yes | Basic case |
 | BusyBox | `chpasswd` | No | — |
-| BusyBox | `chpst` | No | — |
+| BusyBox | `chpst` | Yes | Behavior cases |
 | BusyBox | `chroot` | Yes | Basic case |
 | BusyBox | `chrt` | Yes | Behavior cases |
 | BusyBox | `chvt` | No | — |
@@ -448,7 +448,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `hostname` | Yes | Behavior cases |
 | BusyBox | `httpd` | No | — |
 | BusyBox | `hush` | No | — |
-| BusyBox | `hwclock` | No | — |
+| BusyBox | `hwclock` | Yes | Behavior cases |
 | BusyBox | `i2cdetect` | No | — |
 | BusyBox | `i2cdump` | No | — |
 | BusyBox | `i2cget` | No | — |
@@ -492,7 +492,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `load_policy` | No | — |
 | BusyBox | `loadfont` | No | — |
 | BusyBox | `loadkmap` | No | — |
-| BusyBox | `logger` | No | — |
+| BusyBox | `logger` | Yes | Behavior cases |
 | BusyBox | `login` | Yes | Basic case |
 | BusyBox | `logname` | Yes | Basic case |
 | BusyBox | `logread` | No | — |
@@ -534,7 +534,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `mkpasswd` | No | — |
 | BusyBox | `mkswap` | No | — |
 | BusyBox | `mktemp` | Yes | Basic case |
-| BusyBox | `modinfo` | No | — |
+| BusyBox | `modinfo` | Yes | Behavior cases |
 | BusyBox | `modprobe` | No | — |
 | BusyBox | `more` | Yes | Basic case |
 | BusyBox | `mount` | Yes | Basic case |
@@ -564,7 +564,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `partprobe` | No | — |
 | BusyBox | `passwd` | No | — |
 | BusyBox | `paste` | Yes | GNU/uutils corpus |
-| BusyBox | `patch` | No | — |
+| BusyBox | `patch` | Yes | Behavior cases |
 | BusyBox | `pgrep` | Yes | Basic case |
 | BusyBox | `pidof` | Yes | Basic case |
 | BusyBox | `ping` | No | — |
@@ -599,7 +599,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `restorecon` | No | — |
 | BusyBox | `resume` | No | — |
 | BusyBox | `rev` | Yes | Behavior cases |
-| BusyBox | `rfkill` | No | — |
+| BusyBox | `rfkill` | Yes | Behavior cases |
 | BusyBox | `rm` | Yes | GNU/uutils corpus |
 | BusyBox | `rmdir` | Yes | GNU/uutils corpus |
 | BusyBox | `rmmod` | No | — |
@@ -622,7 +622,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `sendmail` | No | — |
 | BusyBox | `seq` | Yes | GNU suite; uutils cases; GNU/uutils corpus; FreeBSD case |
 | BusyBox | `sestatus` | Yes | Behavior cases |
-| BusyBox | `setarch` | No | — |
+| BusyBox | `setarch` | Yes | Behavior cases |
 | BusyBox | `setconsole` | No | — |
 | BusyBox | `setenforce` | No | — |
 | BusyBox | `setfattr` | Yes | Behavior cases |
@@ -664,7 +664,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `svlogd` | No | — |
 | BusyBox | `svok` | Yes | Behavior cases |
 | BusyBox | `swapoff` | No | — |
-| BusyBox | `swapon` | No | — |
+| BusyBox | `swapon` | Yes | Behavior cases |
 | BusyBox | `switch_root` | No | — |
 | BusyBox | `sync` | Yes | Basic case |
 | BusyBox | `sysctl` | Yes | Behavior cases |

@@ -24,7 +24,7 @@ def inventory(root):
                 namespace.append(match[1])
             elif namespace and line.startswith("end " + namespace[-1]):
                 namespace.pop()
-            elif match := re.match(r"^(?:public )?(?:theorem|lemma) ([\w.']+)", line):
+            elif match := re.match(r"^(?:public )?(?:theorem|lemma) ([\w.'?!]+)", line):
                 name = ".".join([*namespace, match[1]])
                 if name in theorems:
                     raise ValueError(f"Duplicate theorem candidate {name}")
