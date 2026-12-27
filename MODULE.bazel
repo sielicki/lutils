@@ -1,0 +1,43 @@
+module(name = "lutils", version = "0.1.0")
+
+lean_distribution = use_repo_rule("//bazel:repositories.bzl", "lean_distribution")
+lean_packages = use_repo_rule("//bazel:repositories.bzl", "lean_packages")
+lean_index = use_repo_rule("//bazel:repositories.bzl", "lean_index")
+
+lean_distribution(
+    name = "lean",
+    version = "4.37.1",
+    sha256 = {
+        "linux": "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1",
+        "linux_aarch64": "58a922df91f3ffb084639f0cacc2cf370716c520a41d26c2a4da7e22fc31078f",
+    },
+)
+
+lean_packages(
+    name = "lean_packages",
+    # Library root, GitHub repository, revision and source archive digest.
+    packages = {
+        "ParseIt": [
+            "fgdorais/lean4-parseit",
+            "bdb9c8e25e0fab83ddd6eb2f53bf3402adf8b67b",
+            "c597972083a6b794186ff1f687db2350e53aa2aa5c1d5faeb252dd34100e899d",
+        ],
+        "ScalarArray": [
+            "fgdorais/lean4-scalar-arrays",
+            "c56ea6bfdaa53f0aca4e392928737b91e1891dd3",
+            "cfce2758f4a3196d68876f10de092594608757021a5db4b6d3b380ac3b63a5a2",
+        ],
+        "UnicodeFormat": [
+            "fgdorais/lean4-unicode-format",
+            "3eb4959dc8c53bee0af7b8f1dc35893d7bdf8ee4",
+            "ea067e3ef1aee9c4340a85cfa2daf5d753bee10da1a8b1567ae336ed41bd2924",
+        ],
+        "UnicodeBasic": [
+            "fgdorais/lean4-unicode-basic",
+            "101d02cd841273aa3eb0103e9507813a7c99a0ab",
+            "0665189151d255986cce33dc9c5a0cd45ec1e8a98d07d6d7d9ba09dbb205d1cc",
+        ],
+    },
+)
+
+lean_index(name = "lean_index")

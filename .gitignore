@@ -1,6 +1,9 @@
 # Lake build products and downloaded packages
 /.lake/
 
+# Bazel workspace convenience links
+/bazel-*
+
 # Local Lean API experiment
 /Probe.lean
 

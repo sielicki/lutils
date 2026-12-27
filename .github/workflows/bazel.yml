@@ -1,0 +1,43 @@
+name: Bazel
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bazel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  standalone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          disk-cache: standalone
+      - name: Build a single applet and its dependencies
+        run: |
+          bazel build //:cat
+          test ! -e bazel-bin/bin/wc
+          printf 'standalone\n' | bazel-bin/bin/cat | grep -x standalone
+      - name: Build all independent executables
+        run: bazel build //:applets
+      - name: Check command identity and permissions
+        run: python3 tests/standalone.py
+      - name: Check a no-op rebuild
+        run: |
+          bazel build //:applets --execution_log_json_file="$RUNNER_TEMP/actions.json"
+          if grep -E 'Lean(Compile|Object|Link)' "$RUNNER_TEMP/actions.json"; then
+            exit 1
+          fi
