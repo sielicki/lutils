@@ -5,6 +5,9 @@ import Lutils.Shared.TextApplet
 
 namespace Lutils
 
+private def readBlocked (path : System.FilePath) : IO Bool := do
+  IO.ofExcept (Rfkill.parseBlocked path (← Linux.textAt path.toString))
+
 def runRfkill : Applet :=
   TextApplet.run "rfkill [--sysroot DIR] list [ID|TYPE]" fun args => do
     let query ← IO.ofExcept (Rfkill.parseQuery args)
@@ -14,9 +17,9 @@ def runRfkill : Applet :=
       let kind ← Linux.textAt (dir / "type").toString
       unless query.selection.accepts kind do continue
       let name ← Linux.textAt (dir / "name").toString
-      let soft ← Linux.textAt (dir / "soft").toString
-      let hard ← Linux.textAt (dir / "hard").toString
-      IO.println (← IO.ofExcept (Rfkill.report dir i name kind soft hard))
+      let soft ← readBlocked (dir / "soft")
+      let hard ← readBlocked (dir / "hard")
+      IO.println (Rfkill.report i name kind soft hard)
     return exitOk
 
 abbrev RfkillApplet := AppletTag "rfkill" runRfkill

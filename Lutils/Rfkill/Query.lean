@@ -63,16 +63,14 @@ def Selection.accepts (s : Selection) (kind : String) : Bool :=
   | .byType selected => selected == kind
   | _ => true
 
-private def blockState (path : System.FilePath) : String → Except String String
-  | "0" => .ok "no"
-  | "1" => .ok "yes"
+def parseBlocked (path : System.FilePath) : String → Except String Bool
+  | "0" => .ok false
+  | "1" => .ok true
   | _ => .error s!"invalid block state in {path}"
 
-def report (dir : System.FilePath) (i : Nat) (name kind soft hard : String) :
-    Except String String := do
-  let softLabel ← blockState (dir / "soft") soft
-  let hardLabel ← blockState (dir / "hard") hard
-  return s!"{i}: {name}: {kind}\n\tSoft blocked: {softLabel}\n\tHard blocked: {hardLabel}"
+def report (i : Nat) (name kind : String) (soft hard : Bool) : String :=
+  let label := fun b : Bool => if b then "yes" else "no"
+  s!"{i}: {name}: {kind}\n\tSoft blocked: {label soft}\n\tHard blocked: {label hard}"
 
 #guard (parseSelection ["list", "wifi"]).toOption == some (.byType "wlan")
 #guard (parseSelection ["list", "0"]).toOption == some (.byIndex 0)
@@ -80,8 +78,10 @@ def report (dir : System.FilePath) (i : Nat) (name kind soft hard : String) :
 #guard Selection.all.indices ["rfkill10", "rfkill2", "rfkill01", "foobar4"] == [2, 10]
 #guard (Selection.byIndex 2).indices ["rfkill0", "rfkill2"] == [2]
 #guard !(Selection.byType "wlan").accepts "fm"
-#guard (report "/radio" 0 "phy0" "wlan" "1" "0").toOption ==
-  some "0: phy0: wlan\n\tSoft blocked: yes\n\tHard blocked: no"
-#guard (report "/radio" 0 "phy0" "wlan" "0" "2").toOption.isNone
+#guard (parseBlocked "/radio/soft" "1").toOption == some true
+#guard (parseBlocked "/radio/hard" "0").toOption == some false
+#guard (parseBlocked "/radio/soft" "2").toOption.isNone
+#guard report 0 "phy0" "wlan" true false ==
+  "0: phy0: wlan\n\tSoft blocked: yes\n\tHard blocked: no"
 
 end Lutils.Rfkill
