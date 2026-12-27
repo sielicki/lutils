@@ -741,7 +741,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `whois` | No | — |
 | BusyBox | `xargs` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `xxd` | Yes | Behavior cases |
-| BusyBox | `xz` | No | — |
+| BusyBox | `xz` | Yes | Behavior cases |
 | BusyBox | `xzcat` | No | — |
 | BusyBox | `yes` | Yes | GNU/uutils corpus |
 | BusyBox | `zcat` | Yes | Behavior cases |
