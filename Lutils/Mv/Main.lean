@@ -73,37 +73,53 @@ private def occupiedMove (prog : String) (target : FilePath) (update : MvUpdate)
     return exitFail
   return exitOk
 
-/-- Never copy through a path that was checked for absence. Publish the completed
-copy exclusively, leaving the source intact if another entry appeared meanwhile. -/
-private def copyMoveIfNew (prog : String) (src target : FilePath) : IO UInt32 := do
+private inductive MoveResult where
+  | renamed
+  | copied (original : FileStat)
+  | failed
+
+private def verifyMoveSource (src : FilePath) (original : FileStat) : IO Unit := do
+  let current ← FileStat.read (stripTrailingSlashes src.toString) false
+  if current.device != original.device || current.inode != original.inode then
+    throw (IO.userError "source changed during copy")
+
+private def publishMove (src target : FilePath) (exclusive : Bool) : IO Unit :=
+  if exclusive then IO.FS.renameIfNew src target else IO.FS.rename src target
+
+/-- Stage cross-device copies beside the target. Publication by rename replaces
+a destination link itself, without writing through it or changing other links. -/
+private def copyMove (prog : String) (src target : FilePath) (exclusive : Bool) : IO MoveResult := do
+  if [".", "..", "/"].contains (baseNameOf src.toString) then
+    throw (IO.userError "invalid source directory")
+  let original ← FileStat.read (stripTrailingSlashes src.toString) false
+  if src.toString.endsWith '/' && FileStat.typeBits original.mode != 0o040000 then
+    throw (IO.userError "Not a directory")
   let suffix := hexEncode (← IO.getRandomBytes 16)
   let tmp := target.parent.getD "." / s!".lutils-mv-{suffix}"
   Filesystem.createDirMode tmp.toString 0o700 false
   try
     let staged := tmp / "entry"
-    let code ← copyRecursive prog src staged (links := .preserve)
-      (attrs := { mode := .preserve, owner := true, timestamps := true })
-    if code == exitOk then IO.FS.renameIfNew staged target
-    return code
+    let hardLinks ← IO.mkRef ({} : Std.HashMap String FilePath)
+    let attrs : CopyAttributes :=
+      { mode := .preserve, owner := true, timestamps := true, hardLinks := some hardLinks }
+    let code ← copyRecursive prog src staged (links := .preserve) (attrs := attrs)
+    if code != exitOk then return .failed
+    verifyMoveSource src original
+    publishMove staged target exclusive
+    return .copied original
   finally
     discard <| removeRecursive prog true false false tmp
-
-private inductive MoveResult where
-  | renamed | copied | failed
-  deriving BEq
 
 private def installMove (prog : String) (src target : FilePath) (opts : MvOptions)
     (exclusive : Bool) : IO MoveResult := do
   try
-    if exclusive then IO.FS.renameIfNew src target else IO.FS.rename src target
+    publishMove src target exclusive
     return .renamed
   catch e =>
     if opts.noCopy then throw e
     -- EXDEV is the only rename error for which copying is appropriate.
     let .unsupportedOperation 18 _ := e | throw e
-    let code ← if exclusive then copyMoveIfNew prog src target
-      else copyRecursive prog src target (attrs := { verbose := opts.verbose })
-    return if code == exitOk then .copied else .failed
+    copyMove prog src target exclusive
 
 /-- A trailing slash follows a symlink during metadata lookup. Back up only the
 entry that was checked, and avoid consuming a prior backup on a known EXDEV. -/
@@ -155,17 +171,19 @@ private def moveOne (prog : String) (opts : MvOptions) (backup : Backup)
         if opts.update.keepExisting then
           if let .alreadyExists .. := e then return ← occupiedMove prog target opts.update
         throw e
-    if result == .failed then
+    if let .failed := result then
       Backup.restore saved target
       return exitFail
-    if opts.verbose && (result == .renamed || exclusive) then
+    if opts.verbose then
       let unicode ← unicodeLocale
-      let action := if result == .renamed then "renamed" else "copied"
+      let action := if let .renamed := result then "renamed" else "copied"
       let extra := match saved with
         | some path => s!" (backup: {shellQuotePath path.toString unicode})"
         | none => ""
       IO.println s!"{action} {shellQuotePath src.toString unicode} -> {shellQuotePath target.toString unicode}{extra}"
-    if result == .copied then return ← removeRecursive prog false false opts.verbose src
+    if let .copied original := result then
+      verifyMoveSource src original
+      return ← removeRecursive prog false false opts.verbose src
     return exitOk
   catch e =>
     reportError prog s!"cannot move '{src}' to '{target}': {describeError e}"

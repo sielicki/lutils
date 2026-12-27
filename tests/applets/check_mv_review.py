@@ -74,6 +74,12 @@ with tempfile.TemporaryDirectory() as work:
     assert result.returncode == 1 and result.stderr, result
     assert os.readlink(root / "alias") == "." and (root / "dst").read_bytes() == b"old"
     assert not (root / "alias~").is_symlink()
+    (root / "link").symlink_to("dst~")
+    result = subprocess.run([*binary, "-b", "link", "dst"], cwd=root,
+                            capture_output=True, timeout=5)
+    assert result.returncode == 1 and result.stderr, result
+    assert (root / "link").is_symlink() and (root / "link").read_bytes() == b"new"
+    assert (root / "dst").read_bytes() == b"old"
 
 
 # Linux runners normally offer a second writable filesystem for EXDEV.
@@ -102,3 +108,35 @@ with tempfile.TemporaryDirectory() as work:
             assert result.returncode == 0 and not result.stderr, result
             assert not src.exists() and dst.read_bytes() == b"source"
             assert set(dst.parent.iterdir()) == {dst, prior}
+
+            # Replace the entry, without opening a link's referent for writing.
+            for kind in ("symlink", "hardlink"):
+                src.write_bytes(b"replacement")
+                dst.unlink()
+                if kind == "symlink":
+                    dst.symlink_to(prior.name)
+                else:
+                    dst.hardlink_to(prior)
+                result = subprocess.run([*binary, "--update=all", src, dst],
+                                        capture_output=True, timeout=5)
+                assert result.returncode == 0 and not result.stderr, result
+                assert not src.exists() and prior.read_bytes() == b"previous"
+                assert not dst.is_symlink() and dst.read_bytes() == b"replacement"
+
+            src.mkdir()
+            (src / "one").write_bytes(b"linked")
+            (src / "two").hardlink_to(src / "one")
+            result = subprocess.run([*binary, "--update=none", src, dst.parent],
+                                    capture_output=True, timeout=5)
+            assert result.returncode == 0 and not result.stderr, result
+            copied = dst.parent / src.name
+            assert not src.exists() and (copied / "one").samefile(copied / "two")
+
+            # A failed copy restores the destination without deleting the source.
+            prior.unlink()
+            os.mkfifo(src)
+            result = subprocess.run([*binary, "-b", src, dst],
+                                    capture_output=True, timeout=5)
+            assert result.returncode == 1 and result.stderr, result
+            assert src.is_fifo() and dst.read_bytes() == b"replacement"
+            assert set(dst.parent.iterdir()) == {dst, copied}
