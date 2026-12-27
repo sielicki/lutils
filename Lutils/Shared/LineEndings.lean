@@ -40,7 +40,8 @@ theorem convert_spec (format : Format) (input : ByteArray) :
     | cons b bs ih =>
       rw [List.foldl_cons, ih, emit_spec]
       simp [List.append_assoc]
-  simp [convert, foldBytes_eq_foldl, aux]
+  rw [convert, foldBytes_eq_foldl]
+  exact aux input.data.toList ByteArray.empty
 
 /-- A read may split a CRLF pair without changing the result. -/
 theorem convert_append (format : Format) (a b : ByteArray) :
