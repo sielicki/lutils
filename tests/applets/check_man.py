@@ -22,3 +22,9 @@ with tempfile.TemporaryDirectory() as root:
         p = subprocess.run([sys.argv[1], "man", *args], cwd=root, capture_output=True,
                            env={**os.environ, "MANPATH": "one:two"}, timeout=5)
         assert (p.returncode, p.stdout, p.stderr) == (0, (expected + "\n").encode(), b""), p
+
+    # A missing page must not prevent a later explicit path from being tried.
+    p = subprocess.run([sys.argv[1], "man", "-w", "-Mone", "missing", "two/man1/demo.1"],
+                       cwd=root, capture_output=True, timeout=5)
+    assert (p.returncode, p.stdout, p.stderr) == (
+        1, b"two/man1/demo.1.gz\n", b"man: no manual entry for 'missing'\n"), p
