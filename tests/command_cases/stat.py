@@ -1,9 +1,16 @@
 """Compare stable stat fields across file types, paths and link policies."""
 
 from command_cases import coreutils
+from corpus import Case
 
 
 CASES = [
+    Case("gnu", "stat", "shebang-time", ("--printf", "%y", "script"),
+         files=(("script", b"#!/bin/sh\n"),), mtimes_ns=(("script", 946684800123456789),)),
+    Case("gnu", "stat", "layer-size", ("--printf=%s", "layer.tar"),
+         files=(("layer.tar", b"data"),)),
+    Case("gnu", "stat", "printf-escapes", ("--printf=%n\\t%s\\n", "a", "b"),
+         files=(("a", b"x"), ("b", b"xx"))),
     *coreutils("stat", "mixed-file-types", ("-c", "%n: %F", "empty", "data", "dir"),
                files=(("empty", b""), ("data", b"\x00")), dirs=("dir",)),
     *coreutils("stat", "binary-sizes", ("-c", "%n %s %h", "large", "small", "large"),
