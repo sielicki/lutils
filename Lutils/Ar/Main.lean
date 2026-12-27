@@ -16,7 +16,8 @@ private def readAr (bytes : ByteArray) (list : Bool) (names : List String) : IO 
   while pos < bytes.size do
     if pos + 60 > bytes.size || bytes.extract (pos + 58) (pos + 60) != "`\n".toUTF8 then
       throw (IO.userError "invalid member header")
-    let field := (← arString (bytes.extract pos (pos + 16))).trimAscii.copy
+    -- The fixed-width field is padded on the right. Leading spaces are data.
+    let field := ((← arString (bytes.extract pos (pos + 16))).dropEndWhile (· == ' ')).copy
     let size ← TextApplet.natural (← arString (bytes.extract (pos + 48) (pos + 58))).trimAscii.copy
     let start := pos + 60
     pos := start + size + size % 2
@@ -41,7 +42,8 @@ private def readAr (bytes : ByteArray) (list : Bool) (names : List String) : IO 
       payload := payload.extract len size
     if name.endsWith "/" then name := (name.dropEnd 1).copy
     if name.isEmpty then throw (IO.userError "empty member name")
-    if name.startsWith "__.SYMDEF" then continue
+    if ["__.SYMDEF", "__.SYMDEF SORTED", "__.SYMDEF_64", "__.SYMDEF_64 SORTED"].contains name then
+      continue
     if !names.isEmpty && !names.contains name then continue
     missing := missing.filter (· != name)
     if list then IO.println name else writeStdout payload
