@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.FileStat
 import Lutils.Shared.Filesystem
 import Lutils.Shared.Path
 
@@ -36,11 +37,10 @@ private instance : Nonempty Regex := RegexImpl.property
     (insensitive : Bool) : IO Regex
 @[extern "lu_find_match"] private opaque matchPath (regex : @& Regex) (path : @& String) : IO Bool
 @[extern "lu_find_access"] private opaque accessible (path : @& String) (mode : UInt8) : IO Bool
-@[extern "lu_find_field"] private opaque statField (path : @& String) (follow : Bool)
-    (key : UInt8) : IO String
 
-def Entry.field (e : Entry) (c : Char) : IO String :=
-  statField e.path.toString (e.follow && e.md.type != .symlink) c.toNat.toUInt8
+/-- Keep physical and dangling links on the lstat path, including under -L. -/
+def Entry.stat (e : Entry) : IO FileStat :=
+  FileStat.read e.path.toString (e.follow && e.md.type != .symlink)
 
 /-- The default find dialect escapes grouping and alternation, unlike ERE.
 Keep escaped dots, backslashes, and bracket expressions intact. -/
@@ -171,7 +171,7 @@ def permTest (raw : String) : IO Test := do
       mask := 8 * mask + (c.toNat - '0'.toNat)
       if mask > 4095 then throw (IO.userError "invalid mode")
   return fun e => do
-    let some bits := (← e.field 'M').toNat? | throw (IO.userError "invalid file mode")
+    let bits := (← e.stat).permissions
     if allBits then return (bits &&& mask) == mask
     if anyBit then return mask == 0 || (bits &&& mask) != 0
     return bits == mask
