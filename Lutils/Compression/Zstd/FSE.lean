@@ -17,6 +17,11 @@ def readLE (data : ByteArray) (pos count : Nat) : Except String Nat := do
   if pos + count > data.size then throw "truncated zstd field"
   return bitField data (8 * pos) (8 * count)
 
+def writeLE (out : ByteArray) (value count : Nat) : ByteArray := Id.run do
+  let mut bytes := out
+  for i in [:count] do bytes := bytes.push (value >>> (8 * i)).toUInt8
+  return bytes
+
 /-- The high one bit of the last byte terminates a backwards stream. -/
 def streamEnd (data : ByteArray) (start stop : Nat) : Except String Nat := do
   if start >= stop || stop > data.size then throw "invalid zstd bit stream"

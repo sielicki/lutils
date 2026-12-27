@@ -49,6 +49,24 @@ private def literalCodes := lengthCodes 0 16
 private def matchCodes := lengthCodes 3 32
   #[1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
+private def lengthSymbol (codes : Array (Nat × Nat)) (n : Nat) :
+    Option (UInt8 × Nat × Nat) := do
+  for h : i in [:codes.size] do
+    let (base, width) := codes[i]
+    if base ≤ n && n < base + (1 <<< width) then return (i.toUInt8, width, n - base)
+  none
+
+/-- With one sequence, each FSE table is a single symbol (mode 01). Write
+the extras in reverse decoding order. The top bit of the explicit offset
+value doubles as the stream terminator. -/
+def singleSequence (literals distance length : Nat) : Option ByteArray := do
+  let (ll, llBits, llExtra) ← lengthSymbol literalCodes literals
+  let (ml, mlBits, mlExtra) ← lengthSymbol matchCodes length
+  let offset := distance + 3
+  let bits := ((((offset <<< mlBits) + mlExtra) <<< llBits) + llExtra)
+  let header := ByteArray.mk #[1, 0x54, ll, offset.log2.toUInt8, ml]
+  return writeLE header bits (bits.log2 / 8 + 1)
+
 private def readLength (data : ByteArray) (floorBit cursor : Nat)
     (codes : Array (Nat × Nat)) (symbol : Nat) : Except String (Nat × Nat) := do
   let some (base, width) := codes[symbol]? | throw "invalid zstd length code"

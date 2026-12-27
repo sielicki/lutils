@@ -79,11 +79,6 @@ private def decodeFrame (data : ByteArray) (start : Nat) (out : ByteArray) :
       return (output, pos)
   throw "missing final zstd block"
 
-private def writeLE (out : ByteArray) (value count : Nat) : ByteArray := Id.run do
-  let mut bytes := out
-  for i in [:count] do bytes := bytes.push (value >>> (8 * i)).toUInt8
-  return bytes
-
 /-- Use a 128 KiB window for large frames irrespective of total archive size. -/
 private def frameHeader (size : Nat) : ByteArray :=
   let magic := ByteArray.mk #[0x28, 0xb5, 0x2f, 0xfd]
@@ -92,17 +87,66 @@ private def frameHeader (size : Nat) : ByteArray :=
   else if size < 2 ^ 32 then writeLE ((magic.push 0x80).push 0x38) size 4
   else writeLE ((magic.push 0xc0).push 0x38) size 8
 
+private def emitRaw (data out : ByteArray) (start stop : Nat) : ByteArray :=
+  if start >= stop then out
+  else
+    let size := stop - start
+    let bytes := writeLE out (8 * size + (if stop == data.size then 1 else 0)) 3
+    data.copySlice start bytes bytes.size size false
+
+private def commonLength (data : ByteArray) (prev pos stop : Nat) : Nat := Id.run do
+  for i in [:stop - pos] do
+    if data[prev + i]? != data[pos + i]? then return i
+  return stop - pos
+
+private def literalHeader (n : Nat) : Nat × Nat :=
+  if n < 32 then (8 * n, 1)
+  else if n < 4096 then (16 * n + 4, 2)
+  else (16 * n + 12, 3)
+
+/-- Keep the latest position for each three-byte hash. A collision can
+only miss a match, since every candidate is compared byte for byte. -/
+private def emitChunk (data out : ByteArray) (start stop : Nat) : ByteArray := Id.run do
+  if stop - start < 9 then return emitRaw data out start stop
+  let mut seen := Array.replicate (min 32768 (max 256 (stop - start))) stop
+  let mut raw := start
+  let mut bytes := out
+  for pos in [start:stop - 7] do
+    if pos < raw then continue
+    let some a := data[pos]? | break
+    let some b := data[pos + 1]? | break
+    let some c := data[pos + 2]? | break
+    let key := ((a.toNat * 251 + b.toNat) * 251 + c.toNat) % seen.size
+    if h : key < seen.size then
+      let prev := seen[key]
+      seen := seen.set key pos
+      if prev >= pos then continue
+      let length := commonLength data prev pos stop
+      if length < 8 then continue
+      let count := pos - raw
+      let some seq := singleSequence count (pos - prev) length | continue
+      let (tag, width) := literalHeader count
+      let last := pos + length == data.size
+      -- Reserve space for another block header if a tail remains.
+      let overhead := width + seq.size
+      if overhead + (if pos + length < stop then 3 else 0) >= length then continue
+      let header := 8 * (count + overhead) + 4 + (if last then 1 else 0)
+      bytes := writeLE (writeLE bytes header 3) tag width
+      bytes := data.copySlice raw bytes bytes.size count false
+      bytes := seq.copySlice 0 bytes bytes.size seq.size false
+      raw := pos + length
+  return emitRaw data bytes raw stop
+
 private def emitBlocks (data out : ByteArray) (start stop : Nat) (repeatByte : Option UInt8) :
     ByteArray := Id.run do
   let mut bytes := out
   for pos in [start:stop:blockLimit] do
-    let size := min blockLimit (stop - pos)
-    let last := if pos + size == data.size then 1 else 0
-    let tag := 8 * size + (if repeatByte.isSome then 2 else 0) + last
-    bytes := writeLE bytes tag 3
+    let next := min stop (pos + blockLimit)
     match repeatByte with
-    | some b => bytes := bytes.push b
-    | none => bytes := data.copySlice pos bytes bytes.size size false
+    | some b =>
+      let tag := 8 * (next - pos) + 2 + (if next == data.size then 1 else 0)
+      bytes := (writeLE bytes tag 3).push b
+    | none => bytes := emitChunk data bytes pos next
   return bytes
 
 end Zstd
@@ -128,8 +172,8 @@ def zstdDecode (data : ByteArray) : Except String ByteArray := do
     if pos == data.size then return out
   throw "truncated zstd frame"
 
-/-- Encode a frame with raw blocks and run-length blocks. Split long runs
-out of ordinary data to compress padding even across block boundaries. -/
+/-- Split long byte runs out of the input, then encode repeated strings
+between runs as matches and store the remaining bytes literally. -/
 def zstdEncode (data : ByteArray) : Except String ByteArray := do
   let mut out := frameHeader data.size
   if data.isEmpty then return writeLE out 1 3
@@ -148,6 +192,16 @@ def zstdEncode (data : ByteArray) : Except String ByteArray := do
   some (ByteArray.mk #[0x28, 0xb5, 0x2f, 0xfd, 0x20, 0, 1, 0, 0])
 #guard ((zstdEncode "head................tail".toUTF8).bind zstdDecode).toOption ==
   some "head................tail".toUTF8
+
+-- A distance-three match copies nine bytes from an initial three literals.
+#guard (zstdEncode "abcabcabcabc".toUTF8).toOption == some (ByteArray.mk
+  #[0x28, 0xb5, 0x2f, 0xfd, 0x20, 12, 0x55, 0, 0, 0x18, 97, 98, 99, 1, 0x54, 3, 2, 6, 6])
+
+private def repeatedText := "0123456789abcdefghijklmnopqrstu!".toUTF8
+#guard (let input := repeatedText ++ repeatedText ++ repeatedText ++ "tail".toUTF8
+        match zstdEncode input with
+        | .ok bytes => bytes.size < input.size && (zstdDecode bytes).toOption == some input
+        | _ => false)
 
 -- Two overlapping matches with distinct transitions in all three default tables.
 #guard (zstdDecode ⟨#[0x28, 0xb5, 0x2f, 0xfd, 0x20, 19, 0x75, 0, 0,
