@@ -1,6 +1,7 @@
 /- Streaming, byte-preserving line selection. -/
 import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Path
+import Lutils.Grep.Perl
 import Lutils.Grep.Regex
 
 namespace Lutils
@@ -11,11 +12,12 @@ structure GrepPattern where
   compiled : Option GrepRegex := none
 
 inductive GrepSyntax where
-  | basic | extended | fixed
+  | basic | extended | fixed | perl
   deriving BEq
 
 structure GrepOptions where
   mode : GrepSyntax := .basic
+  program : Option GrepPerl.Program := none
   patterns : List GrepPattern := []
   patternFiles : List String := []
   ignoreCase : Bool := false
@@ -181,6 +183,7 @@ where
         go { opts with operands := opts.operands ++ [arg] } false rest
       else if arg == "--fixed-strings" then go { opts with mode := .fixed } false rest
       else if arg == "--basic-regexp" then go { opts with mode := .basic } false rest
+      else if arg == "--perl-regexp" then go { opts with mode := .perl } false rest
       else if arg == "--extended-regexp" then go { opts with mode := .extended } false rest
       else if arg == "--ignore-case" then go { opts with ignoreCase := true } false rest
       else if arg == "--invert-match" then go { opts with invert := true } false rest
@@ -241,6 +244,7 @@ where
       let next : Option GrepOptions := match c with
         | 'F' => some { opts with mode := .fixed }
         | 'G' => some { opts with mode := .basic }
+        | 'P' => some { opts with mode := .perl }
         | 'E' => some { opts with mode := .extended }
         | 'i' => some { opts with ignoreCase := true }
         | 'v' => some { opts with invert := true }
@@ -404,6 +408,13 @@ private def grepCanScanLiteral (opts : GrepOptions) (showName : Bool) : Bool :=
   !opts.filesWithoutMatch && !opts.quiet && !opts.wholeLine && !opts.wholeWord &&
   !opts.onlyMatching && opts.maxCount.isNone
 
+/-- Keep a failed match budget distinct from a negative search result. -/
+private def perlSearch (opts : GrepOptions) (program : GrepPerl.Program)
+    (bytes : ByteArray) (start : Nat) (nonempty : Bool) : IO (Option (Nat × Nat)) :=
+  match GrepPerl.search program bytes start nonempty opts.wholeLine opts.wholeWord with
+  | .ok result => pure result
+  | .error why => throw (IO.userError why)
+
 private def grepProcess (opts : GrepOptions) (path label : String) (showName : Bool) :
     IO Bool := do
   if grepCanScanLiteral opts showName then
@@ -422,7 +433,12 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName : B
     reader := next
     let some record := record | break
     lineNumber := lineNumber + 1
-    if opts.selects record.bytes then
+    let keep ← match opts.program with
+      | some p => do
+        let found ← perlSearch opts p record.bytes 0 false
+        pure (found.isSome != opts.invert)
+      | none => pure (opts.selects record.bytes)
+    if keep then
       selected := selected + 1
       if opts.quiet || opts.filesWithMatches || opts.filesWithoutMatch then break
       if !opts.count then
@@ -430,7 +446,10 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName : B
           if !opts.invert then
             let mut cursor := 0
             for _ in [:record.bytes.size + 1] do
-              let some (start, stop) := opts.firstPositive record.bytes cursor | break
+              let hit ← match opts.program with
+                | some p => perlSearch opts p record.bytes cursor true
+                | none => pure (opts.firstPositive record.bytes cursor)
+              let some (start, stop) := hit | break
               buffer := buffer.fastAppend (grepPrefix opts label showName lineNumber
                 (byteOffset + start))
               buffer := (buffer.fastAppend (record.bytes.extract start stop)).push reader.terminator
@@ -533,7 +552,19 @@ def runGrep : Applet := fun prog args => do
     opts := { opts with patterns := opts.patterns ++ grepSplitPatterns data }
   opts := { opts with patterns := opts.patterns.flatMap fun pattern =>
     if pattern.bytes.isEmpty then [pattern] else grepSplitPatterns pattern.bytes }
-  if opts.mode != .fixed then
+  if opts.mode == .perl then
+    match opts.patterns with
+    | [] => pure ()
+    | [pattern] =>
+      match GrepPerl.compile pattern.bytes opts.ignoreCase with
+      | .ok program => opts := { opts with program := some program }
+      | .error why =>
+        reportError prog why
+        return exitUsage
+    | _ =>
+      reportError prog "the -P option only supports a single pattern"
+      return exitUsage
+  else if opts.mode != .fixed then
     let mut compiled : List GrepPattern := []
     for pattern in opts.patterns do
       let alternatives := grepAlternatives (opts.mode == .extended) pattern.bytes
