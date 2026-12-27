@@ -492,7 +492,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `login` | Yes | Basic case |
 | BusyBox | `logname` | Yes | Basic case |
 | BusyBox | `logread` | No | — |
-| BusyBox | `losetup` | No | — |
+| BusyBox | `losetup` | Yes | Behavior cases |
 | BusyBox | `lpd` | No | — |
 | BusyBox | `lpq` | No | — |
 | BusyBox | `lpr` | No | — |
