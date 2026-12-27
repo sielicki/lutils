@@ -23,7 +23,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for args in (("-b", "missing", "dst"),
                  ("-bs", "--strip-program=./absent", "src", "dst"),
                  ("-b", "dst", "dst"),
-                 ("-b", "link", "dst")):
+                 ("-b", "link", "dst"),
+                 ("-b", "./link", "link")):
         result = subprocess.run([sys.argv[1], "install", *args], cwd=root,
                                 capture_output=True, timeout=5)
         assert result.returncode == 1 and result.stderr, (args, result)

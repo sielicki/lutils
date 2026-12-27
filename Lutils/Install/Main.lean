@@ -160,21 +160,41 @@ theorem comparable_regular (src dst : FileStat) (mode : UInt32)
   comparable file file 0o755 && !comparable file { file with mode := 0o120755 } 0o755 &&
     !comparable { file with mode := 0o104755 } file 0o755
 
-private def sameContents (src dst : FilePath) : IO Bool :=
-  IO.FS.withFile src .read fun input =>
-    IO.FS.withFile dst .read fun output => do
-      repeat
-        let bytes ← input.read 65536
-        if bytes != (← output.read 65536) then return false
-        if bytes.isEmpty then break
-      return true
+private def sameFile (a b : FileStat) : Bool :=
+  a.device == b.device && a.inode == b.inode
 
-private def unchanged (src dst : FilePath) (source target : FileStat) (mode : UInt32) : IO Bool := do
-  unless comparable source target mode do return false
-  unless toString target.uid == (← Posix.identity .uid) &&
-      toString target.gid == (← Posix.identity .gid) do return false
-  -- A destination we cannot read can still be replaced in a writable directory.
-  try sameContents src dst catch _ => return false
+/-- Ignore access time, since the comparison itself may change it. -/
+private def verify (expected actual : FileStat.Snapshot) : IO Unit := do
+  let a := expected.info
+  let b := actual.info
+  unless sameFile a b && a.mode == b.mode && a.uid == b.uid && a.gid == b.gid &&
+      a.size == b.size && a.modified == b.modified && expected.modifiedNs == actual.modifiedNs do
+    throw (IO.userError "file changed during installation")
+
+private def sameContents (input output : UInt32) : IO Bool := do
+  repeat
+    let bytes ← CopyFile.readChunk input
+    if bytes != (← CopyFile.readChunk output) then return false
+    if bytes.isEmpty then break
+  return true
+
+private def unchanged (src dst : FilePath) (source target : FileStat.Snapshot)
+    (mode : UInt32) (preserve : Bool) : IO Bool := do
+  unless comparable source.info target.info mode do return false
+  unless toString target.info.uid == (← Posix.identity .uid) &&
+      toString target.info.gid == (← Posix.identity .gid) do return false
+  -- Nonblocking opens allow us to reject a swapped-in FIFO before reading.
+  Descriptor.withFd (← CopyFile.openInput src.toString true) fun input => do
+    verify source (← FileStat.fstat input)
+    -- An unreadable destination can still be replaced in a writable directory.
+    let .ok fd ← (CopyFile.openInput dst.toString true).toBaseIO | return false
+    Descriptor.withFd fd fun output => do
+      verify target (← FileStat.fstat output)
+      unless ← sameContents input output do return false
+      verify source (← FileStat.snapshot src.toString true)
+      verify target (← FileStat.snapshot dst.toString false)
+      if preserve then (CopyFile.Stat.ofSnapshot source).applyTimes (.inl output)
+      return true
 
 private def createDirectory (dir : FilePath) (mode : UInt32) (verbose : Bool) : IO Unit := do
   Filesystem.createDirMode dir.toString mode false
@@ -218,7 +238,7 @@ private def writeNew (opts : FileOptions) (mode : UInt32) (src path : FilePath) 
 /-- Finish the new file before moving any existing entry. Rename beside the
 destination so neither symlink referents nor hard-linked siblings are modified. -/
 private def replace (opts : FileOptions) (backup : Backup) (mode : UInt32)
-    (src path : FilePath) (source : CopyFile.Stat) : IO (Option FilePath) := do
+    (src path : FilePath) (source target : FileStat.Snapshot) : IO (Option FilePath) := do
   let suffix := hexEncode (← IO.getRandomBytes 16)
   let dir := path.parent.getD "." / s!".lutils-install-{suffix}"
   Filesystem.createDirMode dir.toString 0o700 false
@@ -226,7 +246,9 @@ private def replace (opts : FileOptions) (backup : Backup) (mode : UInt32)
   try
     writeNew { opts with preserve := false } mode src staged
     -- Comparison may have updated the source access time.
-    if opts.preserve then source.applyTimes (.inr staged.toString)
+    if opts.preserve then (CopyFile.Stat.ofSnapshot source).applyTimes (.inr staged.toString)
+    verify source (← FileStat.snapshot src.toString true)
+    verify target (← FileStat.snapshot path.toString false)
     let saved ← backup.moveAside src path
     try
       if backup.enabled then IO.FS.renameIfNew staged path
@@ -253,16 +275,14 @@ private def installOne (prog : String) (mode : UInt32) (verbose : Bool)
       | .ok md =>
         if md.type == .dir then throw (IO.userError "Is a directory")
         let source ← FileStat.snapshot src.toString true
-        let target ← FileStat.read path.toString false
-        let input := CopyFile.Stat.ofSnapshot source
+        let target ← FileStat.snapshot path.toString false
         if opts.compare then
-          if ← unchanged src path source.info target mode then
-            if opts.preserve then input.applyTimes (.inr path.toString)
-            return exitOk
-        if src == path || (input.device == target.device && input.inode == target.inode) then
+          if ← unchanged src path source target mode opts.preserve then return exitOk
+        if sameFile source.info target.info ||
+            sameFile (← FileStat.read src.toString false) target.info then
           reportError prog s!"{quote src} and {quote path} are the same file"
           return exitFail
-        saved ← replace opts backup mode src path input
+        saved ← replace opts backup mode src path source target
         replaced := true
     unless replaced do writeNew opts mode src path
     if verbose then
