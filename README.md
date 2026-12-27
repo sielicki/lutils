@@ -581,7 +581,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `pwdx` | Yes | Basic case |
 | BusyBox | `raidautorun` | No | — |
 | BusyBox | `rdate` | No | — |
-| BusyBox | `rdev` | No | — |
+| BusyBox | `rdev` | Yes | Behavior cases |
 | BusyBox | `readahead` | Yes | Behavior cases |
 | BusyBox | `readlink` | Yes | Basic case |
 | BusyBox | `readprofile` | No | — |
