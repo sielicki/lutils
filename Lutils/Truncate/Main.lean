@@ -31,7 +31,7 @@ theorem parseSize_iff (raw : String) (size : UInt64) :
     by_cases fits : n < 2 ^ 63
     · have exactSize : (UInt64.ofNat n).toNat = n :=
         Nat.mod_eq_of_lt (Nat.lt_trans fits (show 2 ^ 63 < 2 ^ 64 by decide))
-      simp only [parseSize, h, if_pos fits, Except.ok.injEq, ← UInt64.toNat_inj,
+      simp only [parseSize, h, ite_eq_left fits, Except.ok.injEq, ← UInt64.toNat_inj,
         exactSize, Option.some.injEq]
       omega
     · simp [parseSize, h, fits]
