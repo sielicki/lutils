@@ -24,3 +24,13 @@ with tempfile.TemporaryDirectory() as work:
     assert list(Path(work).iterdir()) == [path] and path.read_bytes() == data
     invalid = subprocess.run([*command, "-dc"], input=b"invalid", capture_output=True, timeout=10)
     assert invalid.returncode and invalid.stderr and not invalid.stdout
+
+
+valid = gzip.compress(b"hello", mtime=0)
+for data in (b"\x1f\x8b", valid[:-1], valid[:-8] + bytes(4) + valid[-4:], valid[:-4] + bytes(4)):
+    for flag in ("-t", "-dc"):
+        bad = subprocess.run([*command, flag], input=data, capture_output=True, timeout=10)
+        assert bad.returncode and bad.stderr and not bad.stdout, bad
+for data, expected in ((valid + valid, b"hellohello"), (gzip.compress(valid), valid)):
+    result = subprocess.run([*command, "-dc"], input=data, capture_output=True, timeout=10)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
