@@ -39,9 +39,9 @@ def Alias.folder : Alias → String
 
 /-- Compare normalized keys, but resolve the directory entry with its original spelling. -/
 def Alias.candidate? (key : Alias) (name : String) : Option String :=
-  let found := match key with
-    | .uuid uuid => name.toLower == uuid
-    | .label label => name == label
+  let found : Bool := match key with
+    | .uuid expected => name.toLower == expected
+    | .label expected => name == expected
   if found then some (key.folder ++ "/" ++ name) else none
 
 @[inline] def Alias.search [Monad m] (key : Alias) (names : List String)
