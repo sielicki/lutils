@@ -37,10 +37,10 @@ def implemented_cases() -> list[Case]:
         out.append(Case("gnu", util, "invalid-input", ("-d",), encoded + b"!"))
         out.append(Case("gnu", util, "invalid-padding", ("-d",),
                         b"YQ=" if util == "base64" else b"ME="))
-        large_plain = (b"abc" * 1_100_000 if util == "base64"
-                       else b"abcde" * 550_000)
-        large_encoded = (base64.b64encode(large_plain) if util == "base64"
-                         else base64.b32encode(large_plain))
+        # Each input is a whole encoding block. Repeat the encoded block so
+        # a single-utility test need not encode megabytes of unrelated data.
+        large_encoded = (base64.b64encode(b"abc") * 1_100_000 if util == "base64"
+                         else base64.b32encode(b"abcde") * 550_000)
         both(util, "decode-stream-chunk-boundary", ["-d", "data"],
              files=[("data", large_encoded)])
     both("base64", "decode-newline-at-chunk-boundary", ["-d", "data"],
