@@ -27,7 +27,9 @@ archives. Compilation uses the local SDK and the host C compiler for
 `native/posix.c`. Remote execution and cross-compilation are unsupported.
 
 `nix develop` supplies GNU coreutils, uutils coreutils, Python, and Perl for
-comparison and conformance testing.
+comparison and conformance testing. The [nixpkgs hook tests](tests/README.md#nixpkgs-hook-comparisons)
+compare lutils with GNU tools on temporary source trees. Run them with
+`nix develop --command bazel test //:nixpkgs_hooks_test`.
 
 ## Legacy multicall build
 
@@ -87,8 +89,9 @@ implementations and published project examples, rather than every command the
 original suite has ever provided.
 
 “Yes” means the applet has working command-specific behavior. For example,
-`tar` can list an archive, stream a member to stdout, or extract new regular
-files in the current directory. The coverage column describes the reference corpus.
+`tar` can create archives, list members and extract nested source trees.
+See the [file utility notes](docs/files.md) for archive and compression limits.
+The coverage column describes the reference corpus.
 A basic case may exercise only argument validation. The
 [reference report](tests/STATUS.md) records observed results including failures.
 [Focused applet checks](tests/applets) run separately on pull requests.
@@ -104,7 +107,7 @@ A basic case may exercise only argument validation. The
 | Coreutils | `basenc` | Yes | GNU/uutils corpus |
 | Coreutils | `cat` | Yes | GNU/uutils corpus; NetBSD fixtures |
 | Coreutils | `chgrp` | Yes | Basic case |
-| Coreutils | `chmod` | Yes | Basic case |
+| Coreutils | `chmod` | Yes | GNU/uutils corpus |
 | Coreutils | `chown` | Yes | Basic case |
 | Coreutils | `chroot` | Yes | Basic case |
 | Coreutils | `cksum` | Yes | GNU/uutils corpus |
@@ -112,7 +115,7 @@ A basic case may exercise only argument validation. The
 | Coreutils | `cp` | Yes | GNU/uutils corpus |
 | Coreutils | `csplit` | Yes | Basic case |
 | Coreutils | `cut` | Yes | GNU/uutils corpus |
-| Coreutils | `date` | Yes | Basic case |
+| Coreutils | `date` | Yes | GNU/uutils corpus |
 | Coreutils | `dd` | Yes | Basic case |
 | Coreutils | `df` | Yes | Basic case |
 | Coreutils | `dir` | Yes | Basic case |
@@ -132,11 +135,11 @@ A basic case may exercise only argument validation. The
 | Coreutils | `hostid` | Yes | Basic case |
 | Coreutils | `hostname` | Yes | Behavior cases |
 | Coreutils | `id` | Yes | Basic case |
-| Coreutils | `install` | Yes | Basic case |
+| Coreutils | `install` | Yes | GNU/uutils corpus |
 | Coreutils | `join` | Yes | Basic case |
 | Coreutils | `kill` | Yes | Basic case |
 | Coreutils | `link` | Yes | GNU/uutils corpus |
-| Coreutils | `ln` | Yes | Basic case |
+| Coreutils | `ln` | Yes | GNU/uutils corpus |
 | Coreutils | `logname` | Yes | Basic case |
 | Coreutils | `ls` | Yes | GNU/uutils corpus |
 | Coreutils | `md5sum` | Yes | GNU/uutils corpus |
@@ -175,7 +178,7 @@ A basic case may exercise only argument validation. The
 | Coreutils | `sleep` | Yes | GNU/uutils corpus; Behavior cases |
 | Coreutils | `sort` | Yes | GNU/uutils corpus |
 | Coreutils | `split` | Yes | Basic case |
-| Coreutils | `stat` | Yes | Basic case |
+| Coreutils | `stat` | Yes | GNU/uutils corpus |
 | Coreutils | `stdbuf` | Yes | Basic case |
 | Coreutils | `stty` | Yes | Basic case |
 | Coreutils | `sum` | Yes | GNU/uutils corpus |
@@ -185,7 +188,7 @@ A basic case may exercise only argument validation. The
 | Coreutils | `tee` | Yes | GNU/uutils corpus |
 | Coreutils | `test` | Yes | Basic case |
 | Coreutils | `timeout` | Yes | Behavior cases |
-| Coreutils | `touch` | Yes | Basic case |
+| Coreutils | `touch` | Yes | GNU/uutils corpus |
 | Coreutils | `tr` | Yes | GNU/uutils corpus |
 | Coreutils | `true` | Yes | GNU/uutils corpus |
 | Coreutils | `truncate` | Yes | Basic case |

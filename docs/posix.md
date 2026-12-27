@@ -25,9 +25,13 @@ install the binary setuid or setgid.
 
 ## Files and devices
 
-- `chmod` takes octal modes. `chown` accepts USER, USER:GROUP or :GROUP.
-  `chgrp` takes a group. Names and numeric IDs are supported. All three
-  follow symlinks and operate on explicit paths without recursion.
+- `chmod` accepts octal and symbolic modes, including permission copies,
+  conditional `X` and ordered changes like `u+w,u-s,g-s`. Omitting the class
+  respects the process umask. Recursive traversal (`-R`) skips symlinks
+  encountered inside a directory. Use trusted trees that cannot change
+  concurrently.
+- `chown` accepts USER, USER:GROUP or :GROUP. `chgrp` takes a group. Both
+  accept names and numeric IDs and follow symlinks on explicit paths.
 - `mkfifo NAME...` and `mknod NAME p` create FIFOs with the current umask.
 - `df [-k] [PATH...]` reports blocks in KiB for each path, defaulting to
   the current directory. `sync` calls sync without operands or fsync per file.

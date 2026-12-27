@@ -24,9 +24,10 @@ as UTF-8 using the repository's fallback for malformed data.
 - `ptx` builds a keyword-in-context index per line, with `-w` width and `-f` case folding.
 
 - `shuf` samples without replacement with `-e` and `-n`. `tsort` orders whitespace-separated pairs and detects cycles.
+- `sort` supports field keys with `-k`, a single-byte delimiter with `-t`, and stable unique keys with `-u`. Combine them with `-z` to process NUL-delimited records.
 - `join` performs an inner join on whitespace fields or a `-t` delimiter, with `-1`, `-2` or `-j` field selection.
 
-- `date` displays UTC now or `-d @SECONDS`, with common numeric date/time, weekday and month format codes. It does not set the clock.
+- `date` displays UTC now or parses fixed epoch and ISO dates with `-d`. Use `-Iseconds` for an ISO timestamp and `%N` or `%3N` for nanosecond or millisecond fields.
 - `cal` displays a Gregorian month, the current UTC month or a year as stacked months.
 
 - `pathchk` checks static length limits plus `-p` and `-P` portability rules. It does not probe each filesystem.
@@ -34,5 +35,5 @@ as UTF-8 using the repository's fallback for malformed data.
 
 - `sed` accepts `-n`, repeated `-e`, numeric, regex and `$` addresses, ranges including `/pattern/,+N`, nested command groups, `p`, `d`, `q`, `a`, `i`, `c` and substitutions. Patterns use POSIX basic regular expressions by default, extended with `-E` or `-r`. An empty substitution pattern reuses the last evaluated regex for replacements without capture references. Use `&` for the whole match or `\1` through `\9` for captures. The `g` and `p` flags can be combined. `-i[SUFFIX]` and `--in-place[=SUFFIX]` edit regular UTF-8 files in memory, replacing each path by rename. An optional suffix saves the original. Edits preserve ordinary permission bits and clear set-ID bits.
 
-- `diff` detects equality, supports brief mode and renders one changed region in normal or full-context unified format. `-b` checks whitespace-normalized equality.
+- `diff` supports recursive directory comparisons (`-r`), brief mode, and a single changed region per text file in normal or unified format. `-ur` emits a patch with timestamps and up to three surrounding lines of context. `-b` checks whitespace-normalized equality.
 - `sdiff` compares corresponding line numbers with a configurable display width and optional common-line suppression. These tools do not compute a minimal edit script.
