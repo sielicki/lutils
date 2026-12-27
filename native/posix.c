@@ -467,11 +467,21 @@ static int parse_fraction(const char **tail, long *ns) {
 static int parse_timestamp(const char *s, struct timespec *out) {
     if (!strcmp(s, "now")) return clock_gettime(CLOCK_REALTIME, out) == 0;
     if (s[0] == '@') {
-        char *end;
-        errno = 0;
-        long long sec = strtoll(s + 1, &end, 10);
-        if (errno || end == s + 1 || isspace((unsigned char)s[1])) return 0;
-        const char *p = end;
+        // Accumulate negatively so the minimum signed value is representable.
+        // Avoid host libc's C23 strtoll symbol, absent from the Lean sysroot.
+        const char *p = s + 1;
+        if (*p == '-' || *p == '+') p++;
+        if (!isdigit((unsigned char)*p)) return 0;
+        long long sec = 0;
+        while (isdigit((unsigned char)*p)) {
+            int digit = *p++ - '0';
+            if (sec < (LLONG_MIN + digit) / 10) return 0;
+            sec = sec * 10 - digit;
+        }
+        if (s[1] != '-') {
+            if (sec == LLONG_MIN) return 0;
+            sec = -sec;
+        }
         if (!parse_fraction(&p, &out->tv_nsec) || *p) return 0;
         if (s[1] == '-' && out->tv_nsec) {
             if (sec == LLONG_MIN) return 0;
