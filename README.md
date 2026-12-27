@@ -334,7 +334,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `brctl` | No | — |
 | BusyBox | `bunzip2` | No | — |
 | BusyBox | `busybox` | No | — |
-| BusyBox | `bzcat` | No | — |
+| BusyBox | `bzcat` | Yes | Behavior cases |
 | BusyBox | `bzip2` | No | — |
 | BusyBox | `cal` | Yes | Behavior cases |
 | BusyBox | `cat` | Yes | GNU/uutils corpus; NetBSD fixtures; Behavior cases |
