@@ -3,6 +3,7 @@
 
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -10,6 +11,23 @@ import tempfile
 
 from corpus import implemented_utilities
 
+
+# Generated C belongs to the Lean build. Only OS bindings live in native/.
+# Check their source too, since a loader call can hide behind a platform guard
+# or an error path which no single run will execute.
+native = Path(__file__).resolve().parents[1] / "native"
+loader = re.compile(r"\b(?:dlopen|dlmopen|dlsym|LoadLibrary(?:Ex)?[AW]?|GetProcAddress)\s*\(")
+backends = re.compile(
+    r'^\s*#\s*include\s*[<"](?:dlfcn|regex|fnmatch|pcre2?|archive(?:_entry)?|'
+    r'zlib|bzlib|lzma|zstd|sys/acl|acl/libacl)\.h[>"]', re.MULTILINE,
+)
+for path in native.rglob("*"):
+    if not path.is_file():
+        continue
+    assert path.suffix in {".cpp", ".hpp"}, path
+    source = path.read_text(encoding="utf-8")
+    assert not loader.search(source), f"dynamic loader in {path}"
+    assert not backends.search(source), f"native backend in {path}"
 
 directory = Path("bazel-bin/bin").resolve()
 commands = implemented_utilities()
@@ -30,7 +48,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert subprocess.run([directory / "true", "false"], timeout=10).returncode == 0
     assert subprocess.run([directory / "[", "foo", "]"], timeout=10).returncode == 0
 
-# Trace both linked libraries and dlopen on -P. In the C locale a
+# Check the loader trace for grep -P. In the C locale a
 # non-UTF-8 prefix must still count towards the byte offset.
 darwin = sys.platform == "darwin"
 trace = {"DYLD_PRINT_LIBRARIES": "1"} if darwin else {"LD_DEBUG": "libs"}

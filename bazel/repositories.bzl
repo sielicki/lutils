@@ -68,7 +68,7 @@ lean_packages = repository_rule(
 
 def _host_cxx(ctx):
     # Probe once per toolchain configuration, independent of Lean source edits.
-    # C-only commands and source exports can be built without a host C++ driver.
+    # Pure Lean commands and source exports can be built without a host C++ driver.
     standard = None
     driver = ctx.path("/usr/bin/c++")
     if driver.exists:

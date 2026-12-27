@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "posix.h"
+#include "posix.hpp"
 
 static bool single_file(const struct stat &st) noexcept {
     return S_ISREG(st.st_mode) && st.st_nlink == 1;

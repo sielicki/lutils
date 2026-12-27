@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "posix.h"
+#include "posix.hpp"
 
 // Lean passes Int64 values as their uint64_t bit patterns.
 extern "C" Result lu_touch(Arg path, uint64_t atime, uint32_t ansec, uint64_t mtime,

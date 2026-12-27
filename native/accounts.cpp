@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "posix.h"
+#include "posix.hpp"
 #include "ffi.hpp"
 #ifdef __linux__
 #include <stddef.h>
