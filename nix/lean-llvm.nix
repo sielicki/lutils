@@ -39,11 +39,27 @@ llvm.stdenv.mkDerivation {
   buildPhase = ''
     # Lean's archive and the C++ compiler are mutually recursive. Export the
     # symbols used by the interpreter, including ones absent from the main path.
-    c++ -rdynamic -o bin/lean \
-      ${compiler}/lib/temp/libleanmain.a ${compiler}/lib/temp/libleanshell.a \
-      -Wl,--start-group -L${compiler}/lib/lean -Llib/lean \
-      -lleancpp -lLean -lStd -lInit -lleanrt -Wl,--end-group \
-      $(llvm-config --ldflags --libs --system-libs) -lgmp -luv -lssl -lcrypto -lpthread -ldl -lm
+    linkFrontend() {
+      c++ -rdynamic -o bin/lean "$@" \
+        ${compiler}/lib/temp/libleanmain.a ${compiler}/lib/temp/libleanshell.a \
+        -Wl,--start-group -L${compiler}/lib/lean -Llib/lean \
+        -lleancpp -lLean -lStd -lInit -lleanrt -Wl,--end-group \
+        $(llvm-config --ldflags --libs --system-libs) -lgmp -luv -lssl -lcrypto -lpthread -ldl -lm
+    }
+    linkFrontend
+
+    # In 4.37.1 ToIR.lean numbers variables and join points independently.
+    # Decl.normalizeIds merges those namespaces, so declaring block 1 can
+    # redirect uses of variable 1 to a nonexistent variable. EmitLLVM already
+    # has separate maps for both. Use the original dense IDs in this backend.
+    # Compile only the patched emitter and link it ahead of the release archive.
+    emitter=Lean/Compiler/IR/EmitLLVM
+    mkdir -p Lean/Compiler/IR
+    substitute "${source}/src/$emitter.lean" "$emitter.lean" \
+      --replace-fail "  let d := d.normalizeIds -- ensure we don't have gaps in the variable indices" ""
+    bin/lean -c emitter.c "$emitter.lean"
+    cc -O2 -fPIC -DNDEBUG -DLEAN_EXPORTING -Iinclude -c emitter.c -o emitter.o
+    linkFrontend emitter.o
     cp ${compiler}/lib/lean/lean.h.bc lib/lean/
   '';
   installPhase = ''
@@ -53,7 +69,11 @@ llvm.stdenv.mkDerivation {
   doInstallCheck = true;
   installCheckPhase = ''
     "$out/bin/lean" --features | grep -F '[LLVM]'
-    echo 'def main : IO Unit := IO.println "lean-llvm"' > Smoke.lean
+    # Exercise an array loop with a join point as well as a simple entry.
+    cat > Smoke.lean <<'EOF'
+    def keep (xs : Array Nat) := xs.filter (· != 0)
+    def main : IO Unit := IO.println (keep #[1, 0, 2])
+    EOF
     "$out/bin/lean" -b Smoke.bc Smoke.lean
     llvm-dis Smoke.bc -o /dev/null
   '';

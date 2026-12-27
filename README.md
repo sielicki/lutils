@@ -39,6 +39,40 @@ comparison and conformance testing. The [nixpkgs hook tests](tests/README.md#nix
 compare lutils with GNU tools on temporary source trees. Run them with
 `nix develop --command bazel test //:nixpkgs_hooks_test`.
 
+On Linux the standalone executable links prefer `ld.mold` or `mold` on
+`PATH` and fall back to the SDK linker. Use
+`--repo_env=LUTILS_LINKER=sdk` for the SDK alone or
+`--repo_env=LUTILS_LINKER=mold` to require mold. Only final executable
+links depend on the selected linker. Each mold process runs with one
+thread so Bazel can schedule multiple links in parallel.
+
+### Lean tooling and LLVM
+
+Build `//:lean_ide` for import files and editor indexes in `bazel-bin/lib`
+without linking applets. To inspect one module, run
+
+```sh
+bazel build //:Lutils.Cat.Main --output_groups=lean_imports,lean_ide
+bazel run //bazel:lean -- --version
+```
+
+Linux users can select the LLVM 19 backend for Lean 4.37.1 explicitly.
+The first command builds the native compiler once and reuses the release
+standard library. Keep the `result` symlink as a Nix garbage collection root.
+
+```sh
+nix build .#lean-llvm
+export LEAN_LLVM_SDK="$(realpath result)"
+bazel build --config=llvm //:cat
+printf 'hello\n' | bazel-bin/bin/cat
+```
+
+The default toolchain uses Lean's C backend. The LLVM configuration requires
+the matching immutable Nix SDK. It uses `lean -b` for modules and entry points,
+then `leanc` compiles each bitcode file to an object shared by dependent links.
+Lean also emits the portable C export in the same frontend pass. Both backends
+produce `.ilean` indexes without adding them to downstream compilation inputs.
+
 ## Build on macOS
 
 On Apple Silicon or Intel, install the Xcode command line tools and Bazelisk,

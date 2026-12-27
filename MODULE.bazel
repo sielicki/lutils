@@ -9,6 +9,10 @@ find_rpm = use_extension("@rules_pkg//toolchains/rpm:rpmbuild_configure.bzl", "f
 use_repo(find_rpm, "rules_pkg_rpmbuild")
 register_toolchains("@rules_pkg_rpmbuild//:all")
 
+register_toolchains("//bazel:release")
+
+lean_linker = use_repo_rule("//bazel:repositories.bzl", "lean_linker")
+lean_llvm = use_repo_rule("//bazel:repositories.bzl", "lean_llvm")
 lean_distribution = use_repo_rule("//bazel:repositories.bzl", "lean_distribution")
 lean_packages = use_repo_rule("//bazel:repositories.bzl", "lean_packages")
 lean_index = use_repo_rule("//bazel:repositories.bzl", "lean_index")
@@ -17,9 +21,18 @@ host_cxx = use_repo_rule("//bazel:repositories.bzl", "host_cxx")
 
 host_cxx(name = "host_cxx")
 
+LEAN_VERSION = "4.37.1"
+
+lean_linker(name = "lean_linker")
+
+lean_llvm(
+    name = "lean_llvm",
+    version = LEAN_VERSION,
+)
+
 lean_distribution(
     name = "lean",
-    version = "4.37.1",
+    version = LEAN_VERSION,
     sha256 = {
         "darwin": "ec5de78c1ee5749b68de230e7181211d99ab79517b674d63f05ddeee94682b27",
         "darwin_aarch64": "0df6123af7fc756bd9f5688afebf700f1bf6412d997e581b27e341afb45c8a75",

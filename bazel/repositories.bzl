@@ -91,3 +91,58 @@ def _local_index(ctx):
     ctx.file("BUILD.bazel", "")
 
 lean_index = repository_rule(implementation = _local_index)
+
+def _llvm_sdk(ctx):
+    # Nix store paths identify the entire immutable compiler and its dependencies.
+    # Avoid hashing or staging gigabytes of oleans for each Lean action.
+    if ctx.os.name != "linux":
+        fail("The optional LLVM SDK currently supports Linux only")
+    path = ctx.getenv("LEAN_LLVM_SDK")
+    if not path:
+        fail('Set LEAN_LLVM_SDK="$(nix build --no-link --print-out-paths .#lean-llvm)" for --config=llvm')
+    root = ctx.path(path).realpath
+    if str(root.dirname) != "/nix/store":
+        fail("Expected an immutable Lean SDK under /nix/store, got " + str(root))
+    lean = root.get_child("bin", "lean")
+    if not lean.exists or not root.get_child("bin", "leanc").exists:
+        fail("Missing lean or leanc in " + str(root))
+    version = ctx.execute([lean, "--version"])
+    features = ctx.execute([lean, "--features"])
+    if version.return_code or ("version " + ctx.attr.version + ",") not in version.stdout:
+        fail("Expected Lean {} in {}, got {}".format(ctx.attr.version, root, version.stdout + version.stderr))
+    if features.return_code or "[LLVM]" not in features.stdout or not root.get_child("lib", "lean", "lean.h.bc").exists:
+        fail("Lean SDK must support LLVM and include lib/lean/lean.h.bc")
+    ctx.symlink(root.get_child("bin"), "bin")
+    ctx.file("sdk.id", str(root) + "\n")
+    ctx.file("BUILD.bazel", 'exports_files(["bin/lean", "bin/leanc", "sdk.id"])\n')
+
+lean_llvm = repository_rule(
+    implementation = _llvm_sdk,
+    configure = True,
+    attrs = {"version": attr.string(mandatory = True)},
+)
+
+def _linker(ctx):
+    mode = ctx.getenv("LUTILS_LINKER", "auto")
+    if mode not in ["auto", "sdk", "mold"]:
+        fail("LUTILS_LINKER must be auto, sdk or mold")
+    linker = None
+    if mode != "sdk" and ctx.os.name == "linux":
+        # Track PATH and the executable separately. An upgrade in place must
+        # invalidate links even if the compiler and linker flags stay the same.
+        ctx.getenv("PATH")
+        linker = ctx.which("ld.mold") or ctx.which("mold")
+    if mode == "mold" and not linker:
+        fail("LUTILS_LINKER=mold requires mold on PATH on Linux")
+    if linker:
+        ctx.watch(linker)
+        ctx.symlink(linker, "ld.mold")
+    ctx.file("BUILD.bazel", """
+filegroup(
+    name = "linker",
+    srcs = {},
+    visibility = ["//visibility:public"],
+)
+""".format(repr(["ld.mold"] if linker else [])))
+
+lean_linker = repository_rule(implementation = _linker, configure = True)

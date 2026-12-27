@@ -14,7 +14,7 @@
     in {
       packages = forSystems (pkgs: {
         test-sources = import ./nix/test-sources.nix { inherit pkgs; };
-      } // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+      } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         lean-llvm = import ./nix/lean-llvm.nix { inherit pkgs lean4-nix; };
       });
       devShells = forSystems (pkgs: {

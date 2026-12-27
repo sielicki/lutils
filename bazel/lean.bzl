@@ -1,23 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
-"""One elaboration and C compilation per module, one link per executable."""
+"""One elaboration and object compilation per module, one link per executable."""
 
 load("@host_cxx//:platform.bzl", "CXX_STANDARD")
 load("@lean_index//:platform.bzl", "DARWIN")
 load(":native.bzl", "native_bindings")
+load(":toolchain.bzl", "LEAN_TOOLCHAIN")
 
-LeanInfo = provider(fields = ["imports", "objects"])
-
-_TOOLS = {
-    "_lean": attr.label(default = "@lean//:bin/lean", allow_single_file = True, cfg = "exec"),
-    "_leanc": attr.label(default = "@lean//:bin/leanc", allow_single_file = True, cfg = "exec"),
-    "_sdk": attr.label(default = "@lean//:sdk.sha256", allow_single_file = True),
-}
+LeanInfo = provider(
+    doc = "Artifacts shared by all consumers of a Lean module.",
+    fields = {
+        "imports": "Transitive olean and split-module artifacts required by the compiler.",
+        "ide": "Transitive ilean indexes for editor tooling, never compiler inputs.",
+        "objects": "Transitive Lean and native objects for standalone links.",
+        "sources": "Transitive portable sources and their project headers.",
+    },
+)
 
 def _run(ctx, tool, mnemonic, args, inputs, outputs, env = {}):
     ctx.actions.run(
         executable = tool,
         arguments = args,
-        inputs = depset([ctx.file._sdk], transitive = [inputs]),
+        inputs = depset([ctx.toolchains[LEAN_TOOLCHAIN].sdk], transitive = [inputs]),
+        toolchain = LEAN_TOOLCHAIN,
         outputs = outputs,
         mnemonic = mnemonic,
         progress_message = mnemonic + " %{label}",
@@ -35,7 +39,7 @@ def _object(ctx, src, stem, headers = []):
     if src.extension == "cpp":
         args.extend([CXX_STANDARD or "-std=c++23", "-fno-exceptions", "-fno-rtti"])
         env = {"LEAN_CC": "/usr/bin/c++", "PATH": "/usr/bin:/bin"}
-    _run(ctx, ctx.file._leanc, "LeanObject", args, depset([src] + headers), [obj], env)
+    _run(ctx, ctx.toolchains[LEAN_TOOLCHAIN].leanc, "LeanObject", args, depset([src] + headers), [obj], env)
     return obj
 
 def _native(ctx):
@@ -48,13 +52,14 @@ def _native(ctx):
 
 _native_object = rule(
     implementation = _native,
-    attrs = dict(_TOOLS, **{
+    toolchains = [LEAN_TOOLCHAIN],
+    attrs = {
         "src": attr.label(allow_single_file = [".cpp"], mandatory = True),
         "headers": attr.label_list(allow_files = [".hpp"]),
-    }),
+    },
 )
 
-def _compile(ctx, src, stem, imports, split = False):
+def _compile(ctx, src, stem, imports, split = False, entry = False):
     # Sandbox sources are symlinks outside the execroot. Assign the module
     # name explicitly so Lean never has to infer it from a resolved path.
     setup = ctx.actions.declare_file("ir/" + stem + ".setup.json")
@@ -72,36 +77,57 @@ def _compile(ctx, src, stem, imports, split = False):
         # The Lean module system keeps private declarations and IR separately.
         for suffix in [".olean.private", ".olean.server", ".ir", ".ir.sig"]:
             outputs.append(ctx.actions.declare_file("lib/" + stem + suffix))
-    _run(ctx, ctx.file._lean, "LeanCompile", [
-        "-j1", "--setup=" + setup.path, "-o", outputs[0].path, "-c", c.path, src.path,
-    ], depset([src, setup], transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
-    return outputs, c
+    tools = ctx.toolchains[LEAN_TOOLCHAIN]
+    args = ["-j1", "--setup=" + setup.path, "-o", outputs[0].path, "-c", c.path]
+    # Lean supports both outputs in one frontend pass. Keep the C export
+    # available to cross-compilers even when leanc consumes LLVM bitcode.
+    code = c
+    generated = [c]
+    if tools.backend == "llvm":
+        code = ctx.actions.declare_file("ir/" + stem + ".bc")
+        args.extend(["-b", code.path])
+        generated.append(code)
+    ide = []
+    if not entry:
+        index = ctx.actions.declare_file("lib/" + stem + ".ilean")
+        args.extend(["-i", index.path])
+        ide.append(index)
+    _run(ctx, tools.lean, "LeanCompile", args + [src.path],
+         depset([src, setup], transitive = imports), outputs + ide + generated,
+         {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
+    return struct(imports = outputs, ide = ide, c = c, code = code)
 
 def _module(ctx):
     stem = ctx.label.name.replace(".", "/")
     src = ctx.file.src
     deps = [dep[LeanInfo] for dep in ctx.attr.deps]
     imports = [dep.imports for dep in deps]
-    outputs, c = _compile(ctx, src, stem, imports, ctx.attr.split)
-    obj = _object(ctx, c, stem)
-    sources = [t[OutputGroupInfo].c_sources for t in ctx.attr.deps + ctx.attr.native_objects]
+    module = _compile(ctx, src, stem, imports, ctx.attr.split)
+    obj = _object(ctx, module.code, stem)
+    info = LeanInfo(
+        imports = depset(module.imports, transitive = imports),
+        ide = depset(module.ide, transitive = [dep.ide for dep in deps]),
+        objects = depset([obj] + ctx.files.native_objects, transitive = [dep.objects for dep in deps]),
+        sources = depset([module.c], transitive = [dep.sources for dep in deps] + [
+            target[OutputGroupInfo].c_sources
+            for target in ctx.attr.native_objects
+        ]),
+    )
     return [
-        DefaultInfo(files = depset(outputs + [obj])),
-        OutputGroupInfo(c_sources = depset([c], transitive = sources)),
-        LeanInfo(
-            imports = depset(outputs, transitive = imports),
-            objects = depset([obj] + ctx.files.native_objects, transitive = [dep.objects for dep in deps]),
-        ),
+        DefaultInfo(files = depset(module.imports + [obj])),
+        OutputGroupInfo(c_sources = info.sources, lean_imports = info.imports, lean_ide = info.ide),
+        info,
     ]
 
 _lean_module = rule(
     implementation = _module,
-    attrs = dict(_TOOLS, **{
-        "src": attr.label(allow_single_file = [".lean"]),
+    toolchains = [LEAN_TOOLCHAIN],
+    attrs = {
+        "src": attr.label(allow_single_file = [".lean"], mandatory = True),
         "deps": attr.label_list(providers = [LeanInfo]),
         "native_objects": attr.label_list(),
         "split": attr.bool(),
-    }),
+    },
 )
 
 def _stdio(ctx):
@@ -113,14 +139,16 @@ def _stdio(ctx):
     exports = ctx.actions.declare_file("commands/stdbuf.map")
     ctx.actions.write(exports, "{ local: *; };\n")
     out = ctx.actions.declare_file("bin/lib/lutils-stdbuf.so")
-    objects = [adapter] + policy.objects.to_list()
+    objects = depset([adapter], transitive = [policy.objects])
     ctx.actions.run(
         executable = "/usr/bin/cc",
+        toolchain = None,
         arguments = [
             "-shared", "-Wl,--gc-sections,-z,defs,-z,now,-z,relro",
             "-Wl,--version-script=" + exports.path, "-o", out.path,
-        ] + [obj.path for obj in objects],
-        inputs = objects + [exports],
+            ctx.actions.args().add_all(objects),
+        ],
+        inputs = depset([exports], transitive = [objects]),
         outputs = [out],
         mnemonic = "StdbufLink",
         env = {"PATH": "/usr/bin:/bin"},
@@ -130,34 +158,41 @@ def _stdio(ctx):
         DefaultInfo(files = depset([out])),
         OutputGroupInfo(
             lean_imports = policy.imports,
-            c_sources = depset([ctx.file.src, exports], transitive = [ctx.attr.policy[OutputGroupInfo].c_sources]),
+            lean_ide = policy.ide,
+            c_sources = depset([ctx.file.src, exports], transitive = [policy.sources]),
         ),
     ]
 
 _stdbuf_hook = rule(
     implementation = _stdio,
-    attrs = dict(_TOOLS, **{
-        "policy": attr.label(providers = [LeanInfo]),
+    toolchains = [LEAN_TOOLCHAIN],
+    attrs = {
+        "policy": attr.label(providers = [LeanInfo], mandatory = True),
         "src": attr.label(allow_single_file = [".cpp"]),
-    }),
+    },
 )
 
-def _c_sources(ctx, entry, modules, imports):
-    # Mirror pkg_files' repository-relative paths. The response file lists
-    # only this entry point and its transitive objects, one per line.
-    sources = depset([entry], transitive = [modules])
-    objects = []
-    for src in sources.to_list():
-        if src.extension not in ("c", "cpp"):
-            continue
-        path = src.short_path
-        if path.startswith("../"):
-            path = path.split("/", 2)[2]
-        # Preserve .cpp in the object name for target compiler selection.
-        objects.append(path.removesuffix(".c") + ".o")
+def _manifest_item(src):
+    # Match pkg_files' repository-relative paths. Preserve .cpp for the
+    # target compiler selection in tests/c_sources.sh.
+    if src.extension not in ("c", "cpp"):
+        return None
+    path = src.short_path
+    if path.startswith("../"):
+        path = path.split("/", 2)[2]
+    return path.removesuffix(".c") + ".o"
+
+def _command_outputs(ctx, entry, dep):
+    sources = depset([entry], transitive = [dep.sources])
     manifest = ctx.actions.declare_file("commands/" + ctx.attr.command + ".rsp")
-    ctx.actions.write(manifest, "\n".join(objects) + "\n")
-    return OutputGroupInfo(c_sources = depset([manifest], transitive = [sources]), lean_imports = imports)
+    items = ctx.actions.args().set_param_file_format("multiline")
+    items.add_all(sources, map_each = _manifest_item)
+    ctx.actions.write(manifest, items)
+    return OutputGroupInfo(
+        c_sources = depset([manifest], transitive = [sources]),
+        lean_imports = dep.imports,
+        lean_ide = dep.ide,
+    )
 
 def _binary(ctx):
     dep = ctx.attr.module[LeanInfo]
@@ -169,29 +204,40 @@ open Lutils
 def main (args : List String) : IO UInt32 :=
   AppletSpec.run (α := {tag}) (AppletSpec.name (α := {tag})) args
 """.format(module = ctx.attr.module.label.name, tag = ctx.attr.tag))
-    _, c = _compile(ctx, src, stem, [dep.imports])
-    main = _object(ctx, c, stem)
+    entry = _compile(ctx, src, stem, [dep.imports], entry = True)
+    main = _object(ctx, entry.code, stem)
     directory = "mutants/" + ctx.attr.variant if ctx.attr.variant else "bin"
     exe = ctx.actions.declare_file(directory + "/" + ctx.attr.command)
     objects = depset([main], transitive = [dep.objects])
     flags = ["-Wl,-dead_strip"] if DARWIN else ["-Wl,--gc-sections", "-Wl,-s"]
-    _run(ctx, ctx.file._leanc, "LeanLink", ["-o", exe.path] + flags +
-         [obj.path for obj in objects.to_list()], objects, [exe])
+    args = ctx.actions.args()
+    args.add("-o", exe).add_all(flags)
+    tools = ctx.toolchains[LEAN_TOOLCHAIN]
+    inputs = objects
+    if tools.mold:
+        # --ld-path takes precedence over the bundled Clang's -fuse-ld.
+        # Let Bazel parallelize independent links across CPUs.
+        args.add(tools.mold, format = "--ld-path=%s")
+        args.add("-Wl,--thread-count=1")
+        inputs = depset([tools.mold], transitive = [objects])
+    args.add_all(objects)
+    _run(ctx, tools.leanc, "LeanLink", [args], inputs, [exe])
     result = [DefaultInfo(executable = exe, runfiles = ctx.runfiles(files = ctx.files.runtime))]
     if not ctx.attr.variant:
-        result.append(_c_sources(ctx, c, ctx.attr.module[OutputGroupInfo].c_sources, dep.imports))
+        result.append(_command_outputs(ctx, entry.c, dep))
     return result
 
 _lean_binary = rule(
     implementation = _binary,
     executable = True,
-    attrs = dict(_TOOLS, **{
-        "module": attr.label(providers = [LeanInfo]),
+    toolchains = [LEAN_TOOLCHAIN],
+    attrs = {
+        "module": attr.label(providers = [LeanInfo], mandatory = True),
         "tag": attr.string(),
         "command": attr.string(),
         "variant": attr.string(),
         "runtime": attr.label_list(allow_files = True),
-    }),
+    },
 )
 
 def applet_stem(command):
@@ -243,6 +289,8 @@ def lutils_binaries(modules, libraries, applets):
         visibility = ["//visibility:public"],
     )
     native.filegroup(name = "lean_imports", srcs = commands + [":stdbuf_hook"], output_group = "lean_imports")
+    native.filegroup(name = "lean_indexes", srcs = commands + [":stdbuf_hook"], output_group = "lean_ide")
+    native.filegroup(name = "lean_ide", srcs = [":lean_imports", ":lean_indexes"])
     native.filegroup(name = "command_sources", srcs = commands + [":stdbuf_hook"], output_group = "c_sources")
     return bindings
 
