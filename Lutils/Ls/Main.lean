@@ -63,9 +63,11 @@ private def longRow (opts : LsOpts) (tty : Bool) (now : Int) (e : LsEntry) : IO 
   return ⟨Find.modeText info.mode, toString info.links, owner, group, size,
     stamp time (now - info.modified), ← longName opts tty e info⟩
 
+private def separator (opts : LsOpts) : String := if opts.zero then "\x00" else "\n"
+
 private def printEntries (opts : LsOpts) (tty : Bool) (width : Nat)
     (entries : List LsEntry) (directory : Bool) : IO Unit := do
-  let sep := if opts.zero then "\x00" else "\n"
+  let sep := separator opts
   if opts.format == .long then
     if directory then
       let blocks := entries.foldl (fun n e => n + ((e.stat.map (·.info.blocks)).getD 0)) 0
@@ -97,10 +99,11 @@ private partial def listDir (prog : String) (opts : LsOpts) (tty : Bool) (width 
       parents := id :: ancestors
   try
     let raw ← path.readDir
-    if showHeader then putStr s!"{path}:\n"
+    if showHeader then putStr (opts.display tty path.toString ++ ":" ++ separator opts)
     let mut paths : List (String × FilePath) := []
     if opts.all then
-      if opts.visible "." then paths := (".", path) :: paths
+      -- With -H the operand can be a symlink, but "." is the opened directory.
+      if opts.visible "." then paths := (".", path / ".") :: paths
       if opts.visible ".." then paths := ("..", path / "..") :: paths
     for entry in raw do
       if opts.visible entry.fileName then paths := (entry.fileName, entry.path) :: paths
@@ -110,7 +113,7 @@ private partial def listDir (prog : String) (opts : LsOpts) (tty : Bool) (width 
     if opts.recursive then
       for child in entries do
         if child.isDir && child.name != "." && child.name != ".." then
-          putStr "\n"
+          putStr (separator opts)
           let result ← listDir prog opts tty width child true parents
           status := max result status
     return status
@@ -128,7 +131,7 @@ private def listPaths (prog : String) (opts : LsOpts) (tty : Bool) : IO UInt32 :
   let mut status := code
   let mut separate := !others.isEmpty
   for dir in dirs do
-    if separate then putStr "\n"
+    if separate then putStr (separator opts)
     separate := true
     let result ← listDir prog opts tty width dir (files.length > 1 || opts.recursive) []
     status := max status result
