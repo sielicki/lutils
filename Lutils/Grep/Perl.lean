@@ -117,11 +117,10 @@ private def lookaround (args : List Char) : Except String (Op × List Char) := d
   let bytes := ByteArray.mk (body.map (fun c => c.toNat.toUInt8)).toArray
   return (.look behind (sign == '=') bytes, tail.drop 1)
 
-/-- Parse one group at a time. Capture numbers follow opening parentheses.
-Each recursive descent consumes an opening parenthesis and has a depth cap. -/
-private partial def group (args : List Char) (ignoreCase : Bool) (depth initial : Nat) :
+/-- Capture numbers follow opening parentheses. Only descent into a nested
+group consumes one of the 32 available levels. -/
+private def group (args : List Char) (ignoreCase : Bool) (depth initial : Nat) :
     Except String (Fragment × List Char × Nat) := do
-  if depth > 32 then throw "excessive -P group nesting"
   let mut groups := initial
   let mut branches : List Fragment := []
   let mut current : Fragment := {}
@@ -147,7 +146,9 @@ private partial def group (args : List Char) (ignoreCase : Bool) (depth initial 
         let capture := rest.head? != some '?'
         let index := groups
         if capture then groups := groups + 1 else rest := rest.drop 2
-        let (body, more, total) ← group rest ignoreCase (depth + 1) groups
+        let (body, more, total) ←
+          if _allowed : depth < 32 then group rest ignoreCase (depth + 1) groups
+          else .error "excessive -P group nesting"
         if capture && index < captureLimit then
           piece := { body with code := #[Op.capture index true] ++ body.code ++ #[Op.capture index false] }
         else piece := body
@@ -183,12 +184,22 @@ private partial def group (args : List Char) (ignoreCase : Bool) (depth initial 
     current := { code := current.code ++ piece.code, nullable := current.nullable && piece.nullable }
   if depth != 0 then throw "missing closing parenthesis in -P pattern"
   return (alternatives branches current, [], groups)
+termination_by 32 - depth
+decreasing_by omega
 
 def compile (pattern : ByteArray) (ignoreCase : Bool) : Except String Program := do
   if pattern.size > 4096 then throw "-P pattern exceeds 4096 bytes"
   let chars := pattern.toList.map fun b => Char.ofNat b.toNat
   let (fragment, _, groups) ← group chars ignoreCase 0 0
   return ⟨fragment.code, min groups captureLimit, ignoreCase⟩
+
+#guard
+  let nested := fun n : Nat =>
+    (String.ofList (List.replicate n '(' ++ ['x'] ++ List.replicate n ')')).toUTF8
+  match compile (nested 32) false, compile (nested 33) false with
+  | .ok program, .error msg => program.groups == 9 && msg == "excessive -P group nesting"
+  | _, _ => false
+#guard (compile (String.join (List.replicate 33 "(x)")).toUTF8 false).toOption.isSome
 
 private def matchesAt (bytes : ByteArray) (start count : Nat)
     (line : ByteArray) (pos : Nat) (ignoreCase : Bool) : Bool := Id.run do

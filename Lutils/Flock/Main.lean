@@ -5,6 +5,98 @@ namespace Lutils
 
 open Linux
 
+namespace Flock
+
+inductive Mode where
+  | exclusive | shared | unlock
+  deriving BEq
+
+inductive Target where
+  | descriptor (fd : Fin 2147483648)
+  | command (path cmd : String) (argv : List String)
+  deriving BEq
+
+structure Invocation where
+  mode : Mode
+  nonblock : Bool
+  target : Target
+  deriving BEq
+
+private def invalid := "invalid arguments (see --help)"
+
+def parseTarget : List String → Except String Target
+  | [] => .error invalid
+  | [arg] =>
+    match parseNumber arg with
+    | .error msg => .error msg
+    | .ok fd =>
+      if h : fd < 2147483648 then .ok (.descriptor ⟨fd, h⟩) else .error invalid
+  | path :: cmd :: argv =>
+    if cmd = "-c" ∨ cmd = "--command" then
+      match argv with
+      | [script] => .ok (.command path "/bin/sh" ["-c", script])
+      | _ => .error invalid
+    else .ok (.command path cmd argv)
+
+/-- The inherited descriptor must fit a signed C int without truncation. -/
+theorem parseTarget_descriptor_iff (arg : String) (fd : Fin 2147483648) :
+    parseTarget [arg] = .ok (.descriptor fd) ↔ arg.toNat? = some fd.val := by
+  rw [parseTarget, ← parseNumber_toOption]
+  rcases fd with ⟨n, hn⟩
+  cases parseNumber arg with
+  | error => simp [Except.toOption]
+  | ok value =>
+    simp only [Except.toOption]
+    split <;> simp <;> omega
+
+private structure Flags where
+  mode : Option Mode := none
+  nonblock : Bool := false
+
+private def Flags.select (flags : Flags) (mode : Mode) : Except String Flags :=
+  if flags.mode.any (· != mode) then .error invalid
+  else .ok { flags with mode := some mode }
+
+private def Flags.short (flags : Flags) : Char → Except String Flags
+  | 's' => flags.select .shared
+  | 'x' => flags.select .exclusive
+  | 'u' => flags.select .unlock
+  | 'n' => .ok { flags with nonblock := true }
+  | _ => .error invalid
+
+private def Flags.option (flags : Flags) : String → Except String Flags
+  | "--shared" => flags.short 's'
+  | "--exclusive" => flags.short 'x'
+  | "--unlock" => flags.short 'u'
+  | "--nonblock" => flags.short 'n'
+  | arg => arg.toList.tail.foldlM Flags.short flags
+
+/-- Stop at the first operand so the child's flags belong to the child. -/
+def parse (args : List String) : Except String Invocation := do
+  let (opts, rest) := args.span (fun s => s.startsWith "-" && s != "-" && s != "--")
+  let flags ← opts.foldlM Flags.option {}
+  let operands := match rest with
+    | "--" :: tail => tail
+    | _ => rest
+  return ⟨flags.mode.getD .exclusive, flags.nonblock, ← parseTarget operands⟩
+
+#guard (parse ["-sn", "--shared", "lock", "cmd", "-x", "--help"]).toOption ==
+  some ⟨.shared, true, .command "lock" "cmd" ["-x", "--help"]⟩
+#guard (parse ["--", "-n", "--command", "exit 7"]).toOption ==
+  some ⟨.exclusive, false, .command "-n" "/bin/sh" ["-c", "exit 7"]⟩
+#guard (parse ["--unlock", "2147483647"]).toOption ==
+  some ⟨.unlock, false, .descriptor 2147483647⟩
+#guard (parse ["2147483648"]).toOption.isNone
+#guard (parse ["-s", "--exclusive", "3"]).toOption.isNone
+#guard (parse ["-unx", "3"]).toOption.isNone
+#guard (parse ["--unknown", "3"]).toOption.isNone
+#guard (parse ["lock", "-c", "echo", "extra"]).toOption.isNone
+#guard match parse ["bad"] with
+  | .error msg => msg == "invalid number: bad"
+  | _ => false
+
+end Flock
+
 -- An inherited descriptor must keep the caller's open file description.
 -- Reopening its /proc/self/fd entry would lock an unrelated description.
 @[extern "lu_flock_fd"] private opaque flockDescriptor
@@ -27,45 +119,21 @@ private def lockedCommand (cmd : String) (argv : List String) : IO UInt32 := do
 
 def runFlock : Applet := linuxApplet
     "flock [-sxun] (FD | FILE COMMAND [ARG]... | FILE -c SCRIPT)" fun args => do
-  let mut rest := args
-  let mut flags := ""
-  repeat
-    let arg :: more := rest | break
-    if arg == "--" then
-      rest := more
-      break
-    if !arg.startsWith "-" || arg == "-" then break
-    let short := match arg with
-      | "--shared" => "s"
-      | "--exclusive" => "x"
-      | "--unlock" => "u"
-      | "--nonblock" => "n"
-      | _ => (arg.drop 1).copy
-    unless short.toList.all (fun c => "sxun".contains c) do usageError
-    flags := flags ++ short
-    rest := more
-  let path :: tail := rest | usageError
-  let shared := flags.contains 's'
-  let unlock := flags.contains 'u'
-  let nonblock := flags.contains 'n'
-  if (shared && unlock) || ((shared || unlock) && flags.contains 'x') then usageError
-  let cmd :: argv := tail | do
-    let fd ← number path
-    if fd > 2147483647 then usageError
-    let ok ← flockDescriptor fd.toUInt32 shared unlock nonblock
+  let ⟨mode, nonblock, target⟩ ← IO.ofExcept (Flock.parse args)
+  match target with
+  | .descriptor fd =>
+    let ok ← flockDescriptor fd.val.toUInt32 (mode == .shared) (mode == .unlock) nonblock
     return if ok then exitOk else exitFail
-  let shell := cmd == "-c" || cmd == "--command"
-  if shell && argv.length != 1 then usageError
-  let file ← openLockFile path
-  if unlock then file.unlock
-  else if nonblock then
-    unless ← file.tryLock (!shared) do return exitFail
-  else file.lock (!shared)
-  try
-    if shell then lockedCommand "/bin/sh" ("-c" :: argv)
-    else lockedCommand cmd argv
-  finally
-    file.unlock
+  | .command path cmd argv =>
+    let file ← openLockFile path
+    if mode == .unlock then file.unlock
+    else if nonblock then
+      unless ← file.tryLock (mode == .exclusive) do return exitFail
+    else file.lock (mode == .exclusive)
+    try
+      lockedCommand cmd argv
+    finally
+      file.unlock
 
 abbrev FlockApplet := AppletTag "flock" runFlock
 
