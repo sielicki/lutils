@@ -690,7 +690,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `ts` | Yes | Behavior cases |
 | BusyBox | `tsort` | Yes | Basic case |
 | BusyBox | `tty` | Yes | Basic case |
-| BusyBox | `ttysize` | No | — |
+| BusyBox | `ttysize` | Yes | Behavior cases |
 | BusyBox | `tunctl` | No | — |
 | BusyBox | `tune2fs` | No | — |
 | BusyBox | `ubiattach` | No | — |
