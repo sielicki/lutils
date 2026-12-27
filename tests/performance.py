@@ -17,7 +17,8 @@ import subprocess
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+from commands import DEFAULT_BIN, command, resolve_binary
+
 MIB = 1024 * 1024
 
 
@@ -260,7 +261,8 @@ def benchmark(scenario: Scenario, commands: dict[str, list[str]], repeats: int,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=ROOT / ".lake/build/bin/lutils")
+    parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
+                        help="path to the multicall binary or directory of standalone applets")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--size-mib", type=int, default=2)
     parser.add_argument("--no-build", action="store_true")
@@ -268,11 +270,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.repeats < 1 or args.size_mib < 1:
         parser.error("repeats and size-mib must be positive")
-    if not args.no_build:
-        subprocess.run(["lake", "build", "lutils"], cwd=ROOT, check=True)
-    binary = args.bin.resolve()
-    if not binary.is_file():
-        parser.error(f"binary does not exist: {binary}")
+    binary = resolve_binary(parser, args)
     gnu = os.environ.get("LUTILS_GNU_BIN")
     uutils = os.environ.get("LUTILS_UUTILS_BIN")
     if not gnu or not uutils:
@@ -284,7 +282,7 @@ def main() -> int:
     for scenario in scenarios(args.size_mib):
         gnu_directory = os.environ.get("LUTILS_GREP_BIN") if scenario.utility == "grep" else gnu
         commands = {
-            "lutils": [str(binary), scenario.utility],
+            "lutils": command(binary, scenario.utility),
             "GNU": [str(Path(gnu_directory) / scenario.utility)],
         }
         if scenario.utility != "grep":

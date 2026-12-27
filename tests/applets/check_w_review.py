@@ -16,11 +16,15 @@ with tempfile.TemporaryDirectory() as directory:
     # Linux uses the executable basename for comm. Keep it within the 15-byte limit.
     name = "a\x1b[0m\r\t\x7f\u009bé".encode()
     alias = os.path.join(os.fsencode(directory), name)
-    os.symlink(sys.argv[1], alias)
+    # Executing a driver first would replace the alias when it execs w.
+    command = [sys.argv[1], "w", "-h"]
+    if os.path.basename(sys.argv[1]) == "driver":
+        command = [os.path.join(os.path.dirname(sys.argv[1]), "bin", "w"), "-h"]
+    os.symlink(command[0], alias)
     master, slave = os.openpty()
     try:
         with subprocess.Popen(
-            [sys.argv[1], "w", "-h"], executable=alias,
+            command, executable=alias,
             stdin=slave, preexec_fn=claim_terminal,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         ) as child:

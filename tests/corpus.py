@@ -4,7 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 import re
-import subprocess
+
+from commands import command, registered_utilities
 from reference import (describe_difference, execute, fixture_snapshot,
                        reference_command, validate_locale)
 
@@ -69,7 +70,7 @@ def tracked_utilities() -> set[str]:
 
 
 def validate_coverage(binary: Path, corpus: list[Case]) -> None:
-    registered = set(subprocess.check_output([str(binary), "--list"], text=True).splitlines())
+    registered = registered_utilities(binary)
     tracked = tracked_utilities()
     tested = {case.util for case in corpus}
     if not registered == tracked == tested:
@@ -277,7 +278,7 @@ def compare_case(binary: Path, case: Case, sources: Path) -> tuple[str, str]:
         raise RuntimeError(f"{label}: invalid reference: {exc}") from exc
     try:
         actual_elapsed: list[float] = []
-        actual = execute([str(binary), case.util], case, elapsed_out=actual_elapsed)
+        actual = execute(command(binary, case.util), case, elapsed_out=actual_elapsed)
     except (OSError, RuntimeError) as exc:
         return "", f"{label}: {exc}"
     if problem := duration_error(case, actual_elapsed[0]):

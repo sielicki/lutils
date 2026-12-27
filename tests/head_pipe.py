@@ -1,11 +1,15 @@
 """Verify that head exits with a live writer still holding stdin open."""
 
+import os
 from pathlib import Path
 import subprocess
 import unittest
 
 
-BINARY = Path(__file__).resolve().parents[1] / ".lake/build/bin/lutils"
+from commands import DEFAULT_BIN, command
+
+
+BINARY = Path(os.environ.get("LUTILS_BIN", DEFAULT_BIN)).resolve()
 
 
 class HeadPipeTests(unittest.TestCase):
@@ -21,7 +25,7 @@ class HeadPipeTests(unittest.TestCase):
             (["-q", "-c", "2", "-", "-"], b"abcdef", b"abcd"),
         ]:
             with self.subTest(args=args), subprocess.Popen(
-                [BINARY, "head", *args], stdin=subprocess.PIPE,
+                [*command(BINARY, "head"), *args], stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             ) as proc:
                 try:

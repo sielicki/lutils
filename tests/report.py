@@ -14,10 +14,10 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 
 from command_cases import extend_corpus
+from commands import DEFAULT_BIN, command, resolve_binary
 from conformance import GNU_SCRIPTS, run_gnu
 from corpus import Case, cases, duration_error, expected_result, validate_coverage
 from coverage_depth import render as render_depth, summarize
@@ -45,7 +45,7 @@ def check_case(case: Case, binary: Path) -> bool:
                            f"invalid reference: {exc}") from exc
     try:
         actual_elapsed: list[float] = []
-        actual = execute([str(binary), case.util], case, elapsed_out=actual_elapsed)
+        actual = execute(command(binary, case.util), case, elapsed_out=actual_elapsed)
         problem = (describe_difference(expected, actual) if actual != expected
                    else duration_error(case, actual_elapsed[0]))
         if problem is None:
@@ -223,17 +223,14 @@ def render(counts: dict, suite_cases: dict[str, int],
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=ROOT / ".lake/build/bin/lutils")
+    parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
+                        help="path to the multicall binary or directory of standalone applets")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if not SOURCES.is_dir():
         parser.error("run inside `nix develop`")
-    if not args.no_build:
-        subprocess.run(["lake", "build", "lutils"], cwd=ROOT, check=True)
-    binary = args.bin.resolve()
-    if not binary.is_file():
-        parser.error(f"binary does not exist: {binary}")
+    binary = resolve_binary(parser, args)
     validate_coverage(binary, cases(SOURCES))
     counts, suite_cases, locale_counts = tally(binary)
     report = render(counts, suite_cases, locale_counts)

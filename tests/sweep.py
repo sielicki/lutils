@@ -7,8 +7,9 @@ import json
 from pathlib import Path
 import random
 
+from commands import DEFAULT_BIN
 from corpus import Case, cases, permute_locales
-from differential import ROOT, SOURCES, UTILS, compare, consensus_gaps, encode_case, mutate
+from differential import SOURCES, UTILS, compare, consensus_gaps, encode_case, mutate
 from filesystem_probes import filesystem_probes
 from reference import describe_difference
 from stream_probes import stream_probes
@@ -93,7 +94,8 @@ def sweep(binary: Path, selected: list[Case], output: Path, known: set[str]) -> 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=ROOT / ".lake/build/bin/lutils")
+    parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
+                        help="path to the multicall binary or directory of standalone applets")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--known", type=Path, help="reviewed consensus differences")
     args = parser.parse_args()

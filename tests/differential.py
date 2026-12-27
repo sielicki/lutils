@@ -8,13 +8,12 @@ import json
 import os
 from pathlib import Path
 import random
-import subprocess
 import sys
 
+from commands import DEFAULT_BIN, command, resolve_binary
 from corpus import Case, cases
 from reference import ExecutionTimeout, describe_difference, execute, reference_command
 
-ROOT = Path(__file__).resolve().parents[1]
 SOURCES = Path(os.environ.get("LUTILS_TEST_SOURCES", "/nonexistent/lutils-test-sources"))
 UTILS = {"basename", "dirname", "echo", "cat", "head", "tail", "wc",
          "cut", "tr", "sort", "uniq", "tac", "base32", "base64", "basenc",
@@ -88,7 +87,7 @@ def compare(binary: Path, case: Case) -> tuple[str, tuple | None, tuple | None, 
     except ExecutionTimeout:
         return "reference timeout", None, None, None
     try:
-        actual = execute([str(binary), case.util], case)
+        actual = execute(command(binary, case.util), case)
     except ExecutionTimeout:
         return "lutils timeout", gnu, uutils, None
     for label, result in (("GNU", gnu), ("uutils", uutils), ("lutils", actual)):
@@ -101,7 +100,8 @@ def compare(binary: Path, case: Case) -> tuple[str, tuple | None, tuple | None, 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=ROOT/".lake/build/bin/lutils")
+    parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
+                        help="path to the multicall binary or directory of standalone applets")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--iterations", type=int, default=100)
@@ -115,11 +115,7 @@ def main() -> int:
         parser.error("iterations must be positive")
     if not SOURCES.is_dir():
         parser.error("run inside `nix develop`")
-    if not args.no_build:
-        subprocess.run(["lake", "build", "lutils"], cwd=ROOT, check=True)
-    binary = args.bin.resolve()
-    if not binary.is_file():
-        parser.error(f"binary does not exist: {binary}")
+    binary = resolve_binary(parser, args)
     if args.replay:
         record = json.loads(args.replay.read_text())
         args.seed = record.get("seed", args.seed)

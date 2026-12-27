@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run imported GNU tests and uutils cases against the Lean multicall binary."""
+"""Run imported GNU and uutils cases against lutils."""
 
 import argparse
 import json
@@ -9,10 +9,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+from commands import DEFAULT_BIN, command, resolve_binary
 from corpus import DEFAULT_LOCALES, cases as corpus_cases, validate_coverage
 
 
-ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent
 SOURCES = Path(os.environ["LUTILS_TEST_SOURCES"]) if "LUTILS_TEST_SOURCES" in os.environ else Path("/nonexistent/lutils-test-sources")
 GNU = SOURCES / "gnu"
@@ -37,7 +38,7 @@ def run_uutils(binary: Path, selected: set[str] | None) -> tuple[int, int]:
             failures += 1
             continue
         result = subprocess.run(
-            [str(binary), case["util"], *case["args"]],
+            [*command(binary, case["util"]), *case["args"]],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=10, env={**os.environ, "LC_ALL": "C"},
         )
@@ -60,7 +61,7 @@ def run_gnu(binary: Path, selected: set[str] | None,
         bindir = work / "bin"
         bindir.mkdir()
         for util in utils:
-            (bindir / util).symlink_to(binary)
+            (bindir / util).symlink_to(command(binary, util)[0])
         env = {**os.environ,
                "PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
                "PERL5LIB": str(GNU / "tests"),
@@ -90,7 +91,8 @@ def main() -> int:
     parser.add_argument("--source", choices=("all", "gnu", "uutils", "netbsd", "freebsd", "behavior", "basic", "legacy"), default="all")
     parser.add_argument("--util", action="append", help="limit to an applet; may be repeated")
     parser.add_argument("--locale", action="append", help="locale for reference-backed cases; repeat to permute (default: C and C.UTF-8)")
-    parser.add_argument("--bin", type=Path, default=ROOT / ".lake/build/bin/lutils")
+    parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
+                        help="path to the multicall binary or directory of standalone applets")
     parser.add_argument("--no-build", action="store_true", help="use an existing binary")
     parser.add_argument("--jobs", type=int, default=1, help="parallel corpus workers")
     parser.add_argument("--known-failures", type=Path,
@@ -102,11 +104,7 @@ def main() -> int:
         parser.error("--known-failures requires the unfiltered corpus")
     if not SOURCES.is_dir():
         parser.error("run inside `nix develop` so LUTILS_TEST_SOURCES is available")
-    if not args.no_build and args.bin == ROOT / ".lake/build/bin/lutils":
-        subprocess.run(["lake", "build", "lutils"], cwd=ROOT, check=True)
-    binary = args.bin.resolve()
-    if not binary.is_file():
-        parser.error(f"binary does not exist: {binary}")
+    binary = resolve_binary(parser, args)
     selected = set(args.util) if args.util else None
     corpus = corpus_cases(SOURCES, locales=tuple(args.locale or DEFAULT_LOCALES))
     validate_coverage(binary, corpus)
