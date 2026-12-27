@@ -23,6 +23,25 @@ for tool, fmt, codec in (("xz", lzma.FORMAT_XZ, lzma.FILTER_LZMA2),
     for payload in (b"", noise, binary):
         stream = lzma.compress(payload, format=fmt)
         assert run(tool, "-dc", data=stream) == payload, (tool, len(payload))
+        encoded = run(tool, data=payload)
+        decoder = lzma.LZMADecompressor(format=fmt)
+        assert decoder.decompress(encoded) == payload and decoder.eof and not decoder.unused_data
+        assert run(tool, "-d", data=encoded) == payload, (tool, len(payload))
+
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(work, "plain")
+        source.write_bytes(binary)
+        assert run(tool, source, status=1) == b""
+        assert run(tool, "-", source, data=b"first", status=1) == b""
+        encoded = run(tool, "-kc", source)
+        assert lzma.decompress(encoded, format=fmt) == binary
+        assert source.read_bytes() == binary and list(Path(work).iterdir()) == [source]
+
+        # A later error leaves earlier output intact. Test mode never emits bytes.
+        first = Path(work, "first")
+        first.write_bytes(encoded)
+        assert run(tool, "-dc", first, source, status=1) == binary
+        assert run(tool, "-tc", first, source, status=1) == b""
 
     # Non-default literal contexts and position bits, with a small dictionary.
     filters = [{"id": codec, "dict_size": 4096, "lc": 2, "lp": 1, "pb": 1}]
@@ -49,7 +68,7 @@ for check in (lzma.CHECK_NONE, lzma.CHECK_CRC32, lzma.CHECK_CRC64):
         stream[-12 - index_size - 1] ^= 1
         assert run("xz", "-dc", data=stream, status=1) == b"", check
 
-# The standalone filters decode only. Tar exposes the XZ encoder.
+# Check that tar creates a single XZ stream containing the same raw archive.
 with tempfile.TemporaryDirectory() as work:
     Path(work, "data").write_bytes(binary + noise)
     raw = run("tar", "-cf", "-", "-C", work, "data")
