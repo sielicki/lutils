@@ -92,8 +92,8 @@ jobs:
           name: arm64-objects
       - name: Link with the target SDK and run on Arm64
         run: |
-          stamp=$(bazel cquery @lean//:sdk.sha256 --output=files)
-          sdk="$(bazel info output_base)/${stamp%/*}"
+          bazel build //bazel:lean
+          sdk="$(bazel-bin/bazel/lean --print-prefix)"
           export LEAN_SYSROOT="$sdk" LD_LIBRARY_PATH="$sdk/lib/lean"
           mkdir out
           cd out

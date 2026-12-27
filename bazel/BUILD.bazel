@@ -1,2 +1,43 @@
 # SPDX-License-Identifier: Apache-2.0
-# Starlark repository and build rules.
+load(":toolchain.bzl", "lean_toolchain", "selected_lean")
+
+toolchain_type(
+    name = "lean_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
+lean_toolchain(
+    name = "release_sdk",
+    backend = "c",
+    lean = "@lean//:bin/lean",
+    leanc = "@lean//:bin/leanc",
+    sdk = "@lean//:sdk.sha256",
+)
+
+toolchain(
+    name = "release",
+    toolchain = ":release_sdk",
+    toolchain_type = ":lean_toolchain_type",
+)
+
+# Only requested via --config=llvm. A wildcard build must not fetch another SDK.
+lean_toolchain(
+    name = "llvm_sdk",
+    backend = "llvm",
+    lean = "@lean_llvm//:bin/lean",
+    leanc = "@lean_llvm//:bin/leanc",
+    sdk = "@lean_llvm//:sdk.id",
+    tags = ["manual"],
+)
+
+toolchain(
+    name = "llvm",
+    toolchain = ":llvm_sdk",
+    toolchain_type = ":lean_toolchain_type",
+    tags = ["manual"],
+)
+
+selected_lean(
+    name = "lean",
+    visibility = ["//visibility:public"],
+)

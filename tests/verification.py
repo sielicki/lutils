@@ -101,9 +101,6 @@ def render(theorems, bindings, modules, results):
 
 if __name__ == "__main__":
     claims, externs, sources = inventory(Path("Lutils"))
-    subprocess.run(["bazel", "build", "//:lean_imports"], check=True)
-    base = subprocess.check_output(["bazel", "info", "output_base"], text=True).strip()
-    stamp = subprocess.check_output(
-        ["bazel", "cquery", "@lean//:sdk.sha256", "--output=files"], text=True).strip()
-    sdk = Path(base, stamp).parent
-    print(render(claims, externs, sources, check(sdk / "bin/lean", claims)))
+    subprocess.run(["bazel", "build", "//:lean_imports", "//bazel:lean"], check=True)
+    compiler = Path("bazel-bin/bazel/lean").resolve(strict=True)
+    print(render(claims, externs, sources, check(compiler, claims)))

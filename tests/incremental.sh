@@ -22,6 +22,12 @@ bazel build //:applets --execution_log_json_file="$scratch/noop.json"
 jq -es 'all(.[]; (.mnemonic | startswith("Lean") | not))' "$scratch/noop.json"
 bazel-bin/bin/true
 
+# Editor indexes and imports come from the same action as code generation.
+bazel build //:lean_ide --execution_log_json_file="$scratch/ide.json"
+test -s bazel-bin/lib/Lutils/Cat/Main.olean
+test -s bazel-bin/lib/Lutils/Cat/Main.ilean
+jq -es 'all(.[]; .mnemonic | startswith("Lean") | not)' "$scratch/ide.json"
+
 # The helper must be a requested output even on a warm cache. An incidental
 # file left behind by a cold link would otherwise hide a missing dependency.
 if [[ "$(uname -s)" == Linux ]]; then

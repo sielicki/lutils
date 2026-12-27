@@ -8,6 +8,13 @@ on:
       - 'nix/lean-llvm.nix'
       - 'flake.lock'
       - 'flake.nix'
+      - '.bazelrc'
+      - 'MODULE.bazel'
+      - 'bazel/BUILD.bazel'
+      - 'bazel/lean.bzl'
+      - 'bazel/repositories.bzl'
+      - 'bazel/toolchain.bzl'
+      - 'tests/llvm.sh'
 
 permissions:
   contents: read
@@ -24,14 +31,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - name: Build and check the LLVM-enabled Lean SDK
         run: nix build --no-write-lock-file --print-build-logs .#lean-llvm
-      - name: Run a program compiled through Lean's bitcode backend
-        run: |
-          result/bin/lean --version
-          result/bin/lean --features | grep -F '[LLVM]'
-          echo 'def main : IO Unit := IO.println "lean-llvm"' > Smoke.lean
-          result/bin/lean -b Smoke.bc Smoke.lean
-          result/bin/leanc -O2 -o smoke Smoke.bc
-          ./smoke | grep -Fx lean-llvm
+      - name: Build and run Lean applets through LLVM
+        run: LEAN_LLVM_SDK="$(realpath result)" bash tests/llvm.sh
