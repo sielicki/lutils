@@ -9,7 +9,7 @@ See [the file checks](../tests/applets/check_files.py) and the dedicated
 - `cp` follows source symlinks by default for ordinary copies and preserves them for recursive copies. Use `-L` to follow links or `-P` to preserve them. Full archive metadata copying is unsupported.
 - `ln TARGET [LINK_NAME]` creates a hard link. `-s` stores the target text in a symlink. `-T` treats the second operand as the exact destination even if it names a directory. Existing entries are preserved.
 - `readlink` prints raw symlink targets, including dangling or relative targets, and supports `-z` for NUL output or `-f`, `-e`, `-m` for canonicalization.
-- `mktemp` creates a private file, or a directory with `-d`. It replaces the final run of Xs in a template, which must contain at least three consecutive Xs. Without a template it uses the runtime temporary directory.
+- `mktemp` creates a private file, or a directory with `-d`. It replaces the final run of Xs in a template, which must contain at least three consecutive Xs. Use `-p DIR` or `--tmpdir=DIR` to choose the directory. With `-t` or without a template it uses `$TMPDIR` or `/tmp`.
 - `uuidgen` supports random v4 and the v3 DNS form `-n @dns -N NAME -m`. `mcookie` reads 16 bytes from `/dev/urandom`.
 - `tty` checks standard input and uses Linux procfs for device names. `-s` suppresses output. `nologin` always refuses login with the default message.
 - `env` supports `-i`, `-u NAME`, assignments and command execution. Printing inherited entries uses Linux procfs.
