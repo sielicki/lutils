@@ -50,6 +50,7 @@ at runtime. Gzip encoding, bzip2, XZ, LZMA-alone and ZIP use
 | `fsync`, `readahead`, `fallocate` | Flush files, request read-ahead, or allocate a byte range. Allocation preserves existing contents. |
 | `getfattr`, `setfattr`, `lsattr` | Inspect extended attributes, set or remove text values under `user.*`, or list Linux inode flags. |
 | `envdir`, `envuidgid` | Start a command with variables from files or with UID and GID environment variables. The latter keeps the caller's credentials. |
+| `mim` | Run a trusted Mimfile with `/bin/sh`. Use `-f FILE`, `-e` or `-u`. The preamble runs before target selection. Give an explicit target when the first header lists aliases such as `build\|all:`. Only literal names are supported. |
 | `flock`, `run-parts`, `svok` | Lock a descriptor or command, run scripts in filename order, or check for a supervision pipe reader. Preview script selection with `run-parts --test DIR`. |
 | `time`, `usleep` | Measure a command's elapsed and CPU time or sleep for a microsecond count. |
 
