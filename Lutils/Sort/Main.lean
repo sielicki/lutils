@@ -1,9 +1,47 @@
-/- Sort utility implementation (subset: whole-line keys only. Field keys via
-`-k`/`--key`, `-g`/`-h`/`-V`/`-R` orderings, and locale collation are
-deferred; comparisons are bytewise as in the C locale). -/
+/- Bytewise whole-line and field sorting in the C locale. -/
 import Lutils.Shared.Common
 
 namespace Lutils
+
+private structure KeyPosition where
+  field : Nat
+  charPos : Nat
+  flags : List Char
+
+private structure KeySpec where
+  start : KeyPosition
+  stop : Option KeyPosition
+  modifiers : List Char
+
+private def parsePosition (raw : String) (ending : Bool) : Except String KeyPosition := do
+  let (number, flags) := raw.toList.span fun c => c.isDigit || c == '.'
+  unless flags.all (fun c => "bdfiMnr".toList.contains c) do
+    throw s!"invalid key modifiers in '{raw}'"
+  let (field, charPos) ← match (String.ofList number).splitOn "." with
+    | [f] => pure (f.toNat?, some (if ending then 0 else 1))
+    | [f, c] => pure (f.toNat?, c.toNat?)
+    | _ => throw s!"invalid key position '{raw}'"
+  let some field := field | throw s!"invalid field in '{raw}'"
+  let some charPos := charPos | throw s!"invalid character in '{raw}'"
+  if field == 0 || (!ending && charPos == 0) then throw "fields and characters start at 1"
+  return { field, charPos, flags }
+
+private def parseSortKey (raw : String) : Except String KeySpec := do
+  let first :: more := raw.splitOn "," | throw "empty key"
+  let start ← parsePosition first false
+  let stop ← match more with
+    | [] => pure none
+    | [b] => some <$> parsePosition b true
+    | _ => throw s!"invalid key '{raw}'"
+  let modifiers := start.flags ++ (stop.map (·.flags)).getD []
+  if modifiers.contains 'M' && modifiers.any (fun c => "din".toList.contains c) then
+    throw "incompatible key options"
+  return { start, stop, modifiers }
+
+private def sortSeparator (raw : String) : Option UInt8 :=
+  if raw == "\\0" then some 0
+  else if raw.utf8ByteSize == 1 then some (raw.toUTF8.data.getD 0 0)
+  else none
 
 private structure SortOptions where
   reverse : Bool := false
@@ -19,7 +57,8 @@ private structure SortOptions where
   checkQuiet : Bool := false
   zero : Bool := false
   output : Option String := none
-  separator : Option Char := none
+  separator : Option UInt8 := none
+  keys : List KeySpec := []
   files : List String := []
 
 private def isBlankByte (b : UInt8) : Bool := b == 32 || b == 9
@@ -111,21 +150,69 @@ private def monthRank (line : ByteArray) : Nat := Id.run do
   let index := monthNames.idxOf name
   return if index == monthNames.length then 0 else index + 1
 
-private def keyCompare (opts : SortOptions) (a b : ByteArray) : Ordering :=
+private def comparePart (opts : SortOptions) (a b : ByteArray) : Ordering :=
   if opts.numeric then compareNumeric a b
   else if opts.month then compare (monthRank a) (monthRank b)
   else compare (sortKey opts a) (sortKey opts b)
 
-/-- Key comparison with the last-resort whole-line comparison. The
-last-resort comparison is disabled by `-s` and by `-u` (so the first of
-an equal-key run in the input is the one `-u` keeps); `-r` reverses the
-whole result. -/
+/-- An explicit separator allows empty fields. Otherwise the blanks
+preceding a word belong to that word's field. -/
+private def fieldBounds (line : ByteArray) (sep : Option UInt8) (field : Nat) :
+    Nat × Nat := Id.run do
+  let mut start := 0
+  let mut stop := 0
+  for n in [:field] do
+    if start >= line.size then return (line.size, line.size)
+    stop := start
+    if let some delim := sep then
+      while stop < line.size && line[stop]! != delim do stop := stop + 1
+    else
+      while stop < line.size && isBlankByte line[stop]! do stop := stop + 1
+      while stop < line.size && !isBlankByte line[stop]! do stop := stop + 1
+    if n + 1 == field then return (start, stop)
+    start := if sep.isSome then stop + 1 else stop
+  return (line.size, line.size)
+
+private def fieldKey (opts : SortOptions) (key : KeySpec) (line : ByteArray) :
+    ByteArray := Id.run do
+  let boundary (pos : KeyPosition) (ending : Bool) : Nat := Id.run do
+    let (beginAt, endAt) := fieldBounds line opts.separator pos.field
+    if pos.charPos == 0 then return endAt
+    let mut i := beginAt
+    if pos.flags.contains 'b' || (key.modifiers.isEmpty && opts.ignoreLeadingBlanks) then
+      while i < endAt && isBlankByte line[i]! do i := i + 1
+    return min line.size (i + pos.charPos - (if ending then 0 else 1))
+  let start := boundary key.start false
+  let stop := (key.stop.map fun p => boundary p true).getD line.size
+  return line.extract start (max start stop)
+
+/-- A key with its own ordering modifiers overrides the global ordering.
+Blank skipping was already applied to each key boundary. -/
+private def keyCompare (opts : SortOptions) (a b : ByteArray) : Ordering := Id.run do
+  if opts.keys.isEmpty then
+    let result := comparePart opts a b
+    return if opts.reverse then result.swap else result
+  for key in opts.keys do
+    let flags := key.modifiers
+    let order : SortOptions := if flags.isEmpty then
+      { opts with ignoreLeadingBlanks := false }
+    else {
+      reverse := flags.contains 'r'
+      numeric := flags.contains 'n'
+      month := flags.contains 'M'
+      dictionaryOrder := flags.contains 'd'
+      ignoreCase := flags.contains 'f'
+      ignoreNonprinting := flags.contains 'i'
+    }
+    let result := comparePart order (fieldKey opts key a) (fieldKey opts key b)
+    if result != .eq then return if order.reverse then result.swap else result
+  return .eq
+
+/-- Stable and unique sorts omit the last-resort whole-line comparison. -/
 def sortCompare (opts : SortOptions) (a b : ByteArray) : Ordering :=
   let keyed := keyCompare opts a b
-  let ordered := if keyed != .eq then keyed
-    else if opts.stable || opts.unique then .eq
-    else compare a.toList b.toList
-  if opts.reverse then ordered.swap else ordered
+  if keyed != .eq || opts.stable || opts.unique then keyed
+  else if opts.reverse then compare b.toList a.toList else compare a.toList b.toList
 
 /-- Sort lines with a stable merge sort under `sortCompare`. -/
 def sortedLines (opts : SortOptions) (lines : List ByteArray) : List ByteArray :=
@@ -133,10 +220,10 @@ def sortedLines (opts : SortOptions) (lines : List ByteArray) : List ByteArray :
 
 private def uniquified (opts : SortOptions) (lines : List ByteArray) :
     List ByteArray :=
-  lines.foldl (fun kept line =>
-    match kept.getLast? with
-    | some last => if keyCompare opts last line == .eq then kept else kept ++ [line]
-    | none => [line]) []
+  (lines.foldl (fun kept line =>
+    match kept with
+    | last :: _ => if keyCompare opts last line == .eq then kept else line :: kept
+    | [] => [line]) []).reverse
 
 private def splitSortRecords (data : ByteArray) (zero : Bool) : List ByteArray := Id.run do
   let delim : UInt8 := if zero then 0 else 10
@@ -144,13 +231,13 @@ private def splitSortRecords (data : ByteArray) (zero : Bool) : List ByteArray :
   let mut current := ByteArray.empty
   for byte in data do
     if byte == delim then
-      records := records ++ [current]
+      records := current :: records
       current := ByteArray.empty
     else
       current := current.push byte
   if !data.isEmpty && data.data.getD (data.size - 1) 0 != delim then
-    records := records ++ [current]
-  return records
+    records := current :: records
+  return records.reverse
 
 /-- `sort [OPTION]... [FILE]...`: sort lines of the concatenated inputs.
 Failure exits with status 2, as GNU `sort` does; a failed `-c` check is 1. -/
@@ -220,9 +307,12 @@ def runSort : Applet := fun prog args => do
           if name == "--output" then
             opts := { opts with output := some value }
           else if name == "--field-separator" then
-            opts := { opts with separator := value.toList.head? }
+            let some sep := sortSeparator value | return ← failWith "expected a single-byte separator"
+            opts := { opts with separator := some sep }
           else
-            return ← failWith "option '--key' is not yet implemented in lutils"
+            match parseSortKey value with
+            | .ok key => opts := { opts with keys := opts.keys ++ [key] }
+            | .error msg => return ← failWith msg
       | "--general-numeric-sort" | "--human-numeric-sort"
       | "--version-sort" | "--random-sort" =>
           return ← failWith s!"option '{name}' is not yet implemented in lutils"
@@ -264,9 +354,12 @@ def runSort : Applet := fun prog args => do
             if c == 'o' then
               opts := { opts with output := some value }
             else if c == 't' then
-              opts := { opts with separator := value.toList.head? }
+              let some sep := sortSeparator value | return ← failWith "expected a single-byte separator"
+              opts := { opts with separator := some sep }
             else
-              return ← failWith "option '-k' is not yet implemented in lutils"
+              match parseSortKey value with
+              | .ok key => opts := { opts with keys := opts.keys ++ [key] }
+              | .error msg => return ← failWith msg
             j := chars.length
         | 'g' | 'h' | 'V' | 'R' =>
             return ← failWith s!"option '-{c}' is not yet implemented in lutils"
@@ -314,7 +407,7 @@ def runSort : Applet := fun prog args => do
   let allLines := inputs.foldl (fun acc (_, lines) => acc ++ lines) []
   let sorted := sortedLines opts allLines
   let result := if opts.unique then uniquified opts sorted else sorted
-  let rendered := result.foldl (fun acc line => acc ++ line ++ ByteArray.mk #[delim])
+  let rendered := result.foldl (fun (acc : ByteArray) line => (acc.fastAppend line).push delim)
     ByteArray.empty
   try
     match opts.output with
