@@ -92,6 +92,12 @@ def sweep(binary: Path, selected: list[Case], output: Path, known: set[str]) -> 
     return int(bool(new or stale or timeouts))
 
 
+def probes(sources: Path) -> list[Case]:
+    selected = permute_locales(stream_probes() + filesystem_probes())
+    selected.extend(mutations(cases(sources), seed=42, count=4))
+    return selected
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
@@ -99,8 +105,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--known", type=Path, help="reviewed consensus differences")
     args = parser.parse_args()
-    selected = permute_locales(stream_probes() + filesystem_probes())
-    selected.extend(mutations(cases(SOURCES), seed=42, count=4))
+    selected = probes(SOURCES)
     known = set(args.known.read_text().splitlines()) if args.known else set()
     return sweep(args.bin.resolve(), selected, args.output, known)
 

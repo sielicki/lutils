@@ -101,6 +101,23 @@ jobs:
           path: differential-results
           if-no-files-found: error
 
+      - name: Run isolated comparisons and seeded encoding round trips
+        id: fuzz
+        run: |
+          nix develop --command bash -euc '
+            bazel test //:differential_tests --local_test_jobs=4 --test_output=errors
+            bazel test //:encoding_fuzz --test_output=all
+          '
+
+      - name: Save generated test reproductions
+        if: failure() && steps.fuzz.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bazel-reproductions
+          path: |
+            bazel-testlogs/*_fuzz/test.outputs/*
+            bazel-testlogs/*_differential/test.outputs/*
+
       - name: Generate the full status report on request or when coverage changes
         id: report
         if: github.event_name != 'push'
