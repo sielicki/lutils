@@ -17,7 +17,9 @@ bazel-bin/bin/cat README.md
 ```
 
 Use `bazel build //:applets` for the full set in `bazel-bin/bin/`. The
-targets for `[` and `[[` are `//:bracket` and `//:double_bracket`. Renaming a binary leaves its behavior unchanged.
+targets for `[` and `[[` are `//:bracket` and `//:double_bracket`.
+Build the `rpm` command with `//:rpm_cli`. The `//:rpm` target builds the Linux package.
+Renaming a binary leaves its behavior unchanged.
 Build and run all commands with ordinary user permissions.
 
 The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
@@ -382,12 +384,12 @@ A basic case may exercise only argument validation. The
 | BusyBox | `dnsdomainname` | Yes | Behavior cases |
 | BusyBox | `dos2unix` | Yes | Behavior cases |
 | BusyBox | `dpkg` | No | — |
-| BusyBox | `dpkg-deb` | No | — |
+| BusyBox | `dpkg-deb` | Yes | Behavior cases |
 | BusyBox | `du` | Yes | Basic case |
 | BusyBox | `dumpkmap` | No | — |
 | BusyBox | `dumpleases` | Yes | Behavior cases |
 | BusyBox | `echo` | Yes | uutils cases; GNU/uutils corpus |
-| BusyBox | `ed` | No | — |
+| BusyBox | `ed` | Yes | Behavior cases |
 | BusyBox | `egrep` | Yes | Behavior cases |
 | BusyBox | `eject` | No | — |
 | BusyBox | `env` | Yes | Basic case |
@@ -475,7 +477,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `iproute` | No | — |
 | BusyBox | `iprule` | No | — |
 | BusyBox | `iptunnel` | No | — |
-| BusyBox | `kbd_mode` | No | — |
+| BusyBox | `kbd_mode` | Yes | Behavior cases |
 | BusyBox | `kill` | Yes | Basic case |
 | BusyBox | `killall` | Yes | Behavior cases |
 | BusyBox | `killall5` | No | — |
@@ -484,7 +486,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `less` | Yes | Behavior cases |
 | BusyBox | `link` | Yes | GNU/uutils corpus |
 | BusyBox | `linux32` | Yes | Behavior cases |
-| BusyBox | `linux64` | No | — |
+| BusyBox | `linux64` | Yes | Behavior cases |
 | BusyBox | `linuxrc` | No | — |
 | BusyBox | `ln` | Yes | GNU/uutils corpus |
 | BusyBox | `load_policy` | No | — |
@@ -512,13 +514,13 @@ A basic case may exercise only argument validation. The
 | BusyBox | `lzopcat` | No | — |
 | BusyBox | `makedevs` | No | — |
 | BusyBox | `makemime` | No | — |
-| BusyBox | `man` | No | — |
+| BusyBox | `man` | Yes | Behavior cases |
 | BusyBox | `matchpathcon` | No | — |
 | BusyBox | `md5sum` | Yes | GNU/uutils corpus |
 | BusyBox | `mdev` | No | — |
 | BusyBox | `mesg` | Yes | Basic case |
 | BusyBox | `microcom` | No | — |
-| BusyBox | `mim` | No | — |
+| BusyBox | `mim` | Yes | Behavior cases |
 | BusyBox | `minips` | Yes | Behavior cases |
 | BusyBox | `mkdir` | Yes | GNU/uutils corpus |
 | BusyBox | `mkdosfs` | No | — |
@@ -589,7 +591,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `readprofile` | No | — |
 | BusyBox | `realpath` | Yes | GNU/uutils corpus |
 | BusyBox | `reboot` | No | — |
-| BusyBox | `reformime` | No | — |
+| BusyBox | `reformime` | Yes | Behavior cases |
 | BusyBox | `remove-shell` | No | — |
 | BusyBox | `renice` | Yes | Basic case |
 | BusyBox | `reset` | Yes | Behavior cases |
@@ -602,7 +604,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `rmdir` | Yes | GNU/uutils corpus |
 | BusyBox | `rmmod` | No | — |
 | BusyBox | `route` | No | — |
-| BusyBox | `rpm` | No | — |
+| BusyBox | `rpm` | Yes | Behavior cases |
 | BusyBox | `rpm2cpio` | Yes | Behavior cases |
 | BusyBox | `rtcwake` | No | — |
 | BusyBox | `run-init` | No | — |
@@ -645,7 +647,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `slattach` | No | — |
 | BusyBox | `sleep` | Yes | GNU/uutils corpus; Behavior cases |
 | BusyBox | `smemcap` | No | — |
-| BusyBox | `softlimit` | No | — |
+| BusyBox | `softlimit` | Yes | Behavior cases |
 | BusyBox | `sort` | Yes | GNU/uutils corpus |
 | BusyBox | `split` | Yes | Basic case |
 | BusyBox | `ssl_client` | No | — |
