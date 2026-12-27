@@ -461,7 +461,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `inotifyd` | No | — |
 | BusyBox | `insmod` | No | — |
 | BusyBox | `install` | Yes | GNU/uutils corpus |
-| BusyBox | `ionice` | No | — |
+| BusyBox | `ionice` | Yes | Behavior cases |
 | BusyBox | `iostat` | No | — |
 | BusyBox | `ip` | No | — |
 | BusyBox | `ipaddr` | No | — |
