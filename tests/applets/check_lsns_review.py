@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import time
 
 
 def run(*args):
@@ -10,8 +11,6 @@ def run(*args):
     return result.returncode, result.stdout, result.stderr
 
 
-pid = str(os.getpid())
-task = ("-p", pid, "-t", "mnt")
 for args in (
     ("--output", "BAD"),
     ("-o", "TYPE,bogus,PID"),
@@ -20,12 +19,28 @@ for args in (
     ("--output=",),
     ("-o", "TYPE,,PID"),
     ("-o", "TYPE,"),
-    (*task, "--output", "type"),
-    (*task, "-oBAD", "-oTYPE"),
 ):
     expected = run("lsns", *args)
     actual = run(sys.argv[1], "lsns", *args)
     assert actual == expected, (args, actual, expected)
+
+# Even with -p, util-linux scans all of /proc. When unrelated tasks exit it
+# can fail silently. Retry only that result for these two live TYPE queries.
+pid = str(os.getpid())
+task = ("-p", pid, "-t", "mnt")
+mount = f"/proc/{pid}/ns/mnt"
+initial = os.stat(mount)
+for args in ((*task, "--output", "type"), (*task, "-oBAD", "-oTYPE")):
+    for delay in (0, 0.05, 0.1):
+        if delay:
+            print(f"Retrying util-linux lsns after silent exit 1 for {args}")
+            time.sleep(delay)
+        expected = run("lsns", *args)
+        assert os.path.samestat(initial, os.stat(mount)), (args, "mount namespace changed")
+        if expected != (1, b"", b""):
+            break
+    actual = run(sys.argv[1], "lsns", *args)
+    assert actual == expected == (0, b"TYPE\nmnt\n", b""), (args, actual, expected)
 
 # The single-task implementation reports the requested PID for each namespace.
 for option, output in (

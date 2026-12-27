@@ -128,11 +128,8 @@ extern "C" Result lu_statvfs(Arg path) {
     return lean_io_result_mk_ok(stats);
 }
 
-extern "C" Result lu_truncate(Arg path, uint64_t size, uint8_t no_create) {
+extern "C" Result lu_truncate(Arg path, Arg choose_size, uint8_t no_create) {
     const char *name = lean_string_cstr(path);
-    auto length = static_cast<off_t>(size);
-    if (length < 0 || static_cast<uint64_t>(length) != size)
-        return failure("byte count out of range");
 
     // Avoid known special files and recheck the opened descriptor before resizing.
     struct stat before, st;
@@ -156,6 +153,17 @@ extern "C" Result lu_truncate(Arg path, uint64_t size, uint8_t no_create) {
         return failure("requires a regular file with one link");
     if (!(flags & O_CREAT) && (st.st_dev != before.st_dev || st.st_ino != before.st_ino))
         return failure("file changed while opening");
+    // Lean computes the requested length from this descriptor, never a second path lookup.
+    if (st.st_size < 0) return failure("byte count out of range");
+    lean_inc(choose_size); // lean_apply_2 consumes the borrowed closure's extra reference.
+    auto result = lean_apply_2(choose_size, lean_uint64_to_nat(st.st_size),
+                               lean_int64_to_int(st.st_blksize));
+    if (lean_is_scalar(result)) return failure("byte count out of range");
+    auto size = lean_unbox_uint64(lean_ctor_get(result, 0));
+    lean_dec(result);
+    auto length = static_cast<off_t>(size);
+    if (length < 0 || static_cast<uint64_t>(length) != size)
+        return failure("byte count out of range");
     if (ftruncate(output.value, length)) return sys_error();
     return io_done(fd->close());
 }

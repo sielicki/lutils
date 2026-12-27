@@ -8,10 +8,10 @@ import sys
 import tempfile
 
 
-def check(*args, status=0):
+def check(*args, status=0, tz="UTC"):
     def run(*cmd):
         return subprocess.run([*cmd, *args], cwd=work, capture_output=True, timeout=5,
-                              env={**os.environ, "PATH": "/usr/bin:/bin"})
+                              env={**os.environ, "PATH": "/usr/bin:/bin", "TZ": tz})
 
     expected = run("/usr/bin/find")
     actual = run(sys.argv[1], "find")
@@ -42,8 +42,27 @@ with tempfile.TemporaryDirectory() as work:
           r".*\.(so|a)(\.[0-9]+)?", "-printf", r"%f:%m:%d\n")
     check("lib", "-exec", "false", "{}", ";", "-print")
     check("lib", "-exec", "true", "{}", status=1)
+    check("lib/alias", "lib/debug/a", "-execdir", "printf", "%s", "{}", "+", "-quit")
+    check("missing", "lib/alias", "-quit", status=1)
+    check("lib", "-newermt", "2025-02-29", status=1)
+    check("lib/alias", "-newermt", "2024-10-27 00:00:00", tz="EST5")
+    check("lib/alias", "-newermt", "2024-10-27 00:00:00 UTC", tz="EST5")
+    check("lib", "-samefile", "missing", status=1)
+    check("lib", "-fprint", "missing/list", status=1)
+    check("lib", "-files0-from", "lib/alias", status=1)
     check("lib", "-exec", "touch", "ran", ";", "-unknown", status=1)
     assert not (root / "ran").exists()
+
+    # Reject invalid expressions before opening a requested destination.
+    saved = root / "saved"
+    saved.write_bytes(b"keep")
+    for args in (("-fprint", "saved", "-unknown"),
+                 ("-fprintf", "saved", "%"),
+                 ("-fprint0", "saved", "-files0-from", "lib/alias")):
+        result = subprocess.run([sys.argv[1], "find", "lib", *args], cwd=work,
+                                capture_output=True, timeout=5)
+        assert result.returncode == 1 and result.stderr and not result.stdout, result
+        assert saved.read_bytes() == b"keep"
 
     # Meteor and Softmaker list broken links before executing their cleanup.
     (root / "lib/broken link").symlink_to("target with\ttab")

@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Bytewise whole-line and field sorting in the C locale. -/
 import Lutils.Shared.Common
+import Lutils.Shared.PathQuote
 import Lutils.Sort.Compare
 
 namespace Lutils
@@ -42,6 +43,7 @@ private def parseSortKey (raw : String) : Except String KeySpec := do
 
 private inductive SortParseError where
   | usage (message : String)
+  | input (message : String)
   | invalidCheck (value : String)
   | invalidSort (value : String)
   | incompatible (flags : String)
@@ -70,6 +72,7 @@ private structure SortOptions where
   output : Option String := none
   separator : Option UInt8 := none
   keys : List KeySpec := []
+  filesFrom : Option String := none
   files : List String := []
 
 private def addSortKey (opts : SortOptions) (value : String) : Except SortParseError SortOptions :=
@@ -77,7 +80,8 @@ private def addSortKey (opts : SortOptions) (value : String) : Except SortParseE
   | .ok key => .ok { opts with keys := opts.keys ++ [key] }
   | .error msg => .error (.usage msg)
 
-private def isBlankByte (b : UInt8) : Bool := b == 32 || b == 9
+-- In NUL-delimited records a newline is a blank, including under `-d`.
+private def isBlankByte (b : UInt8) : Bool := b == 32 || b == 9 || b == 10
 
 private def isPrintableByte (b : UInt8) : Bool := 32 ≤ b && b ≤ 126
 
@@ -93,7 +97,7 @@ def sortKey (opts : SortOptions) (line : ByteArray) : List UInt8 := Id.run do
     bytes := bytes.dropWhile isBlankByte
   if opts.dictionaryOrder then
     bytes := bytes.filter (fun b => isAlphaByte b || isDigitByte b || isBlankByte b)
-  if opts.ignoreNonprinting then
+  else if opts.ignoreNonprinting then
     bytes := bytes.filter isPrintableByte
   if opts.ignoreCase then
     bytes := bytes.map toUpperByte
@@ -360,7 +364,7 @@ private def parseSortOptions (args : List String) : Except SortParseError SortOp
           | some "quiet" | some "silent" =>
               opts := { opts with check := true, checkQuiet := true }
           | some bad => throw (.invalidCheck bad)
-      | "--output" | "--field-separator" | "--key" | "--sort" =>
+      | "--output" | "--field-separator" | "--key" | "--sort" | "--files0-from" =>
           let value ← match value with
             | some v => pure v
             | none =>
@@ -369,6 +373,8 @@ private def parseSortOptions (args : List String) : Except SortParseError SortOp
                 pure v
           if name == "--sort" then
             opts ← setSortType opts value
+          else if name == "--files0-from" then
+            opts := { opts with filesFrom := some value }
           else if name == "--output" then
             opts := { opts with output := some value }
           else if name == "--field-separator" then
@@ -416,10 +422,59 @@ private def parseSortOptions (args : List String) : Except SortParseError SortOp
         | 'R' =>
             throw (.usage s!"option '-{c}' is not yet implemented in lutils")
         | _ => throw (.usage s!"invalid option -- '{c}'")
+  return opts
+
+private def validateSortOptions (opts : SortOptions) : Except SortParseError SortOptions := do
   if opts.keys.isEmpty then validateOrder opts
   else
     for key in opts.keys do validateOrder (keyOrder opts key)
   return opts
+
+private def displayPath (path : String) (unicode : Bool) : String :=
+  if !path.isEmpty && path.toList.all (fun c => c.isAlphanum || "/._+-".contains c) then path
+  else shellQuotePath path unicode
+
+/-- Validate every name before opening any data file. A final NUL is optional.
+An empty list must never fall through to the implicit stdin operand. -/
+private def listedFiles (source : String) (data : ByteArray) (unicode : Bool) :
+    Except SortParseError (List String) := do
+  if data.isEmpty then throw (.input s!"no input from {shellQuotePath source unicode}")
+  let mut files : Array String := #[]
+  for name in splitSortRecords data true do
+    if name.isEmpty then
+      throw (.input s!"{displayPath source unicode}:{files.size + 1}: invalid zero-length file name")
+    let some path := String.fromUTF8? name |
+      throw (.input s!"{displayPath source unicode}:{files.size + 1}: invalid UTF-8 file name")
+    if path == "-" then
+      throw (.input "when reading file names from standard input, no file name of '-' allowed")
+    files := files.push path
+  return files.toList
+
+private def listedOptions (opts : SortOptions) (source : String) (data : ByteArray) (unicode : Bool) :
+    Except SortParseError SortOptions := do
+  let files ← listedFiles source data unicode
+  let resolved ← validateSortOptions { opts with files }
+  if opts.check then
+    let flag := if opts.checkQuiet then "-C" else "-c"
+    if let _ :: extra :: _ := files then
+      throw (.input s!"extra operand {shellQuotePath extra unicode} not allowed with {flag}")
+    if opts.output.isSome then throw (.incompatible (if opts.checkQuiet then "Co" else "co"))
+  return resolved
+
+private def readSortOptions (args : List String) : IO (Except SortParseError SortOptions) := do
+  let opts ← match parseSortOptions args with
+    | .ok opts => pure opts
+    | .error err => return .error err
+  let some source := opts.filesFrom | return validateSortOptions opts
+  let unicode ← unicodeLocale
+  if let extra :: _ := opts.files then
+    return .error (.usage (s!"extra operand {shellQuotePath extra unicode}\n" ++
+      "file operands cannot be combined with --files0-from"))
+  let data ← try readOperandBytes source catch e =>
+    if describeError e == "Is a directory" then
+      return .error (.input s!"cannot read file names from {shellQuotePath source unicode}")
+    return .error (.input s!"open failed: {displayPath source unicode}: {describeError e}")
+  return listedOptions opts source data unicode
 
 private def renderSorted (opts : SortOptions) (lines : List ByteArray) : ByteArray :=
   let delim : UInt8 := if opts.zero then 0 else 10
@@ -441,16 +496,25 @@ private def renderSorted (opts : SortOptions) (lines : List ByteArray) : ByteArr
 #guard match parseSortOptions ["--check=wrong"] with
   | .error (.invalidCheck "wrong") => true
   | _ => false
-#guard match parseSortOptions ["-iMn"] with
+#guard match parseSortOptions ["-iMn"] >>= validateSortOptions with
   | .error (.incompatible "iMn") => true
   | _ => false
 #guard (parseSortOptions ["--version-sort=bad"]).toOption.isNone
-#guard (parseSortOptions ["-k2g,2h"]).toOption.isNone
+#guard (parseSortOptions ["-k2g,2h"] >>= validateSortOptions).toOption.isNone
 #guard (parseSortOptions ["--sort=unknown"]).toOption.isNone
 #guard (parseSortOptions ["-k2,2Vx"]).toOption.isNone
 #guard renderSorted { human := true, unique := true }
     ["1M".toUTF8, "12K".toUTF8, "2".toUTF8, "01M".toUTF8, "-3K".toUTF8] ==
   "-3K\n2\n12K\n1M\n".toUTF8
+#guard (listedFiles "names" "a\nb\x00-z\x00a\nb".toUTF8 false).toOption ==
+  some ["a\nb", "-z", "a\nb"]
+#guard (listedFiles "names" ByteArray.empty false).toOption.isNone
+#guard (listedFiles "names" "-\x00".toUTF8 false).toOption.isNone
+#guard (listedFiles "names" (ByteArray.mk #[255, 0]) false).toOption.isNone
+#guard match listedFiles "names" "a\x00\x00".toUTF8 false with
+  | .error (.input msg) => msg == "names:2: invalid zero-length file name"
+  | _ => false
+#guard sortKey { dictionaryOrder := true } "a!\nb".toUTF8 == "a\nb".toUTF8.toList
 
 /-- `sort [OPTION]... [FILE]...`: sort lines of the concatenated inputs.
 Failure exits with status 2, as GNU `sort` does. A failed `-c` check is 1. -/
@@ -458,8 +522,11 @@ def runSort : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "sort [OPTION]... [FILE]..." args then
     return code
   let tryMsg := s!"Try '{prog} --help' for more information."
-  let opts ← match parseSortOptions args with
+  let opts ← match ← readSortOptions args with
     | .ok opts => pure opts
+    | .error (.input msg) =>
+      reportError prog msg
+      return exitUsage
     | .error (.usage msg) =>
       reportError prog msg
       IO.eprintln tryMsg
@@ -482,14 +549,15 @@ def runSort : Applet := fun prog args => do
       reportError prog s!"options '-{flags}' are incompatible"
       return exitUsage
   -- Read every input first, so `-o` may name an input file.
-  let mut inputs : List (String × List ByteArray) := []
+  let mut reversed : List (String × List ByteArray) := []
   for file in operandsOrStdin opts.files do
     try
       let data ← readOperandBytes file
-      inputs := inputs ++ [(file, splitSortRecords data opts.zero)]
+      reversed := (file, splitSortRecords data opts.zero) :: reversed
     catch e =>
-      reportError prog s!"cannot read: {file}: {describeError e}"
+      reportError prog s!"cannot read: {displayPath file (← unicodeLocale)}: {describeError e}"
       return exitUsage
+  let inputs := reversed.reverse
   if opts.check then
     for (file, lines) in inputs do
       if let some (lineNo, line) := firstDisorder opts lines then
