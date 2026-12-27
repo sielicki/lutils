@@ -98,11 +98,10 @@ after `n` or `c` belongs to that count, even if it looks like another flag. -/
 private def headTailFlags (opts : HeadTailOpts) : List Char → HeadTailOpts × List Char
   | [] => (opts, [])
   | c :: cs =>
-    match c with
-    | 'q' => headTailFlags { opts with quiet := true, verbose := false } cs
-    | 'v' => headTailFlags { opts with verbose := true, quiet := false } cs
-    | 'z' => headTailFlags { opts with zeroTerminated := true } cs
-    | _ => (opts, c :: cs)
+    if c = 'q' then headTailFlags { opts with quiet := true, verbose := false } cs
+    else if c = 'v' then headTailFlags { opts with verbose := true, quiet := false } cs
+    else if c = 'z' then headTailFlags { opts with zeroTerminated := true } cs
+    else (opts, c :: cs)
 
 /-- No cluster of header and delimiter flags can change an earlier count or file list. -/
 theorem headTailFlags_preserve (opts : HeadTailOpts) (chars : List Char) :
@@ -110,8 +109,16 @@ theorem headTailFlags_preserve (opts : HeadTailOpts) (chars : List Char) :
   induction chars generalizing opts with
   | nil => exact ⟨rfl, rfl⟩
   | cons c cs ih =>
-    rw [headTailFlags]
-    split <;> first | exact ih _ | exact ⟨rfl, rfl⟩
+    by_cases hq : c = 'q'
+    · subst c
+      exact ih { opts with quiet := true, verbose := false }
+    by_cases hv : c = 'v'
+    · subst c
+      exact ih { opts with verbose := true, quiet := false }
+    by_cases hz : c = 'z'
+    · subst c
+      exact ih { opts with zeroTerminated := true }
+    simp [headTailFlags, hq, hv, hz]
 
 /-- Accumulate files in reverse until the first option terminator. -/
 def parseHeadTail (kind : HeadTailKind) (args : List String) : Except HeadTailError HeadTailOpts :=
