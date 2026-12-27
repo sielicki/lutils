@@ -20,7 +20,8 @@ def runRunParts : Applet := TextApplet.run
   let params := (opts.options.reverse.map Prod.snd).toArray
   let mut status := exitOk
   for name in (if opts.has "--reverse" then names.reverse else names) do
-    unless name.toList.all (fun c => c.isAlphanum || c == '-' || c == '_') do continue
+    if name.startsWith "." then continue
+    unless name.toList.all (fun c => c.isAlphanum || "-_.".contains c) do continue
     let path := root / name
     unless ← isPart path (opts.has "--list") do continue
     if opts.has "--list" || opts.has "--test" then
