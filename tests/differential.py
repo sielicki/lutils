@@ -98,6 +98,22 @@ def compare(binary: Path, case: Case) -> tuple[str, tuple | None, tuple | None, 
     return ("pass" if actual == gnu else "lutils mismatch"), gnu, uutils, actual
 
 
+def encoding_error(observation, expected: bytes | None) -> str:
+    """Generated encoding cases require three successful, identical results."""
+    result, gnu, uutils, actual = observation
+    if result == "reference disagreement":
+        return f"{result}: {describe_difference(gnu, uutils)}"
+    if result == "lutils mismatch":
+        return f"{result}: {describe_difference(gnu, actual)}"
+    if result != "pass":
+        return result
+    if actual[0] != 0:
+        return f"unexpected exit status {actual[0]}"
+    if expected is not None and actual[1] != expected:
+        return "decoded bytes differ from original input"
+    return ""
+
+
 def failure_signature(observation):
     """Keep the same agreed fields, reference split and exit statuses while shrinking."""
     result, gnu, uutils, actual = observation
@@ -162,8 +178,10 @@ def main() -> int:
     if not SOURCES.is_dir():
         parser.error("run inside `nix develop`")
     binary = resolve_binary(parser, args)
+    encoding = None
     if args.replay:
         record = json.loads(args.replay.read_text())
+        encoding = record.get("encoding")
         args.seed = record.get("seed", args.seed)
         selected = [(record.get("iteration", 0), decode_case(record["case"]))]
     else:
@@ -183,6 +201,13 @@ def main() -> int:
     for index, case in selected:
         observation = compare(binary, case)
         result, gnu, uutils, actual = observation
+        if encoding is not None:
+            original = encoding.get("original_b64")
+            expected = base64.b64decode(original, validate=True) if original is not None else None
+            problem = encoding_error(observation, expected)
+            if problem and not failure_signature(observation):
+                print(f"{case.util}: {problem}")
+                return 1
         totals[result] += 1
         if result != "pass":
             gaps = ()
@@ -200,10 +225,14 @@ def main() -> int:
                 args.save_dir.mkdir(parents=True, exist_ok=True)
                 target = args.save_dir / f"seed-{args.seed}-case-{index}-{case.util}.json"
                 record = {"seed": args.seed, "iteration": index, "case": encode_case(case)}
+                if encoding is not None:
+                    record["encoding"] = encoding
                 target.write_text(json.dumps(record, indent=2) + "\n")
                 if args.minimize:
                     reduced = shrink(binary, case, observation)
                     if reduced != case:
+                        # A reduced input tests only the consensus mismatch.
+                        record.pop("encoding", None)
                         record["case"] = encode_case(reduced)
                         target.with_suffix(".min.json").write_text(json.dumps(record, indent=2) + "\n")
     print(f"seed {args.seed}: {totals['pass']} passed; "

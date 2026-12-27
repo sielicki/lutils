@@ -1,6 +1,7 @@
 """Exercise the encoders with seeded binary inputs and replayable comparisons."""
 
 import argparse
+import base64
 from dataclasses import replace
 import json
 import os
@@ -8,8 +9,7 @@ from pathlib import Path
 import random
 
 from corpus import Case
-from differential import compare, encode_case, failure_signature, shrink
-from reference import describe_difference
+from differential import compare, encode_case, encoding_error, failure_signature, shrink
 
 
 FORMATS = ("base64", "base64url", "base32", "base32hex", "base16",
@@ -33,29 +33,32 @@ def inputs(util: str, seed: int, iterations: int):
 
 
 def check(binary: Path, case: Case, output: Path, seed: int, expected=None) -> bytes:
-    observation = compare(binary, case)
-    result, gnu, uutils, actual = observation
-    if result == "pass" and actual[0] == 0 and (expected is None or actual[1] == expected):
-        return actual[1]
-
-    # Keep the exact input even if reducing it fails or hits a timeout.
-    output.mkdir(parents=True, exist_ok=True)
-    record = {"case": encode_case(case), "seed": seed, "result": result}
     path = output / f"{case.name}.json"
-    path.write_text(json.dumps(record, indent=2) + "\n")
+
+    def save(problem: str) -> None:
+        output.mkdir(parents=True, exist_ok=True)
+        encoding = {}
+        if expected is not None:
+            encoding["original_b64"] = base64.b64encode(expected).decode("ascii")
+        record = {"case": encode_case(case), "seed": seed, "result": problem, "encoding": encoding}
+        path.write_text(json.dumps(record, indent=2) + "\n")
+
+    try:
+        observation = compare(binary, case)
+    except (RuntimeError, OSError) as exc:
+        save(str(exc))
+        raise
+    problem = encoding_error(observation, expected)
+    if not problem:
+        return observation[3][1]
+    save(problem)
     if failure_signature(observation):
         small = shrink(binary, case, observation)
         if small != case:
-            record["case"] = encode_case(small)
-            path.with_suffix(".min.json").write_text(json.dumps(record, indent=2) + "\n")
-    detail = ""
-    if result == "pass":
-        detail = "unexpected status or failed binary round trip"
-    elif result == "reference disagreement":
-        detail = describe_difference(gnu, uutils)
-    elif result == "lutils mismatch":
-        detail = describe_difference(gnu, actual)
-    raise RuntimeError(f"{case.util}/{case.name} seed={seed}: {result} {detail}, replay {path}")
+            # Changed inputs no longer have the original round-trip expectation.
+            reduced = {"case": encode_case(small), "seed": seed, "result": observation[0]}
+            path.with_suffix(".min.json").write_text(json.dumps(reduced, indent=2) + "\n")
+    raise RuntimeError(f"{case.util}/{case.name} seed={seed}: {problem}, replay {path}")
 
 
 def main() -> None:
