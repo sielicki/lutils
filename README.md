@@ -744,7 +744,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `xz` | No | — |
 | BusyBox | `xzcat` | No | — |
 | BusyBox | `yes` | Yes | GNU/uutils corpus |
-| BusyBox | `zcat` | No | — |
+| BusyBox | `zcat` | Yes | Behavior cases |
 | BusyBox | `zcip` | No | — |
 
 `grep` currently supports streaming fixed-string search and a byte-oriented
