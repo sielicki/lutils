@@ -389,7 +389,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `egrep` | Yes | Behavior cases |
 | BusyBox | `eject` | No | — |
 | BusyBox | `env` | Yes | Basic case |
-| BusyBox | `envdir` | No | — |
+| BusyBox | `envdir` | Yes | Behavior cases |
 | BusyBox | `envuidgid` | No | — |
 | BusyBox | `ether-wake` | No | — |
 | BusyBox | `expand` | Yes | GNU/uutils corpus |
