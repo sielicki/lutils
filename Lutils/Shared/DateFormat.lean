@@ -6,13 +6,13 @@ namespace Lutils
 open Std.Time
 
 private def formatNanos (nanos : String) (width : Nat) : String :=
-  String.ofList (nanos.toList.take width ++ List.replicate (width - 9) '0')
+  (nanos.take width).copy ++ String.ofList (List.replicate (width - 9) '0')
 
 /-- Starting with nine nanosecond digits, both truncation and zero extension
 give exactly the requested precision. -/
 theorem formatNanos_length (nanos : String) (width : Nat) (h : nanos.length = 9) :
     (formatNanos nanos width).length = width := by
-  simp [formatNanos, h]
+  simp [formatNanos] at h ⊢
   omega
 
 def formatDate (seconds : Int) (nanos format : String) : Except String String := do
