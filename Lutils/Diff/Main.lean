@@ -17,36 +17,76 @@ private def diffKeys (lines : Array String) (ignoreCase ignoreSpace : Bool) : Ar
   let keys := if ignoreCase then lines.map String.toLower else lines
   if ignoreSpace then keys.map (fun line => " ".intercalate (wordsOf line)) else keys
 
-private def diffBounds (left right : Array String) : Nat × Nat := Id.run do
-  let mut beginAt := 0
+namespace Diff
+
+/-- Count matching lines from either end, stopping at the first mismatch. -/
+@[specialize] private def scan (same : Nat → Bool) (i : Nat) : Nat → Nat
+  | 0 => i
+  | n + 1 => if same i then scan same (i + 1) n else i
+
+private theorem scan_spec (same : Nat → Bool) (i remaining : Nat) :
+    let stop := scan same i remaining
+    stop ≤ i + remaining ∧ ∀ j, i ≤ j → j < stop → same j = true := by
+  induction remaining generalizing i with
+  | zero => exact ⟨Nat.le_refl i, fun _ lo hi => (Nat.not_lt_of_ge lo hi).elim⟩
+  | succ n ih =>
+    simp only [scan]
+    split
+    next ok =>
+      obtain ⟨bound, agree⟩ := ih (i + 1)
+      refine ⟨by omega, ?_⟩
+      intro j lo hi
+      by_cases eq : i = j
+      · exact eq ▸ ok
+      exact agree j (by omega) hi
+    next => exact ⟨by omega, fun _ lo hi => (Nat.not_lt_of_ge lo hi).elim⟩
+
+def bounds (left right : Array String) : Nat × Nat :=
   let limit := min left.size right.size
-  while beginAt < limit && left[beginAt]? == right[beginAt]? do
-    beginAt := beginAt + 1
-  let mut shared := 0
-  while beginAt + shared < limit &&
-      left[left.size - 1 - shared]? == right[right.size - 1 - shared]? do
-    shared := shared + 1
-  return (beginAt, shared)
+  let beginAt := scan (fun i => left[i]? == right[i]?) 0 limit
+  let shared := scan (fun i => left[left.size - 1 - i]? == right[right.size - 1 - i]?)
+    0 (limit - beginAt)
+  (beginAt, shared)
+
+/-- The skipped prefix and suffix never overlap and all skipped keys agree. -/
+theorem bounds_spec (left right : Array String) :
+    let (beginAt, shared) := bounds left right
+    beginAt + shared ≤ min left.size right.size ∧
+    (∀ i, i < beginAt → left[i]? = right[i]?) ∧
+    ∀ i, i < shared → left[left.size - 1 - i]? = right[right.size - 1 - i]? := by
+  let limit := min left.size right.size
+  obtain ⟨front, before⟩ := scan_spec (fun i => left[i]? == right[i]?) 0 limit
+  obtain ⟨back, after⟩ := scan_spec (fun i => left[left.size - 1 - i]? == right[right.size - 1 - i]?)
+    0 (limit - (bounds left right).1)
+  dsimp [bounds, limit] at front back ⊢
+  exact ⟨by omega, fun i hi => eq_of_beq (before i (Nat.zero_le i) hi),
+    fun i hi => eq_of_beq (after i (Nat.zero_le i) hi)⟩
+
+end Diff
 
 /-- One replacement region bounded by the longest common prefix and suffix. -/
-private def diffText (left right : Array String) (beginAt shared : Nat) (unified : Bool) : IO Unit := do
+private def diffText (left right : Array String) (beginAt shared : Nat)
+    (unified : Bool) : String := Id.run do
   let removed := left.size - beginAt - shared
   let added := right.size - beginAt - shared
+  let mut out := ""
   if unified then
     let start := beginAt - 3
     let context := min 3 beginAt + min 3 shared
-    putStr s!"@@ -{unifiedRange start (context + removed)} +{unifiedRange start (context + added)} @@\n"
-    for line in left.extract start beginAt do putStr (" " ++ line)
+    out := s!"@@ -{unifiedRange start (context + removed)} +{unifiedRange start (context + added)} @@\n"
+    for line in left.extract start beginAt do out := out ++ " " ++ line
   else
     let kind := if removed == 0 then "a" else if added == 0 then "d" else "c"
-    putStr (diffRange beginAt removed ++ kind ++ diffRange beginAt added ++ "\n")
+    out := diffRange beginAt removed ++ kind ++ diffRange beginAt added ++ "\n"
   for line in left.extract beginAt (beginAt + removed) do
-    putStr ((if unified then "-" else "< ") ++ line)
-  if !unified && removed > 0 && added > 0 then putStr "---\n"
+    out := out ++ (if unified then "-" else "< ") ++ line
+  if !unified && removed > 0 && added > 0 then out := out ++ "---\n"
   for line in right.extract beginAt (beginAt + added) do
-    putStr ((if unified then "+" else "> ") ++ line)
+    out := out ++ (if unified then "+" else "> ") ++ line
   if unified then
-    for line in left.extract (left.size - shared) (left.size - shared + min 3 shared) do putStr (" " ++ line)
+    for line in left.extract (left.size - shared) (left.size - shared + min 3 shared) do
+      out := out ++ " " ++ line
+  return out
 
 private def diffLines (text : String) : Array String := Id.run do
   let (lines, terminated) := linesOf text
@@ -56,6 +96,17 @@ private def diffLines (text : String) : Array String := Id.run do
     let ending := if terminated || i + 1 < n then "\n" else "\n\\ No newline at end of file\n"
     result := result.push (line ++ ending)
   return result
+
+#guard Diff.bounds #["a", "a"] #["a", "a", "a"] == (2, 0)
+#guard Diff.bounds #["a", "b"] #["a", "x", "b"] == (1, 1)
+#guard diffText (diffLines "a\nb\n") (diffLines "a\nx\nb\n") 1 1 false == "1a2\n> x\n"
+#guard diffText (diffLines "old") #[] 0 0 false == "1d0\n< old\n\\ No newline at end of file\n"
+#guard diffText #[] (diffLines "new\n") 0 0 true == "@@ -0,0 +1 @@\n+new\n"
+#guard
+  let left := diffLines "0\n1\n2\nThree\na\n4\n5\n6\n7\n"
+  let right := diffLines "0\n1\n2\nTHREE\nb\n4\n5\n6\n7\n"
+  let (start, shared) := Diff.bounds (diffKeys left true false) (diffKeys right true false)
+  diffText left right start shared true == "@@ -2,7 +2,7 @@\n 1\n 2\n Three\n-a\n+b\n 4\n 5\n 6\n"
 
 open System (FilePath)
 
@@ -88,8 +139,8 @@ private def diffFile (a b : String) (opts : TextApplet.Args) (heading : String) 
       let original ← label a 0
       let revised ← label b 1
       putStr s!"--- {original}\n+++ {revised}\n"
-    let (beginAt, shared) := diffBounds leftKeys rightKeys
-    diffText left right beginAt shared (opts.has "-u")
+    let (beginAt, shared) := Diff.bounds leftKeys rightKeys
+    putStr (diffText left right beginAt shared (opts.has "-u"))
   return exitFail
 
 private def children (dir : FilePath) : IO (List String) := do
