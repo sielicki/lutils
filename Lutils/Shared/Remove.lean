@@ -78,6 +78,21 @@ theorem RemovalBoundary.enter_tree (origin device : Nat) :
 #guard (RemovalBoundary.mk (some 2) false).enter 2 = some {}
 #guard (RemovalBoundary.mk (some 2) true).enter 3 = none
 
+/-- A parent may be replaced while a prompt is open. Recheck the final entry
+without following a symlink, including for files reached through that parent. -/
+def RemovalBoundary.confirmRemoval (boundary : RemovalBoundary) (interactive : Bool)
+    (path : FilePath) (question : String) : IO Bool := do
+  if boundary.device.isNone then return ← confirmIf interactive question
+  let entry := stripTrailingSlashes path.toString
+  let before ← if interactive then some <$> FileStat.read entry false else pure none
+  unless ← confirmIf interactive question do return false
+  let current ← FileStat.read entry false
+  if boundary.crosses current.device then throw (IO.userError "on a different device")
+  if let some original := before then
+    if (original.device, original.inode) != (current.device, current.inode) then
+      throw (IO.userError "entry changed during confirmation")
+  return true
+
 partial def removeRecursive (prog : String) (force interactive verbose : Bool)
     (path : FilePath) (boundary : RemovalBoundary := {}) : IO UInt32 := do
   match ← path.symlinkMetadata.toBaseIO with
@@ -104,12 +119,12 @@ partial def removeRecursive (prog : String) (force interactive verbose : Bool)
             if code != exitOk then status := exitFail
           -- Leave ancestors of a skipped mount in place.
           if boundary.oneFileSystem && status != exitOk then return status
-          if (← confirmIf interactive s!"{prog}: remove directory '{path}'? ") then
+          if (← boundary.confirmRemoval interactive path s!"{prog}: remove directory '{path}'? ") then
             IO.FS.removeDir path
             reportRemoved verbose true path
           return status
         else
-          if (← confirmIf interactive s!"{prog}: remove '{path}'? ") then
+          if (← boundary.confirmRemoval interactive path s!"{prog}: remove '{path}'? ") then
             IO.FS.removeFile path
             reportRemoved verbose false path
           return exitOk

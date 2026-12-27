@@ -58,6 +58,30 @@ with tempfile.TemporaryDirectory() as work:
             if proc.poll() is None:
                 proc.kill()
 
+    # Swap the parent during the file prompt. Both directories stay in the
+    # fixture, on the same device, so the inode comparison is decisive.
+    parent = Path(work, "parent")
+    parent.mkdir()
+    (parent / "keep").write_bytes(b"original")
+    with subprocess.Popen([*rm, "-ri", "--one-file-system", "parent"], cwd=work,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            assert select.select([proc.stderr], [], [], 5)[0]
+            assert b"descend into directory" in proc.stderr.read1(4096)
+            proc.stdin.write(b"y\n")
+            proc.stdin.flush()
+            assert select.select([proc.stderr], [], [], 5)[0]
+            assert b"parent/keep" in proc.stderr.read1(4096)
+            parent.rename(Path(work, "before"))
+            parent.symlink_to("tree")
+            out, err = proc.communicate(b"y\n" * 2, timeout=5)
+            assert proc.returncode == 1 and not out and b"entry changed" in err, err
+            assert data.read_bytes() == b"stay"
+            assert Path(work, "before/keep").read_bytes() == b"original"
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
     run(rm, "-rf", "alias", status=0)
     assert not alias.is_symlink() and data.read_bytes() == b"stay"
     run(rm, "-rf", "tree///", status=0)

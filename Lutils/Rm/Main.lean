@@ -121,7 +121,7 @@ def runRm : Applet := fun prog args => do
           if code != exitOk then status := exitFail
         else if md.type == .dir then
           try
-            if (← confirmIf opts.interactive s!"{prog}: remove directory '{f}'? ") then
+            if (← boundary.confirmRemoval opts.interactive p s!"{prog}: remove directory '{f}'? ") then
               IO.FS.removeDir p
               reportRemoved opts.verbose true p
           catch e =>
@@ -129,13 +129,14 @@ def runRm : Applet := fun prog args => do
             status := exitFail
         else
           try
-            if (← confirmIf opts.interactive s!"{prog}: remove '{f}'? ") then
+            if (← boundary.confirmRemoval opts.interactive p s!"{prog}: remove '{f}'? ") then
               IO.FS.removeFile p
               reportRemoved opts.verbose false p
           catch e =>
-            if !opts.force then
-              reportError prog s!"cannot remove '{f}': {describeError e}"
-              status := exitFail
+            if opts.force then
+              if let .noFileOrDirectory .. := e then continue
+            reportError prog s!"cannot remove '{f}': {describeError e}"
+            status := exitFail
   return status
 
 /-- Standalone entry point for `rm`. -/
