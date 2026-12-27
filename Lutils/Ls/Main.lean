@@ -64,52 +64,84 @@ structure LsOpts where
   sortBy : LsSort := .name
   files : List String := []
 
-def parseLs (prog : String) (args : List String) : IO (Except UInt32 LsOpts) := do
-  let mut opts : LsOpts := {}
+inductive LsError where
+  | invalidOption (name : String)
+  | longFormat
+
+private def LsOpts.short (o : LsOpts) : Char → Except LsError LsOpts
+  | 'a' => .ok { o with all := true }
+  | 'A' => .ok { o with almostAll := true }
+  | '1' => .ok { o with onePerLine := true }
+  | 'p' => .ok { o with indicator := .slash }
+  | 'F' => .ok { o with indicator := .classify }
+  | 'd' => .ok { o with directory := true }
+  | 'R' => .ok { o with recursive := true }
+  | 'r' => .ok { o with reverse := true }
+  | 't' => .ok { o with sortBy := .time }
+  | 'S' => .ok { o with sortBy := .size }
+  | 'C' => .ok { o with onePerLine := false }
+  | 'l' => .error .longFormat
+  | c => .error (.invalidOption (String.singleton c))
+
+private def LsOpts.applyOption (o : LsOpts) (arg : String) : Except LsError LsOpts :=
+  if arg.startsWith "--" then
+    match arg with
+    | "--all" => o.short 'a'
+    | "--almost-all" => o.short 'A'
+    | "--indicator-style=slash" => o.short 'p'
+    | "--indicator-style=none" => .ok { o with indicator := .none }
+    | "--classify" | "--indicator-style=classify" => o.short 'F'
+    | "--directory" => o.short 'd'
+    | "--recursive" => o.short 'R'
+    | "--reverse" => o.short 'r'
+    | _ => .error (.invalidOption arg)
+  else arg.toList.tail.foldlM LsOpts.short o
+
+def isLsOption (arg : String) : Bool := arg != "-" && arg.startsWith "-"
+
+def parseLs (args : List String) : Except LsError LsOpts :=
   let (before, positional) := splitDoubleDash args
-  let mut filesRev : List String := []
-  for a in before do
-    if a == "-" then
-      filesRev := a :: filesRev
-    else if a.startsWith "--" then
-      match a with
-      | "--all" => opts := { opts with all := true }
-      | "--almost-all" => opts := { opts with almostAll := true }
-      | "--indicator-style=slash" => opts := { opts with indicator := .slash }
-      | "--indicator-style=none" => opts := { opts with indicator := .none }
-      | "--classify" | "--indicator-style=classify" => opts := { opts with indicator := .classify }
-      | "--directory" => opts := { opts with directory := true }
-      | "--recursive" => opts := { opts with recursive := true }
-      | "--reverse" => opts := { opts with reverse := true }
-      | _ =>
-          reportError prog s!"invalid option -- '{a}'"
-          IO.eprintln s!"Usage: ls [OPTION]... [FILE]..."
-          return .error exitFail
-    else if a.startsWith "-" && a.length > 1 then
-      for c in a.toList.drop 1 do
-        match c with
-        | 'a' => opts := { opts with all := true }
-        | 'A' => opts := { opts with almostAll := true }
-        | '1' => opts := { opts with onePerLine := true }
-        | 'p' => opts := { opts with indicator := .slash }
-        | 'F' => opts := { opts with indicator := .classify }
-        | 'd' => opts := { opts with directory := true }
-        | 'R' => opts := { opts with recursive := true }
-        | 'r' => opts := { opts with reverse := true }
-        | 't' => opts := { opts with sortBy := .time }
-        | 'S' => opts := { opts with sortBy := .size }
-        | 'C' => opts := { opts with onePerLine := false }
-        | 'l' =>
-            reportError prog "option -l is not supported yet (needs FFI stat for mode/owner)"
-            return .error exitFail
-        | _ =>
-            reportError prog s!"invalid option -- '{c}'"
-            IO.eprintln s!"Usage: ls [OPTION]... [FILE]..."
-            return .error exitFail
-    else
-      filesRev := a :: filesRev
-  opts := { opts with files := filesRev.reverse ++ positional }
-  return .ok opts
+  let (flags, files) := before.partition isLsOption
+  match flags.foldlM LsOpts.applyOption {} with
+  | .ok opts => .ok { opts with files := files ++ positional }
+  | .error err => .error err
+
+/-- Options can be interspersed with filenames. Keep all other arguments in
+their original order, including every name after the first separator. -/
+theorem parseLs_files (args : List String) (opts : LsOpts) (h : parseLs args = .ok opts) :
+    opts.files = (splitDoubleDash args).1.filter (not ∘ isLsOption) ++ (splitDoubleDash args).2 := by
+  cases parts : splitDoubleDash args with
+  | mk before positional =>
+    simp only [parseLs, parts, List.partition_eq_filter_filter] at h
+    split at h <;> cases h <;> rfl
+
+#guard match parseLs ["first", "-1p", "-", "--all", "last", "-CF", "--", "-l", "--"] with
+  | .ok opts => opts.files == ["first", "-", "last", "-l", "--"] &&
+      opts.all && !opts.onePerLine && opts.indicator == .classify
+  | _ => false
+#guard match parseLs ["--classify", "-St", "--indicator-style=none"] with
+  | .ok { sortBy := .time, indicator := .none, .. } => true
+  | _ => false
+#guard match parseLs ["-al?", "--bad"] with
+  | .error .longFormat => true
+  | _ => false
+#guard match parseLs ["-a?", "-l"] with
+  | .error (.invalidOption "?") => true
+  | _ => false
+
+/-- Keep the two diagnostic forms shared by ls and dir at the IO boundary. -/
+def withLsOptions (prog usage : String) (args : List String) (run : LsOpts → IO UInt32) :
+    IO UInt32 := do
+  if let some code ← handleMetaFlags prog usage args then return code
+  match parseLs args with
+  | .ok opts => run opts
+  | .error .longFormat =>
+    reportError prog "option -l is not supported yet (needs FFI stat for mode/owner)"
+    return exitFail
+  | .error (.invalidOption name) =>
+    reportError prog s!"invalid option -- '{name}'"
+    IO.eprintln "Usage: ls [OPTION]... [FILE]..."
+    return exitFail
 
 /-- Metadata, returning `none` instead of throwing. -/
 def metadata? (p : FilePath) : IO (Option IO.FS.Metadata) := do
@@ -232,49 +264,48 @@ partial def listDir (prog : String) (opts : LsOpts) (tty : Bool) (width : Nat)
     reportFileError prog (toString path) e
     return exitFail
 
+/-- List already parsed paths so dir can delegate without scanning argv again. -/
+def listLsPaths (prog : String) (opts : LsOpts) : IO UInt32 := do
+  let files := if opts.files.isEmpty then ["."] else opts.files
+  let stdout ← IO.getStdout
+  let tty ← stdout.isTty
+  let width := ((← IO.getEnv "COLUMNS").bind String.toNat?).getD 80
+  let mut fileArgsRev : List (String × FilePath) := []
+  let mut dirArgsRev : List String := []
+  let mut status := exitOk
+  for f in sortStrings files do
+    let p : FilePath := f
+    match ← p.metadata.toBaseIO with
+    | .error e =>
+        reportError prog s!"cannot access '{f}': {describeError e}"
+        status := exitFail
+    | .ok md =>
+        if md.type == .dir && !opts.directory then
+          dirArgsRev := f :: dirArgsRev
+        else
+          fileArgsRev := (f, p) :: fileArgsRev
+  let fileArgs := fileArgsRev.reverse
+  let dirArgs := dirArgsRev.reverse
+  -- Non-directory operands first, as GNU does.
+  if !fileArgs.isEmpty then
+    let ordered ← orderEntries opts fileArgs
+    let names ← displayEntries opts tty ordered
+    if opts.onePerLine || !tty then putStr (unlinesOf names true)
+    else putStr (formatColumns names width)
+  let multi := files.length > 1 || opts.recursive || !fileArgs.isEmpty
+  let mut shown := 0
+  for d in dirArgs do
+    if multi && (!fileArgs.isEmpty || shown > 0) then
+      putStr "\n"
+    shown := shown + 1
+    let path : FilePath := d
+    let code ← listDir prog opts tty width path multi
+    if code != exitOk then status := exitFail
+  return status
+
 /-- `ls [-aA1CFdpRrSt] [FILE]...`: list directory contents (subset; no `-l`). -/
-def runLs : Applet := fun prog args => do
-  if let some code ← handleMetaFlags prog "ls [OPTION]... [FILE]..." args then
-    return code
-  match ← parseLs prog args with
-  | .error code => return code
-  | .ok opts =>
-      let files := if opts.files.isEmpty then ["."] else opts.files
-      let stdout ← IO.getStdout
-      let tty ← stdout.isTty
-      let width := ((← IO.getEnv "COLUMNS").bind String.toNat?).getD 80
-      let mut fileArgsRev : List (String × FilePath) := []
-      let mut dirArgsRev : List String := []
-      let mut status := exitOk
-      for f in sortStrings files do
-        let p : FilePath := f
-        match ← p.metadata.toBaseIO with
-        | .error e =>
-            reportError prog s!"cannot access '{f}': {describeError e}"
-            status := exitFail
-        | .ok md =>
-            if md.type == .dir && !opts.directory then
-              dirArgsRev := f :: dirArgsRev
-            else
-              fileArgsRev := (f, p) :: fileArgsRev
-      let fileArgs := fileArgsRev.reverse
-      let dirArgs := dirArgsRev.reverse
-      -- Non-directory operands first, as GNU does.
-      if !fileArgs.isEmpty then
-        let ordered ← orderEntries opts fileArgs
-        let names ← displayEntries opts tty ordered
-        if opts.onePerLine || !tty then putStr (unlinesOf names true)
-        else putStr (formatColumns names width)
-      let multi := files.length > 1 || opts.recursive || !fileArgs.isEmpty
-      let mut shown := 0
-      for d in dirArgs do
-        if multi && (!fileArgs.isEmpty || shown > 0) then
-          putStr "\n"
-        shown := shown + 1
-        let path : FilePath := d
-        let code ← listDir prog opts tty width path multi
-        if code != exitOk then status := exitFail
-      return status
+def runLs : Applet := fun prog args =>
+  withLsOptions prog "ls [OPTION]... [FILE]..." args (listLsPaths prog)
 
 /-- Standalone entry point for `ls`. -/
 abbrev LsApplet := AppletTag "ls" runLs

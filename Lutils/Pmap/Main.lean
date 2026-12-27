@@ -1,17 +1,45 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Batteries.Data.Except
 import Lutils.Shared.Linux
 
 namespace Lutils
 
 open Linux
 
-private def mapAddress (hex : String) : IO Nat := do
+namespace Pmap
+
+private def mapAddress (hex : String) : Except String Nat := do
   let mut value := 0
   for c in hex.toList do
     let digit := "0123456789abcdef".toList.idxOf c
-    if digit >= 16 then throw (IO.userError "invalid mapping address")
+    if digit >= 16 then throw "invalid mapping address"
     value := value * 16 + digit
   return value
+
+def addRange (total lo hi : Nat) : Nat := total + (hi - lo)
+
+/-- Splitting a mapping into adjacent half-open ranges preserves the byte total. -/
+theorem addRange_split (total lo mid hi : Nat) (left : lo ≤ mid) (right : mid ≤ hi) :
+    addRange (addRange total lo mid) mid hi = addRange total lo hi := by
+  unfold addRange
+  omega
+
+def addRow (total : Nat) (line : String) : Except String Nat := do
+  let range := (line.splitOn " ").headD ""
+  let [lo, hi] := range.splitOn "-" | throw "invalid mapping range"
+  let stop ← mapAddress hi
+  return addRange total (← mapAddress lo) stop
+
+def totalLine (bytes : Nat) : String :=
+  s!" total {padLeft 16 ' ' (toString (bytes / 1024))}K"
+
+#guard ["00a0-02a0 rw-p 0000 /a-b", "02a0-04a0 r--p"].foldlM addRow 0 = .ok 1024
+#guard addRow 7 "20-10" = .ok 7
+#guard addRow 0 "1-2-3 rw-p" = .error "invalid mapping range"
+#guard addRow 0 "FF-100" = .error "invalid mapping address"
+#guard totalLine 2047 == " total                1K"
+
+end Pmap
 
 private def pmapPid (arg : String) : IO Nat := do
   if arg == "self" then return (← IO.Process.getPID).toNat
@@ -43,12 +71,8 @@ def runPmap : Applet := linuxApplet "pmap [-q|--quiet] PID|self..." fun args => 
     let mut total := 0
     for line in maps do
       IO.println line
-      if flags.isEmpty then
-        let range := (line.splitOn " ").headD ""
-        let [lo, hi] := range.splitOn "-" | throw (IO.userError "invalid mapping range")
-        total := total + ((← mapAddress hi) - (← mapAddress lo))
-    if flags.isEmpty then
-      IO.println s!" total {padLeft 16 ' ' (toString (total / 1024))}K"
+      if flags.isEmpty then total ← IO.ofExcept (Pmap.addRow total line)
+    if flags.isEmpty then IO.println (Pmap.totalLine total)
   return status
 
 abbrev PmapApplet := AppletTag "pmap" runPmap

@@ -4,24 +4,22 @@ import Lutils.Shared.Path
 
 namespace Lutils
 
-/-- Lexical absolutisation used by `realpath -s`: absolutise against the
-working directory and normalise `.`/`..` textually. -/
+/-- The head is the current directory. At root, `..` leaves the stack empty. -/
+private def lexicalStep (stack : List String) (part : String) : List String :=
+  if part = ".." then stack.tail
+  else if part = "." ∨ part = "" ∨ part = "/" then stack
+  else part :: stack
+
+private def lexicalPath (cwd : System.FilePath) (path : String) : String :=
+  let abs : System.FilePath := if path.startsWith "/" then path else cwd / path
+  "/" ++ "/".intercalate (abs.components.foldl lexicalStep []).reverse
+
+/-- Resolve `realpath -s` against the working directory without following links. -/
 def absolutiseLexical (path : String) : IO String := do
-  let cwd ← IO.Process.getCurrentDir
-  let abs : System.FilePath :=
-    if path.startsWith "/" then path
-    else cwd / path
-  let mut reversedParts : List String := []
-  for part in abs.components do
-    if part == "." || part.isEmpty then
-      continue
-    else if part == ".." then
-      reversedParts := reversedParts.drop 1
-    else if part == "/" then
-      continue
-    else
-      reversedParts := part :: reversedParts
-  return "/" ++ "/".intercalate reversedParts.reverse
+  return lexicalPath (← IO.Process.getCurrentDir) path
+
+#guard lexicalPath "/work/tree" ".././lib//file" == "/work/lib/file"
+#guard lexicalPath "/work/tree" "/a/../../.." == "/"
 
 private inductive RealpathMode where
   | existing
@@ -61,15 +59,66 @@ private def resolvePath (path : String) (mode : RealpathMode) (lexical : Bool) :
 private def pathParts (path : String) : List String :=
   (path.splitOn "/").filter (!·.isEmpty)
 
+private def viaParentDirs (src dst : List String) : List String :=
+  List.replicate src.length ".." ++ dst
+
+private def relativeParts : List String → List String → List String
+  | [], dst => dst
+  | x :: xs, [] => viaParentDirs (x :: xs) []
+  | x :: xs, y :: ys =>
+    if x = y then relativeParts xs ys else viaParentDirs (x :: xs) (y :: ys)
+
+private theorem viaParentDirs_resolve (src dst stack : List String) :
+    (viaParentDirs src dst).foldl lexicalStep (src.reverse ++ stack) =
+      dst.foldl lexicalStep stack := by
+  have climb (rev : List String) :
+      (viaParentDirs rev dst).foldl lexicalStep (rev ++ stack) =
+        dst.foldl lexicalStep stack := by
+    induction rev with
+    | nil => rfl
+    | cons _ _ ih =>
+      simp only [viaParentDirs, List.length_cons, List.replicate_succ, List.cons_append,
+        List.foldl_cons]
+      exact ih
+  simpa only [viaParentDirs, List.length_reverse] using climb src.reverse
+
+/-- Following the relative components from the source reaches the same place
+as following the canonical destination from the shared parent. -/
+private theorem relativeParts_resolve (src dst stack : List String)
+    (normal : ∀ p ∈ dst, p ≠ ".." ∧ p ≠ "." ∧ p ≠ "" ∧ p ≠ "/") :
+    (relativeParts src dst).foldl lexicalStep (src.reverse ++ stack) =
+      dst.foldl lexicalStep stack := by
+  induction src generalizing dst stack with
+  | nil => rfl
+  | cons x xs ih =>
+    cases dst with
+    | nil => rw [relativeParts, viaParentDirs_resolve]
+    | cons y ys =>
+      rw [relativeParts]
+      split
+      · subst x
+        obtain ⟨up, here, empty, root⟩ := normal y (by simp)
+        have step : lexicalStep stack y = y :: stack := by
+          simp [lexicalStep, up, here, empty, root]
+        rw [List.reverse_cons, List.append_assoc, List.foldl_cons, step]
+        exact ih ys (y :: stack) fun p hp => normal p (by simp [hp])
+      · exact viaParentDirs_resolve _ _ _
+
 /-- Both inputs must be canonical absolute paths. Compare whole components. -/
-def relativePathFrom (base path : String) : String := Id.run do
-  let mut src := pathParts base
-  let mut dst := pathParts path
-  while !src.isEmpty && src.head? == dst.head? do
-    src := src.drop 1
-    dst := dst.drop 1
-  let parts := List.replicate src.length ".." ++ dst
-  return if parts.isEmpty then "." else "/".intercalate parts
+def relativePathFrom (base path : String) : String :=
+  let parts := relativeParts (pathParts base) (pathParts path)
+  if parts.isEmpty then "." else "/".intercalate parts
+
+theorem relativePathFrom_self (path : String) : relativePathFrom path path = "." := by
+  have self (parts : List String) : relativeParts parts parts = [] := by
+    induction parts with
+    | nil => rfl
+    | cons _ _ ih => simp [relativeParts, ih]
+  simp [relativePathFrom, self]
+
+#guard relativePathFrom "/dir/sub" "/dir/subset/file" == "../subset/file"
+#guard relativePathFrom "/dir/sub" "/" == "../.."
+#guard relativePathFrom "/" "/dir/sub" == "dir/sub"
 
 private def withinBase (base path : String) : Bool :=
   base == "/" || base == path || path.startsWith (base ++ "/")

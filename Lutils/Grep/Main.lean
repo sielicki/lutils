@@ -167,81 +167,112 @@ theorem GrepOptions.selects_inverted (opts : GrepOptions) (line : ByteArray) :
     ({ opts with invert := !opts.invert }).selects line = !opts.selects line := by
   cases opts <;> simp [GrepOptions.selects, GrepOptions.matches]
 
+/-- A Perl match may exhaust its budget. Propagate that error even under `-v`. -/
+def GrepOptions.selectRecord (opts : GrepOptions) (line : ByteArray) : Except String Bool :=
+  match opts.program with
+  | none => .ok (opts.selects line)
+  | some program => do
+    let hit ← GrepPerl.search program line 0 false opts.wholeLine opts.wholeWord
+    return hit.isSome != opts.invert
+
+theorem GrepOptions.selectRecord_inverted (opts : GrepOptions) (line : ByteArray) :
+    ({ opts with invert := !opts.invert }).selectRecord line =
+      (!·) <$> opts.selectRecord line := by
+  cases hp : opts.program with
+  | none =>
+    simp only [GrepOptions.selectRecord, hp]
+    exact congrArg Except.ok (opts.selects_inverted line)
+  | some program =>
+    simp only [GrepOptions.selectRecord, hp]
+    cases GrepPerl.search program line 0 false opts.wholeLine opts.wholeWord with
+    | error => rfl
+    | ok hit => cases hit <;> cases opts.invert <;> rfl
+
 private def addGlob (opts : GrepOptions) (arg value : String) : GrepOptions :=
   let glob := grepCompileGlob value
   if arg == "--exclude-dir" then { opts with excludeDirs := glob :: opts.excludeDirs }
   else { opts with fileRules := (arg == "--include", glob) :: opts.fileRules }
 
-private partial def grepParse (args : List String) : Except String GrepOptions :=
-  go {} false args
+private inductive GrepShort where
+  | done (opts : GrepOptions)
+  | needsValue (flag : Char) (setValue : String → Except String GrepOptions)
+
+/-- Only the outer parser consumes argv. A short-option group recurses on its
+own remaining characters and may request one more argument from its caller. -/
+def grepParse (args : List String) : Except String GrepOptions :=
+  go {} args
 where
-  go (opts : GrepOptions) (literal : Bool) : List String → Except String GrepOptions
+  go (opts : GrepOptions) : List String → Except String GrepOptions
     | [] => .ok opts
     | arg :: rest =>
-      if literal then go { opts with operands := opts.operands ++ [arg] } true rest
-      else if arg == "--" then go opts true rest
+      if arg == "--" then .ok { opts with operands := opts.operands ++ rest }
       else if arg == "-" || !arg.startsWith "-" then
-        go { opts with operands := opts.operands ++ [arg] } false rest
-      else if arg == "--fixed-strings" then go { opts with mode := .fixed } false rest
-      else if arg == "--basic-regexp" then go { opts with mode := .basic } false rest
-      else if arg == "--perl-regexp" then go { opts with mode := .perl } false rest
-      else if arg == "--extended-regexp" then go { opts with mode := .extended } false rest
-      else if arg == "--ignore-case" then go { opts with ignoreCase := true } false rest
-      else if arg == "--invert-match" then go { opts with invert := true } false rest
-      else if arg == "--line-number" then go { opts with lineNumber := true } false rest
-      else if arg == "--byte-offset" then go { opts with byteOffset := true } false rest
-      else if arg == "--count" then go { opts with count := true } false rest
-      else if arg == "--files-with-matches" then go { opts with filesWithMatches := true } false rest
-      else if arg == "--files-without-match" then go { opts with filesWithoutMatch := true } false rest
-      else if arg == "--quiet" || arg == "--silent" then go { opts with quiet := true } false rest
-      else if arg == "--no-messages" then go { opts with noMessages := true } false rest
-      else if arg == "--with-filename" then go { opts with showFilename := some true } false rest
-      else if arg == "--no-filename" then go { opts with showFilename := some false } false rest
-      else if arg == "--line-regexp" then go { opts with wholeLine := true } false rest
-      else if arg == "--word-regexp" then go { opts with wholeWord := true } false rest
-      else if arg == "--only-matching" then go { opts with onlyMatching := true } false rest
-      else if arg == "--null-data" then go { opts with zeroTerminated := true } false rest
-      else if arg == "--null" then go { opts with nullNames := true } false rest
-      else if arg == "--recursive" then go { opts with recurse := true, followLinks := false } false rest
+        go { opts with operands := opts.operands ++ [arg] } rest
+      else if arg == "--fixed-strings" then go { opts with mode := .fixed } rest
+      else if arg == "--basic-regexp" then go { opts with mode := .basic } rest
+      else if arg == "--perl-regexp" then go { opts with mode := .perl } rest
+      else if arg == "--extended-regexp" then go { opts with mode := .extended } rest
+      else if arg == "--ignore-case" then go { opts with ignoreCase := true } rest
+      else if arg == "--invert-match" then go { opts with invert := true } rest
+      else if arg == "--line-number" then go { opts with lineNumber := true } rest
+      else if arg == "--byte-offset" then go { opts with byteOffset := true } rest
+      else if arg == "--count" then go { opts with count := true } rest
+      else if arg == "--files-with-matches" then go { opts with filesWithMatches := true } rest
+      else if arg == "--files-without-match" then go { opts with filesWithoutMatch := true } rest
+      else if arg == "--quiet" || arg == "--silent" then go { opts with quiet := true } rest
+      else if arg == "--no-messages" then go { opts with noMessages := true } rest
+      else if arg == "--with-filename" then go { opts with showFilename := some true } rest
+      else if arg == "--no-filename" then go { opts with showFilename := some false } rest
+      else if arg == "--line-regexp" then go { opts with wholeLine := true } rest
+      else if arg == "--word-regexp" then go { opts with wholeWord := true } rest
+      else if arg == "--only-matching" then go { opts with onlyMatching := true } rest
+      else if arg == "--null-data" then go { opts with zeroTerminated := true } rest
+      else if arg == "--null" then go { opts with nullNames := true } rest
+      else if arg == "--recursive" then go { opts with recurse := true, followLinks := false } rest
       else if arg == "--dereference-recursive" then
-        go { opts with recurse := true, followLinks := true } false rest
+        go { opts with recurse := true, followLinks := true } rest
       else if ["--include", "--exclude", "--exclude-dir"].contains arg then
         match rest with
         | [] => .error s!"option '{arg}' requires an argument"
-        | value :: tail => go (addGlob opts arg value) false tail
+        | value :: tail => go (addGlob opts arg value) tail
       else if arg.startsWith "--include=" || arg.startsWith "--exclude=" ||
               arg.startsWith "--exclude-dir=" then
         let flag := (arg.takeWhile (· != '=')).copy
-        go (addGlob opts flag (arg.drop (flag.length + 1)).copy) false rest
+        go (addGlob opts flag (arg.drop (flag.length + 1)).copy) rest
       else if arg == "--regexp" then
         match rest with
         | [] => .error "option '--regexp' requires an argument"
-        | value :: tail => go { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] } false tail
+        | value :: tail => go { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] } tail
       else if arg.startsWith "--regexp=" then
-        go { opts with patterns := opts.patterns ++ [{ bytes := (arg.drop 9).toString.toUTF8 }] } false rest
+        go { opts with patterns := opts.patterns ++ [{ bytes := (arg.drop 9).toString.toUTF8 }] } rest
       else if arg == "--file" then
         match rest with
         | [] => .error "option '--file' requires an argument"
-        | value :: tail => go { opts with patternFiles := opts.patternFiles ++ [value] } false tail
+        | value :: tail => go { opts with patternFiles := opts.patternFiles ++ [value] } tail
       else if arg.startsWith "--file=" then
-        go { opts with patternFiles := opts.patternFiles ++ [(arg.drop 7).toString] } false rest
+        go { opts with patternFiles := opts.patternFiles ++ [(arg.drop 7).toString] } rest
       else if arg == "--max-count" then
         match rest with
         | [] => .error "option '--max-count' requires an argument"
         | value :: tail =>
           match value.toNat? with
-          | some n => go { opts with maxCount := some n } false tail
+          | some n => go { opts with maxCount := some n } tail
           | none => .error s!"invalid max count '{value}'"
       else if arg.startsWith "--max-count=" then
         let value := (arg.drop 12).toString
         match value.toNat? with
-        | some n => go { opts with maxCount := some n } false rest
+        | some n => go { opts with maxCount := some n } rest
         | none => .error s!"invalid max count '{value}'"
       else if arg.startsWith "--" then .error s!"unrecognized option '{arg}'"
-      else applyShort opts (arg.drop 1).toString.toList rest
-  applyShort (opts : GrepOptions) : List Char → List String → Except String GrepOptions
-    | [], rest => go opts false rest
-    | c :: chars, rest =>
+      else do
+        match ← applyShort opts (arg.drop 1).toString.toList with
+        | .done updated => go updated rest
+        | .needsValue flag setValue =>
+          let value :: tail := rest | throw s!"option requires an argument -- '{flag}'"
+          go (← setValue value) tail
+  applyShort (opts : GrepOptions) : List Char → Except String GrepShort
+    | [] => .ok (.done opts)
+    | c :: chars =>
       let next : Option GrepOptions := match c with
         | 'F' => some { opts with mode := .fixed }
         | 'G' => some { opts with mode := .basic }
@@ -266,22 +297,34 @@ where
         | 'r' => some { opts with recurse := true, followLinks := false }
         | 'R' => some { opts with recurse := true, followLinks := true }
         | _ => none
-      if let some updated := next then applyShort updated chars rest
+      if let some updated := next then applyShort updated chars
       else if c == 'e' || c == 'f' || c == 'm' then
-        let valueAndRest := if chars.isEmpty then
-          match rest with
-          | [] => none
-          | value :: tail => some (value, tail)
-          else some (String.ofList chars, rest)
-        match valueAndRest with
-        | none => .error s!"option requires an argument -- '{c}'"
-        | some (value, tail) =>
-          if c == 'e' then go { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] } false tail
-          else if c == 'f' then go { opts with patternFiles := opts.patternFiles ++ [value] } false tail
+        let setValue (value : String) : Except String GrepOptions :=
+          if c == 'e' then .ok { opts with patterns := opts.patterns ++ [{ bytes := value.toUTF8 }] }
+          else if c == 'f' then .ok { opts with patternFiles := opts.patternFiles ++ [value] }
           else match value.toNat? with
-            | some n => go { opts with maxCount := some n } false tail
+            | some n => .ok { opts with maxCount := some n }
             | none => .error s!"invalid max count '{value}'"
+        if chars.isEmpty then .ok (.needsValue c setValue)
+        else GrepShort.done <$> setValue (String.ofList chars)
       else .error s!"invalid option -- '{c}'"
+
+/-- A separator preserves all flags and appends its suffix literally, in order. -/
+theorem grepParse_separator (opts : GrepOptions) (args : List String) :
+    grepParse.go opts ("--" :: args) = .ok { opts with operands := opts.operands ++ args } := rfl
+
+#guard match grepParse ["-inm2", "-e", "--", "-fpat", "old", "--", "-v", "--", "tail"] with
+  | .ok o => o.ignoreCase && o.lineNumber && o.maxCount == some 2 &&
+      o.patterns.map (·.bytes) == ["--".toUTF8] && o.patternFiles == ["pat"] &&
+      o.operands == ["old", "-v", "--", "tail"]
+  | _ => false
+#guard match grepParse ["-im", "3", "-eone", "file"] with
+  | .ok o => o.maxCount == some 3 && o.patterns.map (·.bytes) == ["one".toUTF8] &&
+      o.operands == ["file"]
+  | _ => false
+#guard match grepParse ["-if"] with
+  | .error msg => msg == "option requires an argument -- 'f'"
+  | _ => false
 
 private def grepSplitPatterns (data : ByteArray) : List GrepPattern :=
   if data.isEmpty then [] else Id.run do
@@ -409,12 +452,43 @@ private def grepCanScanLiteral (opts : GrepOptions) (showName : Bool) : Bool :=
   !opts.filesWithoutMatch && !opts.quiet && !opts.wholeLine && !opts.wholeWord &&
   !opts.onlyMatching && opts.maxCount.isNone
 
-/-- Keep a failed match budget distinct from a negative search result. -/
-private def perlSearch (opts : GrepOptions) (program : GrepPerl.Program)
-    (bytes : ByteArray) (start : Nat) (nonempty : Bool) : IO (Option (Nat × Nat)) :=
-  match GrepPerl.search program bytes start nonempty opts.wholeLine opts.wholeWord with
-  | .ok result => pure result
-  | .error why => throw (IO.userError why)
+/-- Append a whole record or its nonempty matches. Prefix offsets are relative
+to the record, and extracted bytes retain their original case. -/
+private def GrepOptions.appendSelected (opts : GrepOptions) (buffer line : ByteArray)
+    (terminator : UInt8) (prefixAt : Nat → ByteArray) : Except String ByteArray := do
+  if !opts.onlyMatching then
+    return ((buffer.fastAppend (prefixAt 0)).fastAppend line).push terminator
+  if opts.invert then return buffer
+  let mut out := buffer
+  let mut cursor := 0
+  for _ in [:line.size + 1] do
+    let hit ← match opts.program with
+      | some p => GrepPerl.search p line cursor true opts.wholeLine opts.wholeWord
+      | none => pure (opts.firstPositive line cursor)
+    let some (start, stop) := hit | break
+    out := ((out.fastAppend (prefixAt start)).fastAppend (line.extract start stop)).push terminator
+    cursor := stop
+  return out
+
+#guard
+  let opts : GrepOptions := {
+    mode := .fixed, ignoreCase := true, onlyMatching := true, byteOffset := true
+    patterns := [{ bytes := "a".toUTF8 }, { bytes := "ab".toUTF8 }]
+  }
+  (opts.appendSelected "old\n".toUTF8 "xAbA".toUTF8 10
+    (fun start => grepPrefix opts "" false 1 (8 + start))).toOption ==
+      some "old\n9:Ab\n11:A\n".toUTF8
+#guard
+  let opts : GrepOptions := { mode := .fixed, invert := true, onlyMatching := true }
+  (opts.selectRecord "x".toUTF8).toOption == some true &&
+    (opts.appendSelected "old".toUTF8 "x".toUTF8 10 (fun _ => .empty)).toOption == some "old".toUTF8
+#guard match GrepPerl.compile "a*".toUTF8 false with
+  | .ok p =>
+    let opts : GrepOptions := { mode := .perl, program := some p, onlyMatching := true }
+    (opts.selectRecord "bb".toUTF8).toOption == some true &&
+      (opts.appendSelected .empty "baaba".toUTF8 0 (fun _ => .empty)).toOption ==
+        some "aa\x00a\x00".toUTF8
+  | .error _ => false
 
 private def grepProcess (opts : GrepOptions) (path label : String) (showName : Bool) :
     IO Bool := do
@@ -434,30 +508,13 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName : B
     reader := next
     let some record := record | break
     lineNumber := lineNumber + 1
-    let keep ← match opts.program with
-      | some p => do
-        let found ← perlSearch opts p record.bytes 0 false
-        pure (found.isSome != opts.invert)
-      | none => pure (opts.selects record.bytes)
+    let keep ← IO.ofExcept (opts.selectRecord record.bytes)
     if keep then
       selected := selected + 1
       if opts.quiet || opts.filesWithMatches || opts.filesWithoutMatch then break
       if !opts.count then
-        if opts.onlyMatching then
-          if !opts.invert then
-            let mut cursor := 0
-            for _ in [:record.bytes.size + 1] do
-              let hit ← match opts.program with
-                | some p => perlSearch opts p record.bytes cursor true
-                | none => pure (opts.firstPositive record.bytes cursor)
-              let some (start, stop) := hit | break
-              buffer := buffer.fastAppend (grepPrefix opts label showName lineNumber
-                (byteOffset + start))
-              buffer := (buffer.fastAppend (record.bytes.extract start stop)).push reader.terminator
-              cursor := stop
-        else
-          buffer := buffer.fastAppend (grepPrefix opts label showName lineNumber byteOffset)
-          buffer := (buffer.fastAppend record.bytes).push reader.terminator
+        buffer ← IO.ofExcept <| opts.appendSelected buffer record.bytes reader.terminator fun start =>
+          grepPrefix opts label showName lineNumber (byteOffset + start)
         if buffer.size >= 64 * 1024 then
           output.write buffer
           buffer := ByteArray.empty

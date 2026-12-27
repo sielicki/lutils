@@ -20,17 +20,43 @@ private structure Attributes where
 
 private def zeroes (count : Nat) : ByteArray := ByteArray.mk (Array.replicate count 0)
 
-private def padded (value : ByteArray) (width : Nat) : IO ByteArray := do
-  if value.size > width then throw (IO.userError "name too long for USTAR header")
-  return value ++ zeroes (width - value.size)
+private theorem zeroes_size (count : Nat) : (zeroes count).size = count :=
+  Array.size_replicate
 
-private def octal (value width : Nat) : IO ByteArray := do
+private def padding (size block : Nat) : ByteArray :=
+  zeroes ((block - size % block) % block)
+
+/-- Member data and the final archive each need less than one extra block. -/
+private theorem padding_alignment (size block : Nat) (h : 0 < block) :
+    (padding size block).size < block ∧ (size + (padding size block).size) % block = 0 := by
+  rw [padding, zeroes_size]
+  refine ⟨Nat.mod_lt _ h, ?_⟩
+  calc
+    _ = (size % block + (block - size % block)) % block := by
+      rw [Nat.add_mod, Nat.add_mod (size % block) (block - size % block)]
+      simp only [Nat.mod_mod]
+    _ = 0 := by rw [Nat.add_sub_of_le (Nat.le_of_lt (Nat.mod_lt size h)), Nat.mod_self]
+
+private def padded (value : ByteArray) (width : Nat) : Except String ByteArray :=
+  if value.size > width then .error "name too long for USTAR header"
+  else .ok (value ++ zeroes (width - value.size))
+
+private theorem padded_size {value bytes : ByteArray} {width : Nat}
+    (h : padded value width = .ok bytes) : bytes.size = width := by
+  unfold padded at h
+  split at h
+  · cases h
+  · cases h
+    rw [ByteArray.size_append, zeroes_size]
+    omega
+
+private def octal (value width : Nat) : Except String ByteArray := do
   let mut n := value
   let mut out : List UInt8 := [0]
   for _ in [:width - 1] do
     out := (48 + n % 8).toUInt8 :: out
     n := n / 8
-  if n != 0 then throw (IO.userError "number too large for USTAR header")
+  if n != 0 then throw "number too large for USTAR header"
   return ByteArray.mk out.toArray
 
 private def splitName (name : String) : String × String := Id.run do
@@ -48,7 +74,7 @@ private def splitName (name : String) : String × String := Id.run do
   return ("", name)
 
 private def header (name : String) (kind : UInt8) (target : ByteArray)
-    (mode : Nat) (uid : UserId) (gid : GroupId) (size mtime : Nat) : IO ByteArray := do
+    (mode : Nat) (uid : UserId) (gid : GroupId) (size mtime : Nat) : Except String ByteArray := do
   let (parent, leaf) := splitName name
   let mut bytes ← padded leaf.toUTF8 100
   for number in [mode, uid.value, gid.value] do bytes := bytes ++ (← octal number 8)
@@ -60,6 +86,14 @@ private def header (name : String) (kind : UInt8) (target : ByteArray)
   let checksum := bytes.toList.foldl (fun sum b => sum + b.toNat) 0
   let field := (← octal checksum 7).push 32
   return field.copySlice 0 bytes 148 8 false
+
+#guard match header "f" 48 .empty 0o644 ⟨0⟩ ⟨0⟩ 1 0 with
+  | .ok bytes => bytes.size == 512 && bytes.extract 148 156 == "007344\x00 ".toUTF8
+  | .error _ => false
+#guard (padded "é".toUTF8 1).toOption.isNone
+#guard (octal 0o10000000 8).toOption.isNone
+#guard (padding 512 512).size == 0
+#guard (padding 10241 10240).size == 10239
 
 private partial def addEntry (opts : Options) (name : String) (archive : ByteArray) :
     IO ByteArray := do
@@ -90,8 +124,8 @@ private partial def addEntry (opts : Options) (name : String) (archive : ByteArr
     throw (IO.userError s!"unsafe transformed member name: {transformed}")
   let owner : UserId := ⟨opts.owner.getD uid⟩
   let group : GroupId := ⟨opts.group.getD gid⟩
-  let h ← header transformed tag link mode owner group contents.size mtime
-  let mut out := archive ++ h ++ contents ++ zeroes ((512 - contents.size % 512) % 512)
+  let h ← IO.ofExcept (header transformed tag link mode owner group contents.size mtime)
+  let mut out := archive ++ h ++ contents ++ padding contents.size 512
   if kind == .dir then
     let children := ((← path.readDir).toList.map (·.fileName)).mergeSort
     for child in children do out ← addEntry opts (name ++ child) out
@@ -105,7 +139,7 @@ def create (opts : Options) : IO ByteArray := do
       throw (IO.userError s!"expected a relative member path: {name}")
     data ← addEntry opts name data
   data := data ++ zeroes 1024
-  data := data ++ zeroes ((10240 - data.size % 10240) % 10240)
+  data := data ++ padding data.size 10240
   opts.codec.apply data true
 
 end Lutils.Tar
