@@ -224,6 +224,18 @@ Result lu_chown(Arg path, Arg owner, Arg group) {
     return chown(lean_string_cstr(path), uid, gid) ? sys_error() : done();
 }
 
+Result lu_permission_bits(Arg path) {
+    struct stat st;
+    if (stat(lean_string_cstr(path), &st)) return sys_error();
+    return lean_io_result_mk_ok(lean_box_uint32(st.st_mode & 07777));
+}
+
+Result lu_current_umask(void) {
+    mode_t mask = umask(0777);
+    umask(mask);
+    return lean_io_result_mk_ok(lean_box_uint32(mask));
+}
+
 Result lu_chmod(Arg path, uint32_t mode) {
     return chmod(lean_string_cstr(path), mode) ? sys_error() : done();
 }

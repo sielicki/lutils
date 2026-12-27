@@ -4,6 +4,16 @@ from command_cases import coreutils
 
 
 CASES = [
+    *coreutils("chmod", "enter-source-root", ("+x", "--", "root"), dirs=("root",)),
+    *coreutils("chmod", "fixup", ("-R", "u+w,u-s,g-s", "root"),
+               files=(("root/dir/file", b"data"), ("outside", b"safe")),
+               links=(("root/alias", "../outside"),)),
+    *coreutils("chmod", "conditional-exec", ("--recursive", "a+X,g=u,o-rwx", "root"),
+               files=(("root/dir/file", b"data"),)),
+    *coreutils("chmod", "literal-with-symbolic", ("--", "a+x", "input", "-R"),
+               files=(("input", b""), ("-R", b""))),
+    *coreutils("chmod", "trailing-recursion", ("640", "input", "-R"),
+               files=(("input", b""), ("-R", b""))),
     *coreutils("chmod", "owner-read-only", ("400", "private"),
                files=(("private", b"\x00data\xff"),)),
     *coreutils("chmod", "extra-leading-zero", ("00751", "script"),

@@ -33,9 +33,24 @@ for args in (
 for args in (
     ("--", "648", "input", "-R"),
     ("--", "10000", "input", "-R"),
-    ("--", "a+x", "input", "-R"),
-    ("640", "input", "-R"),
+    ("--", "a+!", "input", "-R"),
+    ("640", "input", "-Q"),
 ):
     status, stdout, stderr, modes = run(applet, *args)
     assert status == 1 and not stdout and stderr, (args, status, stdout, stderr)
     assert modes == [0o600] * 4, (args, modes)
+
+
+with tempfile.TemporaryDirectory() as work:
+    root = Path(work, "src")
+    root.mkdir()
+    script = root / "file"
+    script.touch()
+    script.chmod(0o6555)
+    other = Path(work, "outside")
+    other.touch()
+    other.chmod(0o444)
+    (root / "link").symlink_to("../outside")
+    subprocess.run([*applet, "-R", "u+w,u-s,g-s", "--", root], check=True)
+    assert stat.S_IMODE(script.stat().st_mode) == 0o755
+    assert stat.S_IMODE(other.stat().st_mode) == 0o444
