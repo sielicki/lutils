@@ -27,7 +27,8 @@ private def sameLnName (src dst : FilePath) : IO Bool := do
 
 /-- Stage forced replacements beside the destination. A missing hard-link
 source or an unsuccessful rename must leave the original entry in place. -/
-private def createLnEntry (opts : LnOptions) (src dst : FilePath) : IO (Option FilePath) := do
+private def createLnEntry (opts : LnOptions) (original src dst : FilePath) :
+    IO (Option FilePath) := do
   let create := fun (path : FilePath) =>
     if opts.symbolic then makeSymlink src.toString path.toString
     else IO.FS.hardLink src path
@@ -58,7 +59,8 @@ private def createLnEntry (opts : LnOptions) (src dst : FilePath) : IO (Option F
       let tmp := dst.parent.getD "." / s!".lutils-ln-{suffix}"
       create tmp
       try
-        let saved ← opts.backup.moveAside src dst (if opts.symbolic then some ref else none)
+        -- -L and -sr transform the link target. Also protect the operand itself.
+        let saved ← opts.backup.moveAside original dst (if opts.symbolic then some ref else none)
         try
           if opts.backup.enabled then IO.FS.renameIfNew tmp dst
           else IO.FS.rename tmp dst
@@ -84,7 +86,7 @@ private def linkOne (prog : String) (opts : LnOptions) (src dst : FilePath) : IO
           let source := shellQuotePath src.toString (← unicodeLocale)
           reportError prog s!"failed to access {source}: {describeError e}"
           return exitFail
-    let saved ← createLnEntry opts target dst
+    let saved ← createLnEntry opts src target dst
     if opts.verbose then
       let arrow := if opts.symbolic then "->" else "=>"
       let display := if opts.relative then target else src

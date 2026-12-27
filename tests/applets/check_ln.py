@@ -75,4 +75,12 @@ with tempfile.TemporaryDirectory() as tmp:
     ln("-S.bak", "input", "links/out", status=1)
     assert out.read_bytes() == b"old" and prior.read_bytes() == b"prior"
     assert (root / "links/out.bak").is_dir()
+
+    # Resolving a source must not hide its original spelling from collision checks.
+    (root / "dst~").symlink_to("input")
+    (root / "dst").write_bytes(b"old")
+    for opts in ("-Lb", "-srb"):
+        ln(opts, "dst~", "dst", status=1)
+        assert os.readlink(root / "dst~") == "input"
+        assert (root / "dst").read_bytes() == b"old"
     assert not list(root.rglob(".lutils-ln-*"))
