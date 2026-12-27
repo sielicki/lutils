@@ -5,7 +5,7 @@ import Lutils.Shared.Glob
 namespace Lutils
 
 inductive LsSort where
-  | name | time | size | extension
+  | name | time | size | extension | version
   deriving BEq
 
 inductive LsFormat where
@@ -64,6 +64,7 @@ private def LsOpts.short (o : LsOpts) : Char → Except LsError LsOpts
   | 't' => .ok { o with sortBy := .time }
   | 'S' => .ok { o with sortBy := .size }
   | 'X' => .ok { o with sortBy := .extension }
+  | 'v' => .ok { o with sortBy := .version }
   | c => .error (.invalidOption (String.singleton c))
 
 private def LsOpts.applyOption (o : LsOpts) (arg : String) : Except LsError LsOpts :=
@@ -85,6 +86,7 @@ private def LsOpts.applyOption (o : LsOpts) (arg : String) : Except LsError LsOp
     | "--sort=extension" => o.short 'X'
     | "--sort=size" => o.short 'S'
     | "--sort=time" => o.short 't'
+    | "--sort=version" => o.short 'v'
     | "--group-directories-first" => .ok { o with groupDirs := true }
     | "--zero" => .ok { o with zero := true, shellQuote := false }
     | "--quoting-style=shell-always" => .ok { o with shellQuote := true }
@@ -129,6 +131,9 @@ theorem parseLs_files (args : List String) (opts : LsOpts) (h : parseLs args = .
   | _ => false
 #guard match parseLs ["-l1HF", "--dereference", "--file-type"] with
   | .ok { format := .long, follow := .always, indicator := .fileType, .. } => true
+  | _ => false
+#guard match parseLs ["-1t", "--sort=version", "tree"] with
+  | .ok { sortBy := .version, files := ["tree"], .. } => true
   | _ => false
 
 /-- Hidden names are visible with -a or -A. Only --ignore and -B still apply then. -/
