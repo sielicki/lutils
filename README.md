@@ -601,7 +601,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `rmmod` | No | — |
 | BusyBox | `route` | No | — |
 | BusyBox | `rpm` | No | — |
-| BusyBox | `rpm2cpio` | No | — |
+| BusyBox | `rpm2cpio` | Yes | Behavior cases |
 | BusyBox | `rtcwake` | No | — |
 | BusyBox | `run-init` | No | — |
 | BusyBox | `run-parts` | No | — |
