@@ -189,7 +189,6 @@ def lutils_binaries(modules, libraries, applets):
         headers = ["native/fd.hpp", "native/ffi.hpp"],
         system = True,
     )
-    _native_objects(name = "filter_objects", srcs = ["native/tar_filter.cpp"], system = True)
     _native_objects(
         name = "tar_objects",
         srcs = ["native/tar_attributes.cpp", "native/tar_extract.cpp"],
@@ -219,8 +218,6 @@ def lutils_binaries(modules, libraries, applets):
             objects.append(bindings[name])
         if name == "Lutils.Shared.PipeReader":
             objects.append(":pipe_objects")
-        if name == "Lutils.Shared.Compression":
-            objects.append(":filter_objects")
         if name == "Lutils.Tar.Main":
             objects.append(":tar_objects")
         _lean_module(

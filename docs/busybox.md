@@ -33,14 +33,18 @@ bazel-bin/bin/gzip -c README.md | bazel-bin/bin/gunzip -c | cmp - README.md
 | --- | --- |
 | `gzip`, `bzip2` | Compress, decode with `-d`, or test with `-t`. |
 | `gunzip`, `bunzip2`, `uncompress` | Decode gzip, bzip2 or UNIX compress streams respectively. |
-| `xz`, `unxz`, `lzma`, `unlzma` | Decode XZ or LZMA-alone streams. Encoding is unavailable. |
+| `xz`, `lzma` | Compress XZ or LZMA-alone streams. Use `-d` to decode or `-t` to test them. |
+| `unxz`, `unlzma` | Decode XZ or LZMA-alone streams. |
 | `zcat`, `bzcat`, `xzcat`, `lzcat` | Decode the corresponding format to standard output without an explicit `-c`. |
 | `ar`, `cpio`, `unzip` | List or print ar members with `t` and `p`, list or stream newc members with `-t` and `-i --to-stdout`, or read ZIP archives with `-p` and `-t`. No extraction to disk. |
 | `rpm2cpio` | Stream a compressed RPM payload after checking header bounds and cpio magic. This does not verify package signatures. |
 
-Linux gzip decoding requires zlib headers at build time and `libz.so.1`
-at runtime. Gzip encoding, bzip2, XZ, LZMA-alone and ZIP use
-`libarchive.so.13`. Test the required format on the target host.
+The [Lean codecs](../Lutils/Compression/) operate on byte arrays. They
+check format-specific headers and checksums before returning data.
+ZIP supports stored, DEFLATE, bzip2, LZMA, XZ and Zstandard members.
+Encrypted and multi-disk archives are unsupported. Allow space in memory
+for the expanded data. Encoders favor simple strategies and can produce
+larger files than other implementations.
 
 ## Files and commands
 

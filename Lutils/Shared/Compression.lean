@@ -1,4 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Compression.Bzip2Decode
+import Lutils.Compression.Bzip2Encode
+import Lutils.Compression.Gzip
+import Lutils.Compression.Xz
+import Lutils.Compression.Zstd
 import Lutils.Shared.Common
 
 namespace Lutils
@@ -9,18 +14,22 @@ inductive Compression where
 
 namespace Compression
 
-@[extern "lu_tar_filter"] private opaque filterBytes (data : @& ByteArray)
-    (codec : UInt8) (encode : Bool) : IO ByteArray
+/-- Decode exactly one layer. The caller decides when to publish the result. -/
+def decode : Compression → ByteArray → Except String ByteArray
+  | .raw => Except.ok
+  | .gzip => gzipDecode
+  | .bzip2 => bzip2Decode
+  | .xz => xzDecode
+  | .zstd => zstdDecode
+  | .lzma => lzmaDecode
 
-/-- Match native/tar_filter.cpp. Plain data never loads a codec. -/
-def apply (codec : Compression) (data : ByteArray) (encode : Bool) : IO ByteArray :=
-  match codec with
-  | .raw => pure data
-  | .gzip => filterBytes data 1 encode
-  | .bzip2 => filterBytes data 2 encode
-  | .xz => filterBytes data 3 encode
-  | .zstd => filterBytes data 4 encode
-  | .lzma => filterBytes data 5 encode
+def encode : Compression → ByteArray → Except String ByteArray
+  | .raw => Except.ok
+  | .gzip => gzipEncode
+  | .bzip2 => bzip2Encode
+  | .xz => xzEncode
+  | .zstd => zstdEncode
+  | .lzma => lzmaEncode
 
 def detect (data : ByteArray) : Compression :=
   let magic := (data.extract 0 6).toList
