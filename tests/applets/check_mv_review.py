@@ -57,3 +57,48 @@ for src, dst in [("link", "file"), ("data", "dest/data")]:
     assert (status, out, err) == (0, b"", b"")
     assert entries[Path("link")] == "file" and entries[Path("file")] == (b"keep", 1)
     assert entries[Path("data")] == entries[Path("dest/data")] == (b"linked", 3)
+
+
+# A backup must not rename over the source, even through another name for its parent.
+with tempfile.TemporaryDirectory() as work:
+    root = Path(work)
+    (root / "dst~").write_bytes(b"new")
+    (root / "dst").write_bytes(b"old")
+    (root / "alias").symlink_to(".")
+    result = subprocess.run([*binary, "-b", "alias/dst~", "dst"], cwd=root,
+                            capture_output=True, timeout=5)
+    assert result.returncode == 1 and result.stderr, result
+    assert (root / "dst~").read_bytes() == b"new" and (root / "dst").read_bytes() == b"old"
+    result = subprocess.run([*binary, "-bT", "dst", "alias/"], cwd=root,
+                            capture_output=True, timeout=5)
+    assert result.returncode == 1 and result.stderr, result
+    assert os.readlink(root / "alias") == "." and (root / "dst").read_bytes() == b"old"
+    assert not (root / "alias~").is_symlink()
+
+
+# Linux runners normally offer a second writable filesystem for EXDEV.
+with tempfile.TemporaryDirectory() as work:
+    root = Path(work)
+    shm = Path("/dev/shm")
+    if (shm.is_dir() and os.access(shm, os.W_OK | os.X_OK)
+            and shm.stat().st_dev != root.stat().st_dev):
+        with tempfile.TemporaryDirectory(dir=shm) as other:
+            src = root / "src"
+            dst = Path(other) / "dst"
+            src.write_bytes(b"source")
+            dst.write_bytes(b"original")
+            prior = dst.with_name("dst~")
+            prior.write_bytes(b"previous")
+            for options in (["--no-copy"], ["--no-copy", "-b"]):
+                result = subprocess.run([*binary, *options, src, dst],
+                                        capture_output=True, timeout=5)
+                assert result.returncode == 1 and result.stderr, result
+                assert src.read_bytes() == b"source" and dst.read_bytes() == b"original"
+                assert prior.read_bytes() == b"previous"
+                assert set(dst.parent.iterdir()) == {dst, prior}
+            dst.unlink()
+            result = subprocess.run([*binary, "--update=none", src, dst],
+                                    capture_output=True, timeout=5)
+            assert result.returncode == 0 and not result.stderr, result
+            assert not src.exists() and dst.read_bytes() == b"source"
+            assert set(dst.parent.iterdir()) == {dst, prior}
