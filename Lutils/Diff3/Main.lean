@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
-import Lean.Util.Diff
+import Std.Data.HashMap.Basic
+import Lutils.Diff.Bounds
 import Lutils.Shared.Cli
 import Lutils.Shared.Common
 
@@ -107,19 +108,60 @@ theorem selected_overlap [BEq α] [LawfulBEq α] (left base right : α) :
   rw [(resolve_spec left base right).2]
   simp [selected, and_assoc]
 
-/-- Map each base line to its surviving index on one side. An extra end
-position closes the last hunk, including insertions after the final line. -/
+/-- The shortest side prefix that can match a subsequence of a given length.
+The path shares its tail with a shorter chain. -/
+private structure Chain where
+  lastSide : Nat
+  pairs : List (Nat × Nat)
+
+/-- First chain ending at or beyond the candidate side line. -/
+private def lowerBound (chains : Array Chain) (line lo hi : Nat) : Nat :=
+  if h : lo < hi then
+    let mid := (lo + hi) / 2
+    match chains[mid]? with
+    | some chain =>
+      if chain.lastSide < line then lowerBound chains line (mid + 1) hi
+      else lowerBound chains line lo mid
+    | none => hi
+  else lo
+termination_by hi - lo
+decreasing_by all_goals omega
+
+/-- Hunt–Szymanski line alignment. Visit the matching side indices in decreasing
+order so two matches for the same base line can never extend one another.
+Only the unmatched middle needs a position index. -/
 private def retained (base side : Array String) : Array (Option Nat) := Id.run do
-  let mut indices : Array (Option Nat) := #[]
-  let mut i := 0
-  for (action, _) in Lean.Diff.diff base side do
-    match action with
-    | .delete => indices := indices.push none
-    | .insert => i := i + 1
-    | .skip =>
-      indices := indices.push (some i)
-      i := i + 1
+  let (start, shared) := Diff.bounds base side
+  let mut positions : Std.HashMap String (List Nat) := {}
+  for h : j in [start:side.size - shared] do
+    let line := side[j]'(Nat.lt_of_lt_of_le h.upper (Nat.sub_le ..))
+    positions := positions.insert line (j :: positions.getD line [])
+  let mut chains : Array Chain := #[]
+  for h : i in [start:base.size - shared] do
+    let line := base[i]'(Nat.lt_of_lt_of_le h.upper (Nat.sub_le ..))
+    for j in positions.getD line [] do
+      let k := lowerBound chains j 0 chains.size
+      if chains[k]?.map Chain.lastSide == some j then continue
+      let prev := if k == 0 then [] else (chains[k - 1]?.map Chain.pairs).getD []
+      let chain : Chain := ⟨j, (i, j) :: prev⟩
+      if k == chains.size then chains := chains.push chain
+      else chains := chains.setIfInBounds k chain
+  let mut indices : Array (Option Nat) := Array.replicate base.size none
+  for i in [:start] do
+    indices := indices.setIfInBounds i (some i)
+  if let some chain := chains.back? then
+    for (i, j) in chain.pairs do
+      indices := indices.setIfInBounds i (some j)
+  for k in [:shared] do
+    indices := indices.setIfInBounds (base.size - shared + k) (some (side.size - shared + k))
+  -- The sentinel closes the last hunk, including trailing insertions.
   return indices.push (some side.size)
+
+#guard retained #[] #["a"] == #[some 1]
+#guard retained #["a", "b"] #[] == #[none, none, some 0]
+#guard retained #["a", "a"] #["a", "a", "a"] == #[some 0, some 1, some 3]
+#guard retained #["A", "x", "y", "x", "Z"] #["B", "x", "x", "T", "Z"] ==
+  #[none, some 1, none, some 2, some 4, some 5]
 
 /-- Replace a half-open interval of the original left file. -/
 private structure Edit where
