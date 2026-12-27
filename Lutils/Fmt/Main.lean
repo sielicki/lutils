@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- fmt utility implementation. -/
-import Lutils.Shared.TextApplet
+import Lutils.Fmt.Paragraph
 
 namespace Lutils
 
@@ -50,11 +50,55 @@ private def formatText (text : String) (width : Nat) : String :=
 #guard formatText "a longer b" 3 == "a\nlonger\nb\n"
 #guard formatText "\na\n \t\n\nb\n\n" 8 == "\na\n\n\nb\n\n"
 
-def runFmt : Applet := TextApplet.run "fmt [-w WIDTH] [FILE]..." fun args => do
-  let opts ← TextApplet.parse args [] ["-w", "--width"]
-  let width ← TextApplet.width opts "75"
-  for file in operandsOrStdin opts.operands do
-    putStr (formatText (← readOperandText file) width)
+namespace Fmt
+
+-- Expand short flags only up to an option that consumes the remaining text.
+private def expandFlags (args : List String) : List String := Id.run do
+  let mut result := #[]
+  let mut value := false
+  let mut positional := false
+  for arg in args do
+    if value || positional then
+      result := result.push arg
+      value := false
+      continue
+    let mut tail := arg
+    if arg.startsWith "-" && !arg.startsWith "--" && arg != "-" then
+      let (flags, rest) := arg.toList.tail.span (fun c => "cstu".contains c)
+      for c in flags do result := result.push ("-".push c)
+      if rest.isEmpty then continue
+      tail := "-" ++ String.ofList rest
+    result := result.push tail
+    positional := tail == "--"
+    value := ["-p", "--prefix", "-w", "--width"].contains tail
+  return result.toList
+
+def parse (args : List String) : Except String (Options × Nat × List String) := do
+  let opts ← TextApplet.parseArgs (expandFlags args)
+    ["-c", "--crown-margin", "-t", "--tagged-paragraph", "-s", "--split-only",
+     "-u", "--uniform-spacing"] ["-w", "--width", "-p", "--prefix"]
+  let width ← TextApplet.parseWidth opts "75"
+  let margin := if opts.has "-s" || opts.has "--split-only" then Margin.split
+    else if opts.has "-c" || opts.has "--crown-margin" then .crown
+    else if opts.has "-t" || opts.has "--tagged-paragraph" then .tagged
+    else .fill
+  let uniform := opts.has "-u" || opts.has "--uniform-spacing"
+  let marker := opts.get "-p" (opts.get "--prefix" "")
+  return (⟨margin, uniform, marker⟩, width, opts.operands)
+
+#guard (parse ["-suw12", "-p", "-cu", "--", "-t"]).toOption.any fun (opts, width, files) =>
+  opts.margin == .split && opts.uniform && width == 12 && opts.marker == "-cu" && files == ["-t"]
+#guard (parse ["--prefix"]).toOption.isNone
+
+end Fmt
+
+def runFmt : Applet := TextApplet.run "fmt [-cstu] [-p PREFIX] [-w WIDTH] [FILE]..." fun args => do
+  let (opts, width, files) ← IO.ofExcept (Fmt.parse args)
+  for file in operandsOrStdin files do
+    let text ← readOperandText file
+    if opts.margin == .fill && !opts.uniform && opts.marker.isEmpty then
+      putStr (formatText text width)
+    else putStr (Fmt.formatParagraphs opts width text)
   return exitOk
 
 /-- Standalone entry point for `fmt`. -/
