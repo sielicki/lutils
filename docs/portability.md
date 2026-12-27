@@ -15,7 +15,9 @@ the SDK without a mounted procfs.
 ```sh
 while IFS= read -r obj; do
     case "$obj" in
-        native/*) LEAN_CC=/usr/bin/cc leanc -O2 -DNDEBUG -c "${obj%.o}.c" -o "$obj" ;;
+        *.cpp.o)
+            LEAN_CC=/usr/bin/c++ leanc -std=c++23 -fno-exceptions -fno-rtti \
+                -O2 -DNDEBUG -c "${obj%.o}" -o "$obj" ;;
         *) leanc -O2 -DNDEBUG -c "${obj%.o}.c" -o "$obj" ;;
     esac
 done < commands/cat.rsp
@@ -26,13 +28,17 @@ esac
 printf 'hello\n' | ./cat
 ```
 
-The POSIX bindings require system headers. Tar and some other commands use a system C++
-compiler. Bazel selects C++26 (including its draft spelling) when available
-and supports C++23 for older systems. Keep the bindings compatible with
-both versions. Exceptions and RTTI are disabled. The final link uses the
-existing Lean runtime and requires no additional C++ library. The example uses
-`LEAN_CC=/usr/bin/cc` for these files and the SDK’s default linker
-settings for the last step.
+Lean emits the C sources under `ir/`. The handwritten bindings under
+`native/` use the system C++ compiler and platform headers. Bazel selects
+C++26 (including its draft spelling) when available and supports C++23 for
+older systems. Keep the bindings compatible with both versions. Exceptions
+and RTTI are disabled.
+
+Keep parsing, validation, data transformations and policy in Lean. Use a
+binding only when the Lean runtime lacks the required operating system
+interface. Pass typed values or raw bytes across the boundary. Keep
+descriptor ownership and error handling explicit. Avoid dynamic loading
+and third-party native libraries.
 
 ## Command-specific bindings
 
@@ -63,8 +69,8 @@ to test several 64-bit targets.
 | --- | --- |
 | Linux Arm64 | Cross-compile with GCC on x86-64, link on Arm64 and run smoke tests |
 | FreeBSD 15 | Compile, link the port's static Lean libraries and run smoke tests |
-| NetBSD 11 | Compile C objects in a NetBSD VM |
-| Cygwin | Compile C objects with Cygwin GCC on Windows |
+| NetBSD 11 | Compile generated C and C++ bindings in a NetBSD VM |
+| Cygwin | Compile generated C and C++ bindings with Cygwin GCC on Windows |
 
 `//:sdk_headers` packages the host Lean headers separately for compiler
 checks. The Linux Arm64 job compares the runtime header and allocator

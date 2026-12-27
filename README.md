@@ -7,7 +7,6 @@ executable and a fixed entry point.
 ## Build on Linux
 
 Install Bazelisk as `bazel`, system C and C++ compilers and Linux development headers.
-Install zlib development headers for gzip decoding, including compressed tar files.
 Bazel downloads the pinned Lean SDK and source dependencies. To build only
 `cat` and the modules it imports, run
 
@@ -24,8 +23,10 @@ The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
 The [Bazel rules](bazel/lean.bzl) invoke `lean` and `leanc` directly.
 They share module outputs across targets and link each executable separately.
 The [module definition](MODULE.bazel) pins the Linux and macOS SDKs and Lean source
-archives. Native bindings use the host C compiler and C++26
-with a C++23 fallback. Remote execution is unsupported.
+archives. Lean implements archive formats, compression, pattern matching,
+Unicode width tables and Linux ACL encoding. The host C++ compiler builds
+system bindings in C++26 mode with a C++23 fallback. Remote execution is
+unsupported.
 
 For another target, run `bazel build //:c_sources` and use its compilers
 and Lean runtime. See the [cross-compilation instructions](docs/portability.md)
@@ -43,7 +44,7 @@ then use the same command targets as on Linux. Run `bazel build //:applets`
 and `sh tests/portable.sh` to check the [portable operations](tests/portable.sh)
 against local tools. [Darwin CI](.github/workflows/darwin.yml) also checks
 that every command has its own executable. Some operations still require
-Linux facilities such as procfs, Linux ioctls and libacl.
+Linux facilities such as procfs, Linux ioctls and POSIX ACL extended attributes.
 
 ## Linux packages
 

@@ -36,9 +36,11 @@ install the binary setuid or setgid.
 - `mkfifo NAME...` and `mknod NAME p` create FIFOs with the current umask.
 - `df [-k] [PATH...]` reports blocks in KiB for each path, defaulting to
   the current directory. `sync` calls sync without operands or fsync per file.
-- The Linux access ACL commands load libacl.so.1. `getfacl -c FILE` and
-  `chacl -l FILE` show entries. `setfacl --set=ACL FILE` and `chacl ACL FILE`
-  replace the entire access ACL. Partial edits and default ACLs are unsupported.
+- Lean decodes Linux ACL extended attributes, resolves permissions and formats
+  entries. The bindings read and write attributes and look up accounts.
+  `getfacl -c FILE` and `chacl -l FILE` show entries. `setfacl --set=ACL FILE`
+  and `chacl ACL FILE` replace the entire access ACL. `setfacl -m ACL FILE`
+  edits entries while keeping the file open through `/proc/self/fd`.
 - `blockdev` supports read-only queries `--getsize64`, `--getss` and `--getro`.
   `ctrlaltdel` reads the kernel setting and takes `hard` or `soft` to change it.
   `umount` takes a single mountpoint. `fsfreeze` supports freeze and thaw.
