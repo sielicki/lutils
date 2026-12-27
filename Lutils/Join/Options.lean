@@ -63,9 +63,16 @@ def parse (args : List String) : Except String Options := do
   let two ← parseNatural (opts.get "-2" common)
   if one == 0 || two == 0 then throw "fields start at 1"
   let filler := opts.get "-e" ""
-  let mut result : Options := { first, second, sep := opts.get "-t" "", leftField := one,
-    rightField := two, header := opts.has "--header", filler }
-  let mut formats := []
+  let mut result : Options := {
+    first
+    second
+    sep := opts.get "-t" ""
+    leftField := one
+    rightField := two
+    header := opts.has "--header"
+    filler
+  }
+  let mut formats : List String := []
   for (flag, value) in opts.options.reverse do
     match flag with
     | "-a" | "-v" =>
