@@ -42,7 +42,7 @@ theorem mem_renderFlags (flags : UInt32) (letter : Char) (hne : letter ≠ '-') 
     · subst name
       exact ⟨mask, member, by assumption⟩
   · rintro ⟨mask, member, active⟩
-    exact ⟨(mask, letter), member, if_neg active⟩
+    exact ⟨(mask, letter), member, ite_eq_right active⟩
 
 #guard renderFlags 0x80000000 == "--------------------"
 #guard renderFlags 0x00010014 == "---Di---c-----------"
