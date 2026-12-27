@@ -1,31 +1,31 @@
 # Utility test status
 
-Generated 2026-12-27 01:30 UTC by [the full conformance report generator](report.py).
+Generated 2026-12-27 02:29 UTC by [the full conformance report generator](report.py).
 
-**4006/4049 checks pass.** 168/168 distinct utilities have tests. 168/168 implemented utilities have tests. The table includes all 172 project and utility rows tracked in the README.
+**4328/4367 checks pass.** 168/168 distinct utilities have tests. 168/168 implemented utilities have tests. The table includes all 172 project and utility rows tracked in the README.
 
-The corpus runs 4004 checks across 2426 configurations when counting each locale separately and combining duplicate inputs across providers. The eight utilities with the most passing checks account for 849/4006 passes (`b2sum` 146, `basename` 122, `tail` 108, `dirname` 97, `wc` 97, `basenc` 96, `sort` 92, `cat` 91).
+The corpus runs 4322 checks across 2698 configurations when counting each locale separately and combining duplicate inputs across providers. The eight utilities with the most passing checks account for 898/4328 passes (`b2sum` 146, `basename` 122, `sort` 116, `cp` 114, `tail` 108, `grep` 98, `dirname` 97, `wc` 97).
 
 Reference cases run in `C` and `C.UTF-8` unless a case restricts its locales. Literal expectations, imported uutils cases and GNU Perl suites run in `C`.
 
-Corpus results by locale are `C` 1994/2018, `C.UTF-8` 1967/1986.
+Corpus results by locale are `C` 2155/2177, `C.UTF-8` 2128/2145.
 
-GNU and uutils agree on 1541/1558 shared corpus inputs. This comparison uses the two reference binaries directly.
+GNU and uutils agree on 1587/1604 shared corpus inputs. This comparison uses the two reference binaries directly.
 
 The references differ on `mkdir/existing-without-parents` [C], `mkdir/existing-without-parents` [C.UTF-8], `mkdir/parent-is-file` [C], `mkdir/parent-is-file` [C.UTF-8], `nl/empty-separator` [C], `nl/empty-separator` [C.UTF-8], `nl/unnumbered-padding` [C], `nl/unnumbered-padding` [C.UTF-8], `split/empty-file-ignores-stdin` [C], `split/empty-file-ignores-stdin` [C.UTF-8], `stat/multiline-format` [C], `stat/multiline-format` [C.UTF-8], `uname/duplicate-fields` [C], `uname/duplicate-fields` [C.UTF-8], `wc/unicode-character-count` [C], `wc/unicode-display-width` [C], `wc/unicode-word-separator` [C].
 
 The four GNU Perl suites executed 198 named subcases (`basename` 35, `dirname` 22, `head` 63, `seq` 78). They count as four suite checks in the headline.
 
-The curated matrices and per-command modules define 1509 cases across 97 utilities before locale expansion. 62 utilities have only a baseline case in the corpus.
+The curated matrices and per-command modules define 1668 cases across 98 utilities before locale expansion. 61 utilities have only a baseline case in the corpus.
 
 ## Reference corpus depth
 
-Across **168** tracked utilities, the corpus defines **1197** distinct reference inputs and **35** literal inputs.
+Across **168** tracked utilities, the corpus defines **1333** distinct reference inputs and **35** literal inputs.
 
 - No corpus cases **0**
 - Literal expectations only **0**
-- Utilities with one reference input **68**
-- Utilities with two to four reference inputs **10**
+- Utilities with one reference input **67**
+- Utilities with two to four reference inputs **9**
 - Possible validation-only coverage **24** — `blockdev`, `chcpu`, `chroot`, `ctrlaltdel`, `df`, `dmesg`, `fdisk`, `fsfreeze`, `hugetop`, `last`, `locate`, `login`, `lsblk`, `mcookie`, `mktemp`, `mount`, `newgrp`, `slabtop`, `su`, `tload`, `top`, `umount`, `w`, `watch`
 
 The validation flag means every reference input has an argument containing the word `invalid`, `missing` or `nonexistent`. Review these for a safe positive case.
@@ -59,7 +59,6 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `hostname` | 1 | 0 | hostname |
 | `hugetop` | 1 | 0 | procps |
 | `last` | 1 | 0 | util-linux |
-| `ln` | 1 | 0 | gnu |
 | `locate` | 1 | 0 | plocate |
 | `login` | 1 | 0 | shadow |
 | `logname` | 1 | 0 | gnu |
@@ -110,11 +109,10 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `tee` | 2 | 0 | gnu, uutils |
 | `timeout` | 2 | 0 | gnu |
 | `uptime` | 2 | 0 | procps |
-| `tar` | 3 | 0 | tar |
 | `lscpu` | 4 | 0 | util-linux |
 | `lsmem` | 4 | 0 | util-linux |
 | `sum` | 4 | 0 | gnu, uutils |
-| `diff` | 5 | 0 | gnu |
+| `tar` | 5 | 0 | tar |
 | `id` | 6 | 0 | gnu, uutils |
 | `ps` | 6 | 0 | procps |
 | `pwdx` | 6 | 0 | procps |
@@ -122,7 +120,6 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `setsid` | 6 | 0 | util-linux |
 | `stdbuf` | 6 | 0 | gnu |
 | `tac` | 6 | 0 | gnu, uutils |
-| `xargs` | 6 | 0 | gnu |
 | `yes` | 6 | 0 | gnu, uutils |
 | `link` | 7 | 0 | gnu, uutils |
 | `more` | 7 | 0 | util-linux |
@@ -136,15 +133,12 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `env` | 8 | 0 | gnu, uutils |
 | `kill` | 8 | 0 | gnu, util-linux |
 | `sdiff` | 8 | 0 | gnu |
-| `sed` | 8 | 0 | gnu |
-| `touch` | 8 | 0 | gnu, uutils |
 | `vdir` | 8 | 0 | gnu, uutils |
-| `chmod` | 9 | 0 | gnu, uutils |
 | `csplit` | 9 | 0 | gnu, uutils |
-| `date` | 9 | 0 | gnu, uutils |
 | `dd` | 9 | 0 | gnu, uutils |
-| `find` | 9 | 0 | gnu |
+| `diff` | 9 | 0 | gnu |
 | `join` | 9 | 0 | gnu, uutils |
+| `ln` | 9 | 0 | gnu, uutils |
 | `mkfifo` | 9 | 0 | gnu, uutils |
 | `mountpoint` | 9 | 0 | util-linux |
 | `nl` | 9 | 0 | gnu, uutils |
@@ -156,12 +150,10 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `who` | 9 | 0 | gnu |
 | `cal` | 10 | 0 | util-linux |
 | `du` | 10 | 0 | gnu, uutils |
-| `install` | 10 | 0 | gnu, uutils |
 | `mkdir` | 10 | 0 | gnu, uutils |
 | `od` | 10 | 0 | gnu, uutils |
 | `printenv` | 10 | 0 | gnu, uutils |
 | `shuf` | 10 | 0 | gnu, uutils |
-| `stat` | 10 | 0 | gnu, uutils |
 | `tsort` | 10 | 0 | gnu, uutils |
 | `users` | 10 | 0 | gnu |
 | `uuidgen` | 10 | 0 | util-linux |
@@ -171,10 +163,14 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `cksum` | 12 | 0 | gnu, uutils |
 | `hexdump` | 12 | 0 | util-linux |
 | `rm` | 12 | 0 | gnu, uutils |
+| `xargs` | 12 | 0 | gnu |
 | `base32` | 13 | 0 | gnu, uutils |
+| `date` | 13 | 0 | gnu, uutils |
 | `expand` | 13 | 0 | gnu, uutils |
+| `stat` | 13 | 0 | gnu, uutils |
 | `test` | 13 | 0 | gnu, uutils |
 | `base64` | 14 | 0 | gnu, uutils |
+| `chmod` | 14 | 0 | gnu, uutils |
 | `sha1sum` | 14 | 0 | gnu, uutils |
 | `sha224sum` | 14 | 0 | gnu, uutils |
 | `sha384sum` | 14 | 0 | gnu, uutils |
@@ -184,26 +180,30 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `paste` | 15 | 0 | gnu, uutils |
 | `tr` | 15 | 0 | gnu, uutils |
 | `md5sum` | 16 | 0 | gnu, uutils |
-| `realpath` | 16 | 0 | gnu, uutils |
+| `touch` | 16 | 0 | gnu, uutils |
 | `comm` | 17 | 0 | gnu, uutils |
 | `rev` | 17 | 0 | util-linux |
 | `sha256sum` | 17 | 0 | gnu, uutils |
 | `cut` | 18 | 0 | gnu, uutils |
 | `head` | 18 | 7 | gnu, uutils |
+| `install` | 18 | 0 | gnu, uutils |
 | `ls` | 18 | 0 | gnu, uutils |
-| `mv` | 18 | 0 | gnu, uutils |
 | `dirname` | 19 | 9 | gnu, uutils |
-| `cp` | 20 | 0 | gnu, uutils |
+| `realpath` | 19 | 0 | gnu, uutils |
 | `cmp` | 21 | 0 | gnu |
 | `uniq` | 21 | 0 | gnu, uutils |
-| `sort` | 23 | 0 | gnu, uutils |
+| `mv` | 23 | 0 | gnu, uutils |
 | `basename` | 24 | 12 | gnu, uutils |
 | `basenc` | 24 | 0 | gnu, uutils |
 | `cat` | 24 | 2 | gnu, uutils |
+| `find` | 24 | 0 | gnu |
+| `sed` | 25 | 0 | gnu |
 | `wc` | 25 | 0 | gnu, uutils |
 | `tail` | 26 | 4 | gnu, uutils |
-| `grep` | 28 | 0 | gnu |
+| `sort` | 30 | 0 | gnu, uutils |
 | `b2sum` | 38 | 0 | gnu, uutils |
+| `cp` | 40 | 0 | gnu, uutils |
+| `grep` | 49 | 0 | gnu |
 
 </details>
 
@@ -222,15 +222,15 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `basenc`     | Yes           | 48/48 | 48/48    | —        | —         | —          | —       | —          | —           | 96/96   | Passing  |
 | Coreutils  | `cat`        | Yes           | 48/48 | 42/42    | 1/2      | —         | —          | —       | —          | —           | 91/92   | Failing  |
 | Coreutils  | `chgrp`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Coreutils  | `chmod`      | Yes           | 16/16 | 16/16    | —        | —         | —          | 2/2     | —          | —           | 34/34   | Passing  |
+| Coreutils  | `chmod`      | Yes           | 26/26 | 26/26    | —        | —         | —          | 2/2     | —          | —           | 54/54   | Passing  |
 | Coreutils  | `chown`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `chroot`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `cksum`      | Yes           | 26/26 | 26/26    | —        | —         | —          | —       | —          | —           | 52/52   | Passing  |
 | Coreutils  | `comm`       | Yes           | 30/30 | 28/28    | —        | —         | 4/4        | —       | —          | —           | 62/62   | Passing  |
-| Coreutils  | `cp`         | Yes           | 24/24 | 24/24    | —        | —         | 18/18      | —       | —          | —           | 66/66   | Passing  |
+| Coreutils  | `cp`         | Yes           | 64/64 | 32/32    | —        | —         | 18/18      | —       | —          | —           | 114/114 | Passing  |
 | Coreutils  | `csplit`     | Yes           | 16/16 | 14/14    | —        | —         | —          | 2/2     | —          | —           | 32/32   | Passing  |
 | Coreutils  | `cut`        | Yes           | 36/36 | 30/30    | —        | —         | —          | —       | —          | —           | 66/66   | Passing  |
-| Coreutils  | `date`       | Yes           | 16/16 | 16/16    | —        | —         | —          | 2/2     | —          | —           | 34/34   | Passing  |
+| Coreutils  | `date`       | Yes           | 24/24 | 24/24    | —        | —         | —          | 2/2     | —          | —           | 50/50   | Passing  |
 | Coreutils  | `dd`         | Yes           | 16/16 | 16/16    | —        | —         | —          | 2/2     | —          | —           | 34/34   | Passing  |
 | Coreutils  | `df`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `dir`        | Yes           | 14/14 | 14/14    | —        | —         | —          | 2/2     | —          | —           | 30/30   | Passing  |
@@ -250,11 +250,11 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `hostid`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `hostname`   | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | Coreutils  | `id`         | Yes           | 10/10 | 10/10    | —        | —         | —          | 2/2     | —          | —           | 22/22   | Passing  |
-| Coreutils  | `install`    | Yes           | 18/18 | 18/18    | —        | —         | —          | 2/2     | —          | —           | 38/38   | Passing  |
+| Coreutils  | `install`    | Yes           | 34/34 | 18/18    | —        | —         | —          | 2/2     | —          | —           | 54/54   | Passing  |
 | Coreutils  | `join`       | Yes           | 16/16 | 16/16    | —        | —         | —          | 2/2     | —          | —           | 34/34   | Passing  |
 | Coreutils  | `kill`       | Yes           | 14/14 | —        | —        | —         | 6/14       | 2/2     | —          | —           | 22/30   | Failing  |
 | Coreutils  | `link`       | Yes           | 14/14 | 6/6      | —        | —         | —          | —       | —          | —           | 20/20   | Passing  |
-| Coreutils  | `ln`         | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
+| Coreutils  | `ln`         | Yes           | 16/16 | 4/4      | —        | —         | —          | 2/2     | —          | —           | 22/22   | Passing  |
 | Coreutils  | `logname`    | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `ls`         | Yes           | 36/36 | 36/36    | —        | —         | —          | —       | —          | —           | 72/72   | Passing  |
 | Coreutils  | `md5sum`     | Yes           | 32/32 | 32/32    | —        | —         | —          | —       | —          | —           | 64/64   | Passing  |
@@ -263,7 +263,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `mknod`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `mktemp`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `more`       | Yes           | —     | —        | —        | —         | 12/12      | 2/2     | —          | —           | 14/14   | Passing  |
-| Coreutils  | `mv`         | Yes           | 36/36 | 22/22    | —        | —         | —          | —       | —          | —           | 58/58   | Passing  |
+| Coreutils  | `mv`         | Yes           | 46/46 | 28/28    | —        | —         | —          | —       | —          | —           | 74/74   | Passing  |
 | Coreutils  | `nice`       | Yes           | 12/12 | —        | —        | —         | —          | 2/2     | —          | —           | 14/14   | Passing  |
 | Coreutils  | `nl`         | Yes           | 16/16 | 12/16    | —        | —         | —          | 2/2     | —          | —           | 30/34   | Failing  |
 | Coreutils  | `nohup`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
@@ -279,7 +279,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `ptx`        | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `pwd`        | Yes           | 18/18 | 4/4      | —        | —         | —          | —       | —          | —           | 22/22   | Passing  |
 | Coreutils  | `readlink`   | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Coreutils  | `realpath`   | Yes           | 32/32 | 26/26    | —        | —         | —          | —       | —          | —           | 58/58   | Passing  |
+| Coreutils  | `realpath`   | Yes           | 38/38 | 26/26    | —        | —         | —          | —       | —          | —           | 64/64   | Passing  |
 | Coreutils  | `rm`         | Yes           | 24/24 | 24/24    | —        | —         | —          | —       | —          | —           | 48/48   | Passing  |
 | Coreutils  | `rmdir`      | Yes           | 2/2   | 2/2      | —        | —         | —          | —       | —          | —           | 4/4     | Passing  |
 | Coreutils  | `seq`        | Yes           | 18/18 | 18/18    | —        | 0/1       | —          | —       | 5/5        | 1/1         | 42/43   | Failing  |
@@ -291,9 +291,9 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `shred`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `shuf`       | Yes           | 18/18 | 18/18    | —        | —         | —          | 2/2     | —          | —           | 38/38   | Passing  |
 | Coreutils  | `sleep`      | Yes           | 2/2   | 2/2      | —        | —         | 2/2        | —       | —          | —           | 6/6     | Passing  |
-| Coreutils  | `sort`       | Yes           | 46/46 | 46/46    | —        | —         | —          | —       | —          | —           | 92/92   | Passing  |
+| Coreutils  | `sort`       | Yes           | 60/60 | 56/56    | —        | —         | —          | —       | —          | —           | 116/116 | Passing  |
 | Coreutils  | `split`      | Yes           | 16/16 | 14/16    | —        | —         | —          | 2/2     | —          | —           | 32/34   | Failing  |
-| Coreutils  | `stat`       | Yes           | 18/18 | 16/18    | —        | —         | —          | 2/2     | —          | —           | 36/38   | Failing  |
+| Coreutils  | `stat`       | Yes           | 24/24 | 16/18    | —        | —         | —          | 2/2     | —          | —           | 42/44   | Failing  |
 | Coreutils  | `stdbuf`     | Yes           | 10/10 | —        | —        | —         | —          | 2/2     | —          | —           | 12/12   | Passing  |
 | Coreutils  | `stty`       | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `sum`        | Yes           | 8/8   | 8/8      | —        | —         | —          | —       | —          | —           | 16/16   | Passing  |
@@ -303,7 +303,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `tee`        | Yes           | 4/4   | 4/4      | —        | —         | —          | —       | —          | —           | 8/8     | Passing  |
 | Coreutils  | `test`       | Yes           | 24/24 | 24/24    | —        | —         | —          | 2/2     | —          | —           | 50/50   | Passing  |
 | Coreutils  | `timeout`    | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
-| Coreutils  | `touch`      | Yes           | 14/14 | 14/14    | —        | —         | —          | 2/2     | —          | —           | 30/30   | Passing  |
+| Coreutils  | `touch`      | Yes           | 30/30 | 14/14    | —        | —         | —          | 2/2     | —          | —           | 46/46   | Passing  |
 | Coreutils  | `tr`         | Yes           | 30/30 | 26/26    | —        | —         | —          | —       | —          | —           | 56/56   | Passing  |
 | Coreutils  | `true`       | Yes           | 2/2   | 2/2      | —        | —         | —          | —       | —          | —           | 4/4     | Passing  |
 | Coreutils  | `truncate`   | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
@@ -320,12 +320,12 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `who`        | Yes           | 16/16 | —        | —        | —         | —          | 2/2     | —          | —           | 18/18   | Passing  |
 | Coreutils  | `whoami`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `yes`        | Yes           | 12/12 | 12/12    | —        | —         | —          | —       | —          | —           | 24/24   | Passing  |
-| Findutils  | `find`       | Yes           | 6/6   | —        | —        | —         | 10/12      | —       | —          | —           | 16/18   | Failing  |
+| Findutils  | `find`       | Yes           | 6/6   | —        | —        | —         | 42/42      | —       | —          | —           | 48/48   | Passing  |
 | Findutils  | `locate`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Findutils  | `updatedb`   | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Findutils  | `xargs`      | Yes           | 4/4   | —        | —        | —         | 8/8        | —       | —          | —           | 12/12   | Passing  |
+| Findutils  | `xargs`      | Yes           | 4/4   | —        | —        | —         | 20/20      | —       | —          | —           | 24/24   | Passing  |
 | Diffutils  | `cmp`        | Yes           | 38/38 | —        | —        | —         | 4/4        | —       | —          | —           | 42/42   | Passing  |
-| Diffutils  | `diff`       | Yes           | 4/4   | —        | —        | —         | 6/6        | —       | —          | —           | 10/10   | Passing  |
+| Diffutils  | `diff`       | Yes           | 12/12 | —        | —        | —         | 6/6        | —       | —          | —           | 18/18   | Passing  |
 | Diffutils  | `diff3`      | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | Diffutils  | `sdiff`      | Yes           | 14/14 | —        | —        | —         | 2/2        | —       | —          | —           | 16/16   | Passing  |
 | Util-linux | `blockdev`   | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
@@ -375,8 +375,8 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Procps     | `vmstat`     | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | Procps     | `w`          | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | Procps     | `watch`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
-| Sed        | `sed`        | Yes           | 6/6   | —        | —        | —         | 8/10       | —       | —          | —           | 14/16   | Failing  |
-| Tar        | `tar`        | Yes           | —     | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
+| Sed        | `sed`        | Yes           | 6/6   | —        | —        | —         | 44/44      | —       | —          | —           | 50/50   | Passing  |
+| Tar        | `tar`        | Yes           | —     | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
 | Acl        | `chacl`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Acl        | `getfacl`    | Yes           | —     | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | Acl        | `setfacl`    | Yes           | —     | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
@@ -384,4 +384,4 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Login      | `login`      | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
 | Login      | `newgrp`     | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Login      | `su`         | Yes           | —     | —        | —        | —         | —          | 0/2     | —          | —           | 0/2     | Failing  |
-| Grep       | `grep`       | Yes           | 56/56 | —        | —        | —         | —          | —       | —          | —           | 56/56   | Passing  |
+| Grep       | `grep`       | Yes           | 98/98 | —        | —        | —         | —          | —       | —          | —           | 98/98   | Passing  |
