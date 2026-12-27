@@ -363,7 +363,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `cttyhack` | No | — |
 | BusyBox | `cut` | Yes | GNU/uutils corpus |
 | BusyBox | `date` | Yes | GNU/uutils corpus |
-| BusyBox | `dc` | No | — |
+| BusyBox | `dc` | Yes | Behavior cases |
 | BusyBox | `dd` | Yes | Basic case |
 | BusyBox | `deallocvt` | No | — |
 | BusyBox | `delgroup` | No | — |
