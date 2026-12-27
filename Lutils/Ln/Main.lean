@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Link
 import Lutils.Shared.PathQuote
-import Lutils.Shared.Destination
+import Lutils.Shared.Backup
 import Lutils.Realpath.Main
 
 namespace Lutils
@@ -19,31 +19,53 @@ private structure LnOptions where
   noDereference : Bool := false
   logical : Bool := false
   verbose : Bool := false
+  backup : Backup := .off
+
+private def sameLnName (src dst : FilePath) : IO Bool := do
+  if baseNameOf src.toString != baseNameOf dst.toString then return false
+  return (← IO.FS.realPath (src.parent.getD ".")) == (← IO.FS.realPath (dst.parent.getD "."))
 
 /-- Stage forced replacements beside the destination. A missing hard-link
 source or an unsuccessful rename must leave the original entry in place. -/
-private def createLnEntry (opts : LnOptions) (src dst : FilePath) : IO Unit := do
+private def createLnEntry (opts : LnOptions) (src dst : FilePath) : IO (Option FilePath) := do
   let create := fun (path : FilePath) =>
     if opts.symbolic then makeSymlink src.toString path.toString
     else IO.FS.hardLink src path
-  if !opts.force then return ← create dst
+  if !opts.force && !opts.backup.enabled then
+    create dst
+    return none
   match ← dst.symlinkMetadata.toBaseIO with
-  | .error (.noFileOrDirectory ..) => create dst
+  | .error (.noFileOrDirectory ..) =>
+      create dst
+      return none
   | .error e => throw e
   | .ok old =>
       if old.type == .dir then throw (IO.userError "Is a directory")
       -- A relative symlink's text is interpreted from the destination parent.
       let ref := if opts.symbolic && !src.isAbsolute then dst.parent.getD "." / src else src
-      if opts.symbolic && !opts.relative && ref != src then
-        if ← sameLnEntry src.toString dst.toString true then
+      if opts.backup.enabled then
+        -- Distinct hard links to the same inode can be backed up separately.
+        unless opts.symbolic do
+          if ← sameLnName src dst then
+            throw (IO.userError "source and destination are the same file")
+      else
+        if opts.symbolic && !opts.relative && ref != src then
+          if ← sameLnEntry src.toString dst.toString true then
+            throw (IO.userError "source and destination are the same file")
+        if ← sameLnEntry ref.toString dst.toString opts.symbolic then
           throw (IO.userError "source and destination are the same file")
-      if ← sameLnEntry ref.toString dst.toString opts.symbolic then
-        throw (IO.userError "source and destination are the same file")
       let suffix := hexEncode (← IO.getRandomBytes 16)
       let tmp := dst.parent.getD "." / s!".lutils-ln-{suffix}"
       create tmp
       try
-        IO.FS.rename tmp dst
+        let saved ← opts.backup.moveAside src dst (if opts.symbolic then some ref else none)
+        try
+          if opts.backup.enabled then IO.FS.renameIfNew tmp dst
+          else IO.FS.rename tmp dst
+        catch e =>
+          Backup.restore saved dst
+          throw e
+        return saved
       catch e =>
         IO.FS.removeFile tmp
         throw e
@@ -54,26 +76,31 @@ private def linkOne (prog : String) (opts : LnOptions) (src dst : FilePath) : IO
     if opts.relative then
       let dir ← IO.FS.realPath (dst.parent.getD ".")
       target := relativePathFrom dir.toString (← prospectiveRealPath src).toString
-    else if opts.logical && !opts.symbolic then
-      match ← (IO.FS.realPath src).toBaseIO with
+    else if !opts.symbolic && (opts.logical || opts.backup.enabled) then
+      let lookup := if opts.logical then IO.FS.realPath src else src.symlinkMetadata *> pure src
+      match ← lookup.toBaseIO with
       | .ok path => target := path
       | .error e =>
           let source := shellQuotePath src.toString (← unicodeLocale)
           reportError prog s!"failed to access {source}: {describeError e}"
           return exitFail
-    createLnEntry opts target dst
+    let saved ← createLnEntry opts target dst
     if opts.verbose then
       let arrow := if opts.symbolic then "->" else "=>"
       let display := if opts.relative then target else src
       let unicode ← unicodeLocale
-      IO.println s!"{shellQuotePath dst.toString unicode} {arrow} {shellQuotePath display.toString unicode}"
+      let backup := match saved with
+        | none => ""
+        | some path => shellQuotePath path.toString unicode ++ " ~ "
+      let dest := shellQuotePath dst.toString unicode
+      IO.println s!"{backup}{dest} {arrow} {shellQuotePath display.toString unicode}"
     return exitOk
   catch e =>
     reportFileError prog dst.toString e
     return exitFail
 
 def runLn : Applet := fun prog args => do
-  let operands ← match parseDestinationArgs args with
+  let (operands, backupOptions) ← match parseBackupDestinationArgs args with
     | .ok parsed => pure parsed
     | .error message => return ← linkUsageError prog message
   let usage := "ln [OPTION]... TARGET... [LINK_NAME | DIRECTORY]"
@@ -92,6 +119,11 @@ def runLn : Applet := fun prog args => do
   if opts.relative && !opts.symbolic then
     reportError prog "cannot do --relative without --symbolic"
     return exitFail
+  match ← backupOptions.resolve.toBaseIO with
+  | .ok backup => opts := { opts with backup }
+  | .error e =>
+      reportError prog (describeError e)
+      return exitFail
   let mut plan := operands
   if plan.targetDir.isNone then
     match plan.files with

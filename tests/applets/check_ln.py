@@ -8,9 +8,9 @@ import sys
 import tempfile
 
 
-def ln(*args, status=0):
+def ln(*args, status=0, **env):
     result = subprocess.run([sys.argv[1], "ln", *args], cwd=root,
-                            capture_output=True, timeout=5)
+                            env=os.environ | env, capture_output=True, timeout=5)
     assert result.returncode == status, (args, result)
     assert not result.stdout
 
@@ -51,3 +51,28 @@ with tempfile.TemporaryDirectory() as tmp:
     assert source.read_bytes() == b"keep" and not source.is_symlink()
     assert not (root / "bad").exists()
     assert list((root / "links").iterdir()) == [alias]
+
+    # Both the new hard link and the backup must retain the original inodes.
+    dest = root / "dest"
+    dest.write_bytes(b"old")
+    old_inode = dest.stat().st_ino
+    ln("-b", "input", "dest", SIMPLE_BACKUP_SUFFIX=".previous", VERSION_CONTROL="simple")
+    assert dest.samefile(source)
+    assert (root / "dest.previous").stat().st_ino == old_inode
+    ln("-sb", "missing", "dest", VERSION_CONTROL="numbered")
+    assert os.readlink(dest) == "missing" and (root / "dest.~1~").samefile(source)
+
+    # Reject collisions before renaming the destination or an older backup.
+    prior = root / "links/out~"
+    prior.write_bytes(b"prior")
+    out = root / "links/out"
+    out.write_bytes(b"old")
+    ln("-sb", "out~", "links/out", status=1)
+    ln("-b", "./links/out~", "links/out", status=1)
+    ln("-b", "links/out", "links/out", status=1)
+    ln("--backup=invalid", "input", "links/out", status=1)
+    (root / "links/out.bak").mkdir()
+    ln("-S.bak", "input", "links/out", status=1)
+    assert out.read_bytes() == b"old" and prior.read_bytes() == b"prior"
+    assert (root / "links/out.bak").is_dir()
+    assert not list(root.rglob(".lutils-ln-*"))
