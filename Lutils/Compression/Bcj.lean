@@ -33,8 +33,10 @@ private theorem size_set (b : ByteArray) (i : Nat) (v : UInt8) (h : i < b.size) 
   let buf := put buf (i + 2) (v >>> 16).toUInt8 (by omega)
   put buf (i + 3) (v >>> 24).toUInt8 (by omega)
 
+@[inline] private def masked (w mask : UInt32) : UInt32 := w &&& mask
+
 @[inline] private def swapBytes (w : UInt32) : UInt32 :=
-  (w >>> 24) ||| ((w >>> 8) &&& 0xff00) ||| ((w &&& 0xff00) <<< 8) ||| (w <<< 24)
+  (w >>> 24) ||| masked (w >>> 8) 0xff00 ||| (masked w 0xff00 <<< 8) ||| (w <<< 24)
 
 /-- The four fixed-width filters inspect one aligned word at a time. -/
 @[inline] private def aligned {n : Nat} (decode : UInt32 → UInt32 → UInt32)
@@ -50,7 +52,7 @@ private theorem size_set (b : ByteArray) (i : Nat) (v : UInt8) (h : i < b.size) 
 private def powerPC (pc w : UInt32) : UInt32 :=
   let inst := swapBytes w
   if inst &&& 0xfc000003 == 0x48000001 then
-    swapBytes (0x48000001 ||| ((inst - pc) &&& 0x03fffffc))
+    swapBytes (masked (inst - pc) 0x03fffffc ||| 0x48000001)
   else w
 
 private def sparc (pc w : UInt32) : UInt32 :=
@@ -58,24 +60,24 @@ private def sparc (pc w : UInt32) : UInt32 :=
   if inst >>> 22 == 0x100 || inst >>> 22 == 0x1ff then
     let disp := inst - (pc >>> 2)
     let high : UInt32 := if disp &&& 0x400000 == 0 then 0x40000000 else 0x7fc00000
-    swapBytes (high ||| (disp &&& 0x3fffff))
+    swapBytes (high ||| masked disp 0x3fffff)
   else w
 
 private def arm (pc w : UInt32) : UInt32 :=
   if w >>> 24 == 0xeb then
-    0xeb000000 ||| ((w - ((pc + 8) >>> 2)) &&& 0xffffff)
+    masked (w - ((pc + 8) >>> 2)) 0xffffff ||| 0xeb000000
   else w
 
 private def arm64 (pc w : UInt32) : UInt32 := Id.run do
-  if w >>> 26 == 0x25 then return 0x94000000 ||| ((w - (pc >>> 2)) &&& 0x03ffffff)
+  if w >>> 26 == 0x25 then return masked (w - (pc >>> 2)) 0x03ffffff ||| 0x94000000
   -- ADRP stores the low two page bits separately. Only signed 18-bit
   -- page numbers are filtered, so restore their sign in the 21-bit field.
   if w &&& 0x9f000000 != 0x90000000 then return w
-  let page := ((w >>> 29) &&& 3) ||| ((w >>> 3) &&& 0x1ffffc)
+  let page := masked (w >>> 29) 3 ||| masked (w >>> 3) 0x1ffffc
   if page >= 0x20000 && page < 0x1e0000 then return w
-  let rel := (page - (pc >>> 12)) &&& 0x3ffff
+  let rel := masked (page - (pc >>> 12)) 0x3ffff
   let extended := if rel < 0x20000 then rel else rel ||| 0x1c0000
-  return (w &&& 0x9f00001f) ||| ((extended &&& 3) <<< 29) ||| ((extended >>> 2) <<< 5)
+  return masked w 0x9f00001f ||| (masked extended 3 <<< 29) ||| ((extended >>> 2) <<< 5)
 
 /-- Thumb BL splits the address across two consecutive halfwords. -/
 private def thumb {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.run do
@@ -86,10 +88,10 @@ private def thumb {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.
     if h : i + 4 ≤ n then
       let w := word buf i h
       if w &&& 0xf800f800 == 0xf800f000 then
-        let addr := ((w &&& 0x7ff) <<< 11) ||| ((w >>> 16) &&& 0x7ff)
+        let addr := (masked w 0x7ff <<< 11) ||| masked (w >>> 16) 0x7ff
         let rel := addr - ((base + i.toUInt32 + 4) >>> 1)
-        let bits := ((rel >>> 11) &&& 0x7ff) ||| ((rel &&& 0x7ff) <<< 16)
-        buf := store buf i (0xf800f000 ||| bits) h
+        let bits := masked (rel >>> 11) 0x7ff ||| (masked rel 0x7ff <<< 16)
+        buf := store buf i (bits ||| 0xf800f000) h
         next := i + 4
   return buf
 
@@ -114,10 +116,11 @@ private def ia64 {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.r
         let field := w >>> shift
         let low := (w <<< 8) ||| (byte buf (j - 1) (by omega)).toUInt32
         if (field >>> 24) &&& 15 != 5 || (low >>> (shift + 4)) &&& 7 != 0 then continue
-        let addr := (field &&& 0xfffff) ||| ((field >>> 3) &&& 0x100000)
+        let addr := masked field 0xfffff ||| masked (field >>> 3) 0x100000
         let rel := addr - ((base + i.toUInt32) >>> 4)
-        let bits := (rel &&& 0xfffff) ||| ((rel &&& 0x100000) <<< 3)
-        buf := store buf j ((w &&& ~~~(0x8fffff <<< shift)) ||| (bits <<< shift)) fits
+        let bits := masked rel 0xfffff ||| (masked rel 0x100000 <<< 3)
+        let keep := masked w (~~~((0x8fffff : UInt32) <<< shift))
+        buf := store buf j (keep ||| (bits <<< shift)) fits
   return buf
 
 private def signByte (b : UInt8) : Bool := b == 0 || b == 255
@@ -139,7 +142,7 @@ private def x86Operand (pc addr : UInt32) (history : Nat) : Option UInt32 := do
       let mask : UInt32 := (1 <<< (shift + 8)) - 1
       rel := (rel ^^^ mask) - pc
   let high : UInt32 := if rel &&& 0x1000000 == 0 then 0 else 0xff000000
-  return high ||| (rel &&& 0xffffff)
+  return high ||| masked rel 0xffffff
 
 private def x86 {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.run do
   let mut buf := input
@@ -162,10 +165,10 @@ private def x86 {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.ru
 /-- Convert the big-endian absolute halfword index into the J-type
 immediate, whose fields are ordered 20, 10:1, 11, 19:12. -/
 private def jal (pc w : UInt32) : UInt32 :=
-  let addr := ((w &&& 0xf000) <<< 5) ||| (((w >>> 16) &&& 255) <<< 9) ||| ((w >>> 24) <<< 1)
+  let addr := (masked w 0xf000 <<< 5) ||| (masked (w >>> 16) 255 <<< 9) ||| ((w >>> 24) <<< 1)
   let rel := addr - pc
-  (w &&& 0xfff) ||| ((rel &&& 0x100000) <<< 11) ||| ((rel &&& 0x7fe) <<< 20) |||
-    ((rel &&& 0x800) <<< 9) ||| (rel &&& 0xff000)
+  masked w 0xfff ||| (masked rel 0x100000 <<< 11) ||| (masked rel 0x7fe <<< 20) |||
+    (masked rel 0x800 <<< 9) ||| masked rel 0xff000
 
 private def pairedReg (r : UInt32) : Bool := r != 0 && r != 2
 
@@ -190,8 +193,8 @@ private def riscv {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.
         if pairedReg rd then
           next := i + 6
           if second &&& 3 != 3 || (second >>> 15) &&& 31 != rd then continue
-          let literal := (w &&& 0xfffff000) ||| (second >>> 20)
-          buf := store buf i (0x117 ||| (second <<< 12)) (by omega)
+          let literal := masked w 0xfffff000 ||| (second >>> 20)
+          buf := store buf i ((second <<< 12) ||| (0x117 : UInt32)) (by omega)
           buf := store buf (i + 4) literal (by omega)
         else
           next := i + 4
