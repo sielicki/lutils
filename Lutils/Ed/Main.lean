@@ -38,11 +38,18 @@ private def range (raw : String) (current total : Nat) : Except String (Nat × N
     return (← address a current total 1, ← address b current total total)
   | _ => throw "invalid address range"
 
+structure Edit where
+  before : Nat
+  after : Nat
+  first : Nat
+  needsInput : Bool
+  deriving DecidableEq
+
 inductive Command where
   | quit
   | number (line : Nat)
   | print (first last : Nat)
-  | edit (before after : Nat) (needsInput : Bool)
+  | edit (op : Edit)
   deriving DecidableEq
 
 /-- Resolve addresses before reading any replacement text. Edits use zero-based
@@ -67,33 +74,39 @@ def parse (line : String) (current total : Nat) : Except String Command := do
   if first != stop && (verb == "a" || verb == "i") then throw "expected one address"
   let before := if verb == "a" then first else first - 1
   let after := if verb == "d" || verb == "c" then stop else before
-  return .edit before after (verb != "d")
+  return .edit { before, after, first, needsInput := verb != "d" }
 
 structure Buffer where
   lines : Array ByteArray
   current : Nat
 
-def replace (lines : Array ByteArray) (before after : Nat) (added : Array ByteArray) : Buffer :=
-  let result := lines.extract 0 before ++ added ++ lines.extract after lines.size
-  let current := if added.size = 0 then min (before + 1) result.size else before + added.size
+def replace (lines : Array ByteArray) (op : Edit) (added : Array ByteArray) : Buffer :=
+  let result := lines.extract 0 op.before ++ added ++ lines.extract op.after lines.size
+  -- Empty append and insert keep the addressed line. After deletion, that
+  -- address selects the following line or falls back to the new last line.
+  let current := if added.size = 0 then min op.first result.size else op.before + added.size
   ⟨result, current⟩
 
-/-- Every edit removes exactly the addressed lines and leaves a valid cursor,
-with line zero reserved for the empty buffer. -/
-theorem replace_spec (lines added : Array ByteArray) (before after : Nat)
-    (ordered : before ≤ after) (bound : after ≤ lines.size) :
-    let result := replace lines before after added
-    result.lines.size = lines.size - (after - before) + added.size ∧
-    result.current ≤ result.lines.size ∧ (result.current = 0 ↔ result.lines.size = 0) := by
+/-- An edit accounts for every line and keeps the cursor in bounds. An empty
+append at address zero can leave the cursor before a nonempty buffer. -/
+theorem replace_spec (lines added : Array ByteArray) (op : Edit)
+    (ordered : op.before ≤ op.after) (bound : op.after ≤ lines.size) :
+    let result := replace lines op added
+    result.lines.size = lines.size - (op.after - op.before) + added.size ∧
+    result.current ≤ result.lines.size ∧
+    (result.current = 0 ↔ result.lines.size = 0 ∨ (added.size = 0 ∧ op.first = 0)) := by
   simp only [replace, Array.size_append, Array.size_extract]
   split <;> omega
 
 #guard options ["-s", "one", "two"] = .error "too many files"
 #guard splitLines (ByteArray.mk #[255, 10, 0]) == #[ByteArray.mk #[255, 10], ByteArray.mk #[0]]
-#guard parse "i" 0 0 = .ok (.edit 0 0 true)
-#guard parse "0a" 1 2 = .ok (.edit 0 0 true)
-#guard parse ".,$c" 2 4 = .ok (.edit 1 4 true)
-#guard parse ",d" 2 4 = .ok (.edit 0 4 false)
+#guard parse "i" 0 0 = .ok (.edit ⟨0, 0, 0, true⟩)
+#guard parse "0a" 1 2 = .ok (.edit ⟨0, 0, 0, true⟩)
+#guard parse ".,$c" 2 4 = .ok (.edit ⟨1, 4, 2, true⟩)
+#guard parse ",d" 2 4 = .ok (.edit ⟨0, 4, 1, false⟩)
+#guard match parse "a" 1 2 with
+  | .ok (.edit op) => (replace (splitLines "a\nb\n".toUTF8) op #[]).current == 1
+  | _ => false
 #guard parse "" 1 2 = .ok (.print 2 2)
 #guard parse "1,2i" 2 2 = .error "expected one address"
 #guard parse "1,$w out" 1 2 = .error "unsupported command"
@@ -133,9 +146,9 @@ def runEd : Applet := TextApplet.run "ed [-s] [FILE]" fun args => do
     | .print first last =>
       for row in buffer.lines.toSubarray (first - 1) last do stdout.write row
       buffer := { buffer with current := last }
-    | .edit before after needsInput =>
-      let added ← if needsInput then edInput input else pure #[]
-      buffer := Ed.replace buffer.lines before after added
+    | .edit op =>
+      let added ← if op.needsInput then edInput input else pure #[]
+      buffer := Ed.replace buffer.lines op added
     stdout.flush
   return exitOk
 

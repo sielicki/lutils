@@ -5,6 +5,8 @@ from corpus import Case
 
 CASES = [
     busybox("ed", "append", stdin=b"a\none\ntwo\n.\n1,$p\n"),
+    busybox("ed", "empty-append", ("-s", "text"), files=(("text", b"a\nb\n"),),
+            stdin=b"1p\na\n.\n.p\nq\n"),
     busybox("ed", "delete", ("-s", "text"), files=(("text", b"a\nb\nc\nd\n"),),
             stdin=b"2,3d\n,p\n"),
     busybox("ed", "change-last", stdin=b"a\nabc\nxyz\n.\n2c\none\ntwo\n.\n,p\n"),
