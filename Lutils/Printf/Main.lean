@@ -39,12 +39,13 @@ def scanFormat (unicode : Bool) :
         let out := out ++ expanded.text
         if expanded.stopped then .ok (out, [])
         else scanFormat unicode tail args.tail out true
-      | _ => do
-        let mods := cs.takeWhile (fun ch => ch.isDigit || "-+ #.".contains ch)
-        let some spec := cs[mods.length]? | throw "incomplete conversion"
+      | numeric => do
+        let mods := numeric.takeWhile (fun ch => ch.isDigit || "-+ #.".contains ch)
+        let some spec := numeric[mods.length]? | throw "incomplete conversion"
         let text ← renderNumber mods spec value
-        scanFormat unicode (cs.drop (mods.length + 1)) args.tail (out ++ text) true
+        scanFormat unicode (numeric.drop (mods.length + 1)) args.tail (out ++ text) true
 termination_by fmt _ _ _ => fmt.length
+decreasing_by all_goals simp <;> omega
 
 /-- Doubling every percent in a literal prefix prints it verbatim without
 consuming arguments or changing how the remaining format is interpreted. -/
