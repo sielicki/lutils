@@ -582,7 +582,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `raidautorun` | No | — |
 | BusyBox | `rdate` | No | — |
 | BusyBox | `rdev` | No | — |
-| BusyBox | `readahead` | No | — |
+| BusyBox | `readahead` | Yes | Behavior cases |
 | BusyBox | `readlink` | Yes | Basic case |
 | BusyBox | `readprofile` | No | — |
 | BusyBox | `realpath` | Yes | GNU/uutils corpus |
