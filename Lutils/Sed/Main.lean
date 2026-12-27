@@ -1,5 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Filesystem
+import Lutils.Shared.PipeReader
 import Lutils.Shared.TextApplet
 import Lutils.Shared.Substitution
 import Std.Data.HashMap
@@ -123,6 +125,9 @@ private def parseSed (extended : Bool) (script : String) : Except String (Array 
   repeat
     rest := rest.dropWhile (fun c => isAsciiSpace c || sedSeparator c)
     if rest.isEmpty then break
+    if rest.head? == some '#' then
+      rest := rest.dropWhile (· != '\n')
+      continue
     if let '}' :: tail := rest then
       if depth == 0 then throw "unexpected closing brace"
       commands := commands.push ⟨.all, false, .endGroup⟩
@@ -241,9 +246,29 @@ private def sedCycle (commands : Array SedCommand) (silent : Bool) (number : Nat
             forceNl := false
   return Sed.finishCycle output pending quit forceNl (if silent then none else some line)
 
-private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : String) :
-    Except String (String × Bool) := do
-  let (lines, endsNl) := linesOf text
+/-- Newlines within a NUL-delimited pattern space are ordinary data. -/
+private def sedRecords (zero : Bool) (text : String) : List String × Bool :=
+  if !zero then linesOf text
+  else if text.isEmpty then ([], false)
+  else
+    let parts := text.splitToList (· == '\x00')
+    if text.endsWith "\x00" then (parts.dropLast, true) else (parts, false)
+
+private def sedOutput (zero : Bool) (lines : List String) (terminated : Bool) : String :=
+  match lines with
+  | [] => ""
+  | first :: more =>
+    let sep := if zero then "\x00" else "\n"
+    let body := more.foldl (fun acc item => acc ++ sep ++ item) first
+    if terminated then body ++ sep else body
+
+private theorem sedOutput_singleton (zero terminated : Bool) (s : String) :
+    sedOutput zero [s] terminated =
+      if terminated then s ++ (if zero then "\x00" else "\n") else s := rfl
+
+private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : String)
+    (zero : Bool := false) : Except String (String × Bool) := do
+  let (lines, endsNl) := sedRecords zero text
   let mut result := ""
   let mut quit := false
   let mut state : SedState := {}
@@ -252,7 +277,7 @@ private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : St
     let ((output, stop, forceNl), next) ←
       (sedCycle commands silent (i + 1) (i + 1 == total) line).run state
     state := next
-    result := result ++ unlinesOf output (forceNl || endsNl || i + 1 < total)
+    result := result ++ sedOutput zero output (forceNl || endsNl || i + 1 < total)
     if stop then
       quit := true
       break
@@ -269,24 +294,39 @@ private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : St
 
 /-- In-place edits use a fresh cycle count per file. Read strictly so an invalid
 UTF-8 file cannot be silently replaced with a lossy decoding. -/
-private def sedEdit (commands : Array SedCommand) (silent : Bool) (file suffix : String) :
+private def sedEdit (commands : Array SedCommand) (silent zero : Bool) (file suffix : String) :
     IO Bool := do
   let path : System.FilePath := file
   if (← path.metadata).type != .file then throw (IO.userError s!"{file}: expected a regular file")
   let handle ← IO.FS.Handle.mk path .read
   let some text := String.fromUTF8? (← (IO.FS.Stream.ofHandle handle).readBinToEnd)
     | throw (IO.userError s!"{file}: invalid UTF-8")
-  let (result, quit) ← IO.ofExcept (sedEditText commands silent text)
+  let (result, quit) ← IO.ofExcept (sedEditText commands silent text zero)
   let backup := if suffix == "" || suffix == "*" then ""
     else if suffix.contains '*' then suffix.replace "*" file else file ++ suffix
   Filesystem.replaceFile handle file backup result.toUTF8
   return quit
 
+private inductive SedScript where
+  | expression (text : String)
+  | file (path : String)
+  deriving BEq
+
+private def SedScript.load : SedScript → IO String
+  | .expression text => pure text
+  | .file path => do
+    let some text := String.fromUTF8? (← readOperandBytes path)
+      | throw (IO.userError s!"{path}: invalid UTF-8 script")
+    return text
+
 private structure SedArgs where
+  separate : Bool := false
+  zero : Bool := false
+  unbuffered : Bool := false
   silent : Bool := false
   extended : Bool := false
   inplace : Option String := none
-  scripts : List String := []
+  scripts : List SedScript := []
   files : List String := []
 
 private def sedArgs (args : List String) : Except String SedArgs := do
@@ -302,79 +342,143 @@ private def sedArgs (args : List String) : Except String SedArgs := do
       opts := {opts with inplace := some (arg.drop "--in-place=".length).copy}
     else if arg == "--regexp-extended" then opts := {opts with extended := true}
     else if arg == "--quiet" || arg == "--silent" then opts := {opts with silent := true}
+    else if arg == "--separate" then opts := {opts with separate := true}
+    else if arg == "--null-data" then opts := {opts with zero := true}
+    else if arg == "--unbuffered" then opts := {opts with unbuffered := true}
     else if arg.startsWith "--expression=" then
-      opts := {opts with scripts := (arg.drop "--expression=".length).copy :: opts.scripts}
+      opts := {opts with scripts := .expression (arg.drop "--expression=".length).copy :: opts.scripts}
+    else if arg.startsWith "--file=" then
+      opts := {opts with scripts := .file (arg.drop "--file=".length).copy :: opts.scripts}
     else if arg.startsWith "-" && arg != "-" then
-      let mut flags := if arg == "--expression" then ['e'] else arg.toList.tail
+      let mut flags := match arg with
+        | "--expression" => ['e']
+        | "--file" => ['f']
+        | _ => arg.toList.tail
       while !flags.isEmpty do
         let c := flags.headD '-'
         flags := flags.tail
         match c with
         | 'n' => opts := {opts with silent := true}
+        | 's' => opts := {opts with separate := true}
+        | 'z' => opts := {opts with zero := true}
+        | 'u' => opts := {opts with unbuffered := true}
         | 'E' | 'r' => opts := {opts with extended := true}
         | 'i' =>
             opts := {opts with inplace := some (String.ofList flags)}
             break
-        | 'e' =>
-            if flags.isEmpty then
-              let script :: more := rest | throw "missing script for -e"
-              opts := {opts with scripts := script :: opts.scripts}
-              rest := more
-            else
-              opts := {opts with scripts := String.ofList flags :: opts.scripts}
+        | 'e' | 'f' =>
+            let wrap := if c == 'f' then SedScript.file else SedScript.expression
+            let (value, more) ←
+              if flags.isEmpty then
+                let value :: more := rest | throw s!"missing argument for -{c}"
+                pure (value, more)
+              else pure (String.ofList flags, rest)
+            opts := {opts with scripts := wrap value :: opts.scripts}
+            rest := more
             break
         | _ => throw s!"unsupported option: {arg}"
     else opts := {opts with files := arg :: opts.files}
   let files := opts.files.reverse
   if opts.scripts.isEmpty then
     let script :: files := files | throw "missing script"
-    return {opts with scripts := [script], files}
+    return {opts with scripts := [.expression script], files}
   return {opts with scripts := opts.scripts.reverse, files}
 
 #guard match sedArgs ["-Ene", "1p", "--expression=2q", "--", "-f"] with
-  | .ok opts => opts.extended && opts.silent && opts.scripts == ["1p", "2q"] && opts.files == ["-f"]
+  | .ok opts => opts.extended && opts.silent && opts.scripts == [.expression "1p", .expression "2q"] && opts.files == ["-f"]
   | .error _ => false
 #guard (sedArgs ["-e"]).toOption.isNone
 
-def runSed : Applet := TextApplet.run "sed [-En] [-i[SUFFIX]] [-e SCRIPT] [FILE]..." fun args => do
-  let opts ← IO.ofExcept (sedArgs args)
-  let commands ← IO.ofExcept (parseSed opts.extended ("\n".intercalate opts.scripts))
-  let silent := opts.silent
-  let files := opts.files
-  if let some suffix := opts.inplace then
-    if files.isEmpty then throw (IO.userError "no input files")
-    for file in files do
-      if ← sedEdit commands silent file suffix then break
-    return exitOk
-  let mut number := 0
-  let mut pendingNl := false
-  let mut state : SedState := {}
+#guard (sedArgs ["--file"]).toOption.isNone
+#guard (sedArgs ["-znfprog", "--expression=2p", "--file", "more", "--", "-"]).toOption.any
+  fun opts => opts.silent && opts.zero && opts.files == ["-"] &&
+    opts.scripts == [.file "prog", .expression "2p", .file "more"]
+#guard match parseSed false "# before\ns/^/x/" with
+  | .ok cmds => (sedEditText cmds false "a\nb\x00\x00c" true).toOption ==
+      some ("xa\nb\x00x\x00xc", false)
+  | .error _ => false
+
+private def sedReader (opts : SedArgs) (file : String) : IO DelimitedReader := do
+  let terminator : UInt8 := if opts.zero then 0 else 10
+  if file == "-" then
+    let stdin ← IO.getStdin
+    if opts.unbuffered then return { handle := stdin, terminator, chunkSize := 1 }
+    return { handle := { stdin with read := fun _ => readPipeChunk }, terminator }
+  let path : System.FilePath := file
+  let md ← path.metadata
+  if md.type == .dir then throw (IO.userError "Is a directory")
+  let handle ← IO.FS.Handle.mk path .read
+  return { handle := IO.FS.Stream.ofHandle handle, terminator,
+           chunkSize := if !opts.unbuffered && md.type == .file then 65536 else 1 }
+
+private structure SedInput where
+  text : String
+  terminated : Bool
+
+private structure SedProgress where
+  number : Nat := 0
+  state : SedState := {}
+  needsSeparator : Bool := false
+
+/-- Print a separator between output records even when a previous operand
+lacked a terminator. Suppressed output does not consume that separator. -/
+private def sedAdvance (commands : Array SedCommand) (silent zero : Bool)
+    (step : SedProgress) (input : SedInput) (isLast : Bool) :
+    Except String (SedProgress × String × Bool) := do
+  let number := step.number + 1
+  let ((output, quit, forceNl), state) ←
+    (sedCycle commands silent number isLast input.text).run step.state
+  if output.isEmpty then return ({ step with number, state }, "", quit)
+  let sep := if step.needsSeparator then (if zero then "\x00" else "\n") else ""
+  let terminated := input.terminated || forceNl
+  return (⟨number, state, !terminated⟩, sep ++ sedOutput zero output terminated, quit)
+
+/-- Defer one cycle only for scripts using a last-record address. Carry it
+across any empty trailing files unless separate-file mode resets the cycle. -/
+private def sedStream (opts : SedArgs) (commands : Array SedCommand) (silent : Bool) :
+    IO Unit := do
+  let emit (step : SedProgress) (input : SedInput) (isLast : Bool) : IO (SedProgress × Bool) := do
+    let (next, output, quit) ← IO.ofExcept (sedAdvance commands silent opts.zero step input isLast)
+    unless output.isEmpty do writeStdout output.toUTF8
+    pure (next, quit)
   let lookAhead := commands.any (fun c => c.address.needsLast)
-  let inputs := operandsOrStdin files
-  for file in inputs, i in [:inputs.length] do
-    let input ← if file == "-" then IO.getStdin else do
-      let path : System.FilePath := file
-      if (← path.metadata).type == .dir then throw (IO.userError "Is a directory")
-      IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
-    let mut buffered := ""
+  let mut step : SedProgress := {}
+  let mut waiting : Option SedInput := none
+  for file in operandsOrStdin opts.files do
+    let mut reader ← sedReader opts file
     repeat
-      let raw ← if buffered.isEmpty then input.getLine else pure buffered
-      if raw.isEmpty then break
-      if lookAhead then buffered ← input.getLine
-      number := number + 1
-      let terminated := raw.endsWith "\n"
-      let line := if terminated then (raw.dropEnd 1).copy else raw
-      let last := lookAhead && buffered.isEmpty && i + 1 == inputs.length
-      let ((output, quit, forceNl), next) ←
-        IO.ofExcept ((sedCycle commands silent number last line).run state)
-      state := next
-      let terminated := terminated || forceNl
-      if !output.isEmpty then
-        -- Separate output across files even when the preceding line lacked a newline.
-        if pendingNl then putStr "\n"
-        putStr (unlinesOf output terminated)
-        pendingNl := !terminated
-      if quit then return exitOk
+      let (next, some record) ← reader.next | break
+      reader := next
+      let some text := String.fromUTF8? record.bytes | throw (IO.userError s!"{file}: invalid UTF-8")
+      let current : SedInput := ⟨text, !reader.ended⟩
+      let ready := if lookAhead then waiting else some current
+      if lookAhead then waiting := some current
+      if let some line := ready then
+        let (after, quit) ← emit step line false
+        if quit then return
+        step := after
+    if opts.separate then
+      if let some line := waiting then
+        let (after, quit) ← emit step line true
+        if quit then return
+        step := after
+      waiting := none
+      step := { needsSeparator := step.needsSeparator }
+  if let some line := waiting then
+    discard <| emit step line true
+
+def runSed : Applet := TextApplet.run
+    "sed [-Ensuz] [-i[SUFFIX]] [-e SCRIPT] [-f FILE] [FILE]..." fun args => do
+  let opts ← IO.ofExcept (sedArgs args)
+  let scripts ← opts.scripts.mapM SedScript.load
+  let script := "\n".intercalate scripts
+  let commands ← IO.ofExcept (parseSed opts.extended script)
+  let silent := opts.silent || script.startsWith "#n"
+  if let some suffix := opts.inplace then
+    if opts.files.isEmpty then throw (IO.userError "no input files")
+    for file in opts.files do
+      if ← sedEdit commands silent opts.zero file suffix then break
+  else sedStream opts commands silent
   return exitOk
 
 /-- Standalone entry point for `sed`. -/
