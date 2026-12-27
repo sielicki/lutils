@@ -5,6 +5,7 @@ load("@lean_index//:platform.bzl", "DARWIN")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "use_cc_toolchain")
 load(":cpp.bzl", "link_stdio_hook", "native_object")
 load(":native.bzl", "native_bindings")
+load(":static.bzl", "link_static")
 load(":toolchain.bzl", "LEAN_TOOLCHAIN")
 
 LeanInfo = provider(
@@ -175,19 +176,24 @@ def main (args : List String) : IO UInt32 :=
     directory = "mutants/" + ctx.attr.variant if ctx.attr.variant else "bin"
     exe = ctx.actions.declare_file(directory + "/" + ctx.attr.command)
     objects = depset([main], transitive = [dep.objects])
-    flags = ["-Wl,-dead_strip"] if DARWIN else ["-Wl,--gc-sections", "-Wl,-s"]
-    args = ctx.actions.args()
-    args.add("-o", exe).add_all(flags)
-    tools = ctx.toolchains[LEAN_TOOLCHAIN]
-    inputs = objects
-    if tools.mold:
-        # --ld-path takes precedence over the bundled Clang's -fuse-ld.
-        # Let Bazel parallelize independent links across CPUs.
-        args.add(tools.mold, format = "--ld-path=%s")
-        args.add("-Wl,--thread-count=1")
-        inputs = depset([tools.mold], transitive = [objects])
-    args.add_all(objects)
-    _run(ctx, tools.leanc, "LeanLink", [args], inputs, [exe])
+    if "lutils_static" in ctx.features:
+        if DARWIN:
+            fail("--config=static requires a Linux host")
+        link_static(ctx, objects, exe)
+    else:
+        flags = ["-Wl,-dead_strip"] if DARWIN else ["-Wl,--gc-sections", "-Wl,-s"]
+        args = ctx.actions.args()
+        args.add("-o", exe).add_all(flags)
+        tools = ctx.toolchains[LEAN_TOOLCHAIN]
+        inputs = objects
+        if tools.mold:
+            # --ld-path takes precedence over the bundled Clang's -fuse-ld.
+            # Let Bazel parallelize independent links across CPUs.
+            args.add(tools.mold, format = "--ld-path=%s")
+            args.add("-Wl,--thread-count=1")
+            inputs = depset([tools.mold], transitive = [objects])
+        args.add_all(objects)
+        _run(ctx, tools.leanc, "LeanLink", [args], inputs, [exe])
     result = [DefaultInfo(executable = exe, runfiles = ctx.runfiles(files = ctx.files.runtime))]
     if not ctx.attr.variant:
         result.append(_command_outputs(ctx, entry.c, dep))
@@ -198,6 +204,9 @@ _lean_binary = rule(
     executable = True,
     toolchains = [LEAN_TOOLCHAIN],
     attrs = {
+        "_archives": attr.label(default = "@lean//:static_libs"),
+        "_clang": attr.label(default = "@lean//:bin/clang", allow_single_file = True, cfg = "exec"),
+        "_sdk_stamp": attr.label(default = "@lean//:sdk.sha256", allow_single_file = True),
         "module": attr.label(providers = [LeanInfo], mandatory = True),
         "tag": attr.string(),
         "command": attr.string(),

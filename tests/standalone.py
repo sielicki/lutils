@@ -72,7 +72,10 @@ probe = subprocess.run(
     env={**os.environ, "LC_ALL": "C", **trace},
 )
 assert (probe.returncode, probe.stdout) == (0, b"4:abc:abc\n"), probe
-assert (b"libSystem" if darwin else b"libc.so") in probe.stderr, "expected a loader trace"
+if sys.argv[1:] == ["--static"]:
+    assert not probe.stderr, "a static applet should have no loader trace"
+else:
+    assert (b"libSystem" if darwin else b"libc.so") in probe.stderr, "expected a loader trace"
 assert b"libpcre" not in probe.stderr, probe.stderr
 print("Verified grep -P byte offsets without loading libpcre")
 

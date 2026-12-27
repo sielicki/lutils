@@ -29,6 +29,12 @@ def _sdk_targets(ctx, stamp):
     ctx.file("lean-version", ctx.attr.version + "\n")
     ctx.file("BUILD.bazel", """
 exports_files(["bin/lean", "bin/leanc", "{}", "lean-version"])
+exports_files(["bin/clang"])
+filegroup(
+    name = "static_libs",
+    srcs = glob(["lib/*.a", "lib/lean/*.a"], allow_empty = True),
+    visibility = ["//visibility:public"],
+)
 filegroup(
     name = "headers",
     srcs = glob(["include/lean/*.h"]),
