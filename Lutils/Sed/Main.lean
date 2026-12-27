@@ -265,8 +265,8 @@ private def sedCycle (commands : Array SedCommand) (silent : Bool) (number : Nat
     | .substitute pattern sections flags =>
         if pattern.isSome then modify fun state => { state with history := pattern }
         let some regex := (← get).history | throw "no previous regular expression"
-        if let some result ← sedReplaceSections line regex sections flags.all
-            (flags.occurrence.getD 1) then
+        let occurrence := flags.occurrence.getD 1
+        if let some result ← sedReplaceSections line regex sections flags.all occurrence then
           line := result
           if flags.printOnMatch then
             output := output.push line

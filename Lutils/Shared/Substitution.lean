@@ -222,9 +222,9 @@ where
           let out := if emit then sections.foldl (appendSection input bounds)
             (appendSlice input out (copied.getD 0) first) else out
           let copied := if emit then some stop else copied
+          let remaining := if eligible then skip - 1 else skip
           if emit && !all then finish input copied out
-          else go input (nextSearch first stop) (some stop)
-            (if eligible then skip - 1 else skip) copied out
+          else go input (nextSearch first stop) (some stop) remaining copied out
         else throw "invalid regex search range"
       else finish input copied out
     else finish input copied out
