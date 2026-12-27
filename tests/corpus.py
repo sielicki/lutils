@@ -64,7 +64,8 @@ def duration_error(case: Case, elapsed: float) -> str | None:
 
 
 def tracked_utilities() -> set[str]:
-    readme = Path(__file__).resolve().parents[1] / "README.md"
+    # Keep Bazel runfiles together even when the module itself is a symlink.
+    readme = Path(__file__).absolute().parents[1] / "README.md"
     return {match.group(1) for line in readme.read_text().splitlines()
             if (match := re.match(r"^\| [^|]+ \| `([^`]+)` \| (?:Yes|No) \|", line))}
 

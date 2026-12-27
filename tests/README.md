@@ -17,6 +17,20 @@ Remove the entry when fixing a case. Timeouts, signals and broken references
 always fail. The unfiltered CLI run is strict unless passed
 `--known-failures tests/known-failures.txt`.
 
+Each command has a Bazel test for its complete reference matrix. On Linux run
+
+```sh
+nix develop --command bazel test //:basenc_test --test_output=all
+nix develop --command bazel test //:corpus_tests --local_test_jobs=4
+```
+
+Use `//:bracket_test` for `[`. Each target depends on one standalone command
+and its fixtures. The tests inherit the pinned reference paths from Nix.
+Only a [list of deterministic commands](../bazel/tests.bzl) reuses results.
+Tests involving live processes, accounts, clocks and other host state rerun.
+The independent unfiltered check still audits coverage, runs the original
+GNU and uutils suites and verifies the complete set of known differences.
+
 For `uptime -s` and `uptime --since`, lutils must print the exact UTC boot
 time from Linux `/proc/stat`. CI also runs procps, which can report the
 following second. It logs that case and rejects any other discrepancy.
