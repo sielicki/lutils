@@ -1,8 +1,11 @@
 load("@lean_index//:graph.bzl", "APPLETS", "MODULES")
 load("@lean_packages//:graph.bzl", LIBRARIES = "MODULES")
 load("//bazel:lean.bzl", "lutils_binaries")
+load("//bazel:mutations.bzl", "encoding_mutations")
 load("//bazel:tests.bzl", "applet_tests")
 
 lutils_binaries(MODULES, LIBRARIES, APPLETS)
 
 applet_tests(APPLETS)
+
+encoding_mutations(MODULES, APPLETS)

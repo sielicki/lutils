@@ -99,7 +99,7 @@ _lean_module = rule(
 
 def _binary(ctx):
     dep = ctx.attr.module[LeanInfo]
-    stem = "Entry" + ctx.attr.tag
+    stem = "Entry" + ctx.attr.tag + ctx.attr.variant
     src = ctx.actions.declare_file("entry/" + stem + ".lean")
     ctx.actions.write(src, """import {module}
 open Lutils
@@ -107,7 +107,8 @@ def main (args : List String) : IO UInt32 :=
   AppletSpec.run (α := {tag}) (AppletSpec.name (α := {tag})) args
 """.format(module = ctx.attr.module.label.name, tag = ctx.attr.tag))
     _, main = _compile(ctx, src, stem, [dep.imports])
-    exe = ctx.actions.declare_file("bin/" + ctx.attr.command)
+    directory = "mutants/" + ctx.attr.variant if ctx.attr.variant else "bin"
+    exe = ctx.actions.declare_file(directory + "/" + ctx.attr.command)
     objects = depset([main], transitive = [dep.objects])
     _run(ctx, ctx.file._leanc, "LeanLink", [
         "-o", exe.path, "-Wl,--gc-sections", "-Wl,-s",
@@ -121,6 +122,7 @@ _lean_binary = rule(
         "module": attr.label(providers = [LeanInfo]),
         "tag": attr.string(),
         "command": attr.string(),
+        "variant": attr.string(),
     }),
 )
 
@@ -158,3 +160,55 @@ def lutils_binaries(modules, libraries, applets):
         )
         commands.append(":" + target)
     native.filegroup(name = "applets", srcs = commands, visibility = ["//visibility:public"])
+
+def _mutant_src_impl(ctx):
+    out = ctx.actions.declare_file("mutants/" + ctx.label.name + ".lean")
+    ctx.actions.expand_template(
+        template = ctx.file.src,
+        output = out,
+        substitutions = ctx.attr.changes,
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+_mutant_src = rule(
+    implementation = _mutant_src_impl,
+    attrs = {
+        "src": attr.label(allow_single_file = [".lean"]),
+        "changes": attr.string_dict(),
+    },
+)
+
+def lean_mutant(name, modules, applets, command, module, before, after):
+    """Recompile an applet and one direct import under unique test-only module names."""
+    root, tag = applets[command]
+    if module not in modules[root][0] or not before or before == after:
+        fail("Expected one edit in a direct dependency of " + root)
+    prefix = "Mutants." + name + "."
+    for original in [module, root]:
+        imports, split, posix = modules[original]
+        target = prefix + original
+        changes = {before: after} if original == module else {
+            "import " + module: "import " + prefix + module,
+        }
+        _mutant_src(
+            name = target + "_source",
+            src = original.replace(".", "/") + ".lean",
+            changes = changes,
+            testonly = True,
+        )
+        _lean_module(
+            name = target,
+            src = ":" + target + "_source",
+            deps = [":" + (prefix + dep if dep == module else dep) for dep in imports],
+            native_objects = [":posix_objects"] if posix else [],
+            split = split,
+            testonly = True,
+        )
+    _lean_binary(
+        name = name,
+        module = ":" + prefix + root,
+        tag = tag,
+        command = command,
+        variant = name,
+        testonly = True,
+    )

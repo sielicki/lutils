@@ -35,6 +35,23 @@ For `uptime -s` and `uptime --since`, lutils must print the exact UTC boot
 time from Linux `/proc/stat`. CI also runs procps, which can report the
 following second. It logs that case and rejects any other discrepancy.
 
+### Source mutation checks
+
+```sh
+nix develop --command bazel test //:basenc_mutation --test_output=all
+nix develop --command bazel test //:mutation_tests --test_output=all
+```
+
+Bazel compiles [eight deliberate edits](../bazel/mutations.bzl) to the
+shared encoding command in separate test-only targets. Each variant reuses
+the unchanged dependencies. The release binaries and sources stay untouched.
+Each test first requires its regular binary to pass the entire reference
+matrix with no known differences. It then reports the first case to detect
+each variant or fails if any survive. A timeout, crash or broken reference
+fails the check. The score covers only these named edits.
+
+### Adding reference cases
+
 To expand a command's reference coverage, add `tests/command_cases/NAME.py`
 (use `bracket.py` for `[`). Define a nonempty `CASES` list of `corpus.Case`
 objects. The loader adds these after baseline selection, so a new test
