@@ -44,5 +44,8 @@ with tempfile.TemporaryDirectory() as work:
     result = install(applet, "alias")
     assert result.returncode == 1 and not result.stdout and result.stderr, result
     assert (root / "alias").is_symlink()
+    result = subprocess.run([*applet, "-s", "--strip-program=false", "source", "failed"],
+                            cwd=root, capture_output=True, timeout=10)
+    assert result.returncode == 1 and not (root / "failed").exists(), result
     assert partial.read_bytes() == data[:4096]
     assert stat.S_IMODE(partial.stat().st_mode) == 0o600

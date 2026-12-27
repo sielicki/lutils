@@ -5,6 +5,12 @@ from corpus import Case
 
 
 CASES = [
+    Case("gnu", "install", "emacsql-mode", ("-m=755", "-D", "source", "bin/tool"),
+         files=(("source", b"sql"),)),
+    Case("gnu", "install", "strip-program",
+         ("-Dsm755", "--strip-program=./strip-fixture", "src", "bin/tool"),
+         files=(("src", b"before"), ("strip-fixture", b'#!/bin/sh\nprintf after > "$1"\n')),
+         modes=(("strip-fixture", 0o755),)),
     Case("gnu", "install", "bootstrap-yacc", ("-Dm", "444", "liby.a", "out/lib/liby.a"),
          files=(("liby.a", b"lib"),)),
     Case("gnu", "install", "desktop-hook", ("-D", "-m", "444", "-t", "share/apps", "a", "b"),
