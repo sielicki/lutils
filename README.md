@@ -617,7 +617,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `selinuxenabled` | No | — |
 | BusyBox | `sendmail` | No | — |
 | BusyBox | `seq` | Yes | GNU suite; uutils cases; GNU/uutils corpus; FreeBSD case |
-| BusyBox | `sestatus` | No | — |
+| BusyBox | `sestatus` | Yes | Behavior cases |
 | BusyBox | `setarch` | No | — |
 | BusyBox | `setconsole` | No | — |
 | BusyBox | `setenforce` | No | — |
