@@ -50,10 +50,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
     outside = root / "outside"
     (work / "nested").mkdir()
+    for name in ["flat", "nested/file", "nested/" + "n" * 100, "other"]:
+        (work / name).write_bytes(b"keep")
     (work / "alias").symlink_to(outside)
     before = set(root.rglob("*"))
     for name in ["../outside", str(outside), ".", "..", "./flat", "nested/file",
-                 "nested/" + "n" * 100, "hidden\0tail", "control\n", "alias", "hello.txt"]:
+                 "nested/" + "n" * 100, "nested/../../outside", "alias/file", "hidden\0tail", "control\n", "alias", "hello.txt"]:
         extract(applet, work, "-", data=archive(name, b"replacement"), status=1)
     for kind in [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.DIRTYPE]:
         extract(applet, work, "-", data=archive("other", b"", kind=kind), status=1)
@@ -62,3 +64,80 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (work / "alias").is_symlink() and not outside.exists()
     assert (work / "hello.txt").read_bytes() == b"hello\n"
     assert stat.S_IMODE((work / "hello.txt").stat().st_mode) == 0o640
+    for name in ["flat", "nested/file", "nested/" + "n" * 100, "other"]:
+        assert (work / name).read_bytes() == b"keep"
+
+    outside.mkdir()
+    extract(applet, work, "-", data=archive("alias/escaped"), status=1)
+    assert not (outside / "escaped").exists()
+
+    # Successful extraction into new directories, including USTAR prefixes.
+    for name in ["./plain", "tree/file", "tree/" + "n" * 100]:
+        extract(applet, work, "-", data=archive(name, binary))
+        assert (work / name).read_bytes() == binary
+
+    def source_archive(fmt, compression=""):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:" + compression, format=fmt) as out:
+            src = tarfile.TarInfo("src/")
+            src.type = tarfile.DIRTYPE
+            src.mode = 0o555
+            src.mtime = 42
+            out.addfile(src)
+            name = "src/" + "x" * 132
+            item = tarfile.TarInfo(name)
+            item.mode = 0o751
+            item.mtime = 1000
+            item.size = len(binary)
+            out.addfile(item, io.BytesIO(binary))
+            for path, kind, target in [
+                ("src/sym", tarfile.SYMTYPE, "x" * 132),
+                ("src/hard", tarfile.LNKTYPE, name),
+            ]:
+                info = tarfile.TarInfo(path)
+                info.type, info.linkname = kind, target
+                out.addfile(info)
+        return buf.getvalue()
+
+    for fmt in [tarfile.PAX_FORMAT, tarfile.GNU_FORMAT]:
+        for compression in ["", "gz", "bz2", "xz"]:
+            dest = root / f"dir-{fmt}-{compression}"
+            dest.mkdir()
+            data = source_archive(fmt, compression)
+            extract(applet, dest, "-", "--mode=+w", "--warning=no-timestamp", data=data)
+            folder = dest / "src"
+            item = folder / ("x" * 132)
+            assert item.read_bytes() == binary and item.stat().st_mtime == 1000
+            assert stat.S_IMODE(item.stat().st_mode) == 0o751
+            assert (folder / "sym").is_symlink() and (folder / "sym").resolve() == item
+            assert (folder / "hard").samefile(item)
+            assert folder.stat().st_mtime == 42
+            folder.chmod(0o755)
+
+    # No symlink or hard link can escape the archive directory.
+    for link_type in [tarfile.SYMTYPE, tarfile.LNKTYPE]:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as out:
+            link = tarfile.TarInfo("bad")
+            link.type, link.linkname = link_type, "../outside"
+            out.addfile(link)
+        extract(applet, work, "-", data=buf.getvalue(), status=1)
+        assert not (work / "bad").is_symlink() and not (work / "bad").exists()
+
+    # Compare logical archive contents, independent of tar header dialect.
+    incoming = work / "source"
+    incoming.mkdir()
+    (incoming / "grub.cfg").write_bytes(binary)
+    (incoming / "grub.cfg").chmod(0o744)
+    for flags in ["-cf", "-czf", "-cjf", "-cJf", "cf"]:
+        file = work / "created.tar"
+        result = subprocess.run(
+            [*applet, flags, file.name, "-C", "source", "--mtime=@500", "grub.cfg"],
+            cwd=work, capture_output=True, timeout=10,
+        )
+        assert (result.returncode, result.stdout, result.stderr) == (0, b"", b""), result
+        with tarfile.open(file, "r:*") as created:
+            assert created.getnames() == ["grub.cfg"]
+            member = created.getmember("grub.cfg")
+            assert member.mode == 0o744 and member.mtime == 500
+            assert created.extractfile(member).read() == binary

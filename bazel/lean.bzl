@@ -128,6 +128,7 @@ _lean_binary = rule(
 
 def lutils_binaries(modules, libraries, applets):
     """Generate public command targets and private, shared module targets."""
+    _native_objects(name = "tar_objects", srcs = ["native/tar.c"], system = True)
     _native_objects(name = "posix_objects", srcs = ["native/posix.c"], system = True)
     _native_objects(
         name = "unicode_objects",
@@ -137,6 +138,8 @@ def lutils_binaries(modules, libraries, applets):
     for name, (imports, split, posix) in (modules | libraries).items():
         prefix = "" if name in modules else "@lean_packages//:" + name.split(".")[0] + "/"
         objects = [":posix_objects"] if posix else []
+        if name == "Lutils.Tar.Main":
+            objects.append(":tar_objects")
         if name == "UnicodeBasic":
             objects.append(":unicode_objects")
         _lean_module(

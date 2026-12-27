@@ -147,6 +147,21 @@ def family_cases() -> list[Case]:
     add("tar", "extract-files", ["-xf", "archive.tar"],
         reference="tar", files=archive)
 
+    src = io.BytesIO()
+    with tarfile.open(fileobj=src, mode="w", format=tarfile.USTAR_FORMAT) as stream:
+        folder = tarfile.TarInfo("source/")
+        folder.type = tarfile.DIRTYPE
+        folder.mode = 0o755
+        stream.addfile(folder)
+        script = tarfile.TarInfo("source/configure")
+        script.mode = 0o755
+        script.size = 10
+        stream.addfile(script, io.BytesIO(b"#!/bin/sh\n"))
+    add("tar", "stdenv-unpack", ["xf", "-", "--mode=+w", "--warning=no-timestamp"],
+        stdin=src.getvalue(), reference="tar")
+    add("tar", "unpack-subtree", ["-C", "build", "-xf", "src.tar", "source"],
+        files=[("src.tar", src.getvalue())], dirs=["build"], reference="tar")
+
     # These are read-only or local, unprivileged behaviors from other families.
     add("getfacl", "concise-permissions", ["-cp", "input"],
         reference="acl", files=[("input", b"data")])
