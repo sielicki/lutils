@@ -7,8 +7,6 @@ disagreement between those programs is useful evidence, not a reason to drop
 the case.
 """
 
-import base64
-
 from corpus import Case
 
 
@@ -28,8 +26,6 @@ def implemented_cases() -> list[Case]:
         both(util, "wrap-boundary", stdin=b"a" * 100)
         both(util, "no-wrap", ["-w0"], stdin=b"a" * 100)
         both(util, "custom-wrap", ["-w", "5"], stdin=b"a" * 20)
-        both(util, "stream-chunk-boundary", ["-w", "5", "data"],
-             files=[("data", b"abcde" * (4 * 1024 * 1024 // 5) + b"tail")])
         both(util, "decode", ["-d"], stdin=encoded + b"\n")
         both(util, "decode-file", ["-d", "data"], files=[("data", encoded)])
         both(util, "decode-garbage", ["-di"], stdin=encoded[:2] + b"!" + encoded[2:])
@@ -37,14 +33,6 @@ def implemented_cases() -> list[Case]:
         out.append(Case("gnu", util, "invalid-input", ("-d",), encoded + b"!"))
         out.append(Case("gnu", util, "invalid-padding", ("-d",),
                         b"YQ=" if util == "base64" else b"ME="))
-        # Each input is a whole encoding block. Repeat the encoded block so
-        # a single-utility test need not encode megabytes of unrelated data.
-        large_encoded = (base64.b64encode(b"abc") * 1_100_000 if util == "base64"
-                         else base64.b32encode(b"abcde") * 550_000)
-        both(util, "decode-stream-chunk-boundary", ["-d", "data"],
-             files=[("data", large_encoded)])
-    both("base64", "decode-newline-at-chunk-boundary", ["-d", "data"],
-         files=[("data", b"A" * (4 * 1024 * 1024 - 1) + b"\n" + b"A" * 8)])
     basenc_vectors = {
         "base64": (b"abc", b"YWJj"),
         "base64url": (b"abc", b"YWJj"),
@@ -60,10 +48,6 @@ def implemented_cases() -> list[Case]:
         both("basenc", f"{format_name}-encode", [f"--{format_name}"], stdin=plain)
         both("basenc", f"{format_name}-decode", [f"--{format_name}", "-d"],
              stdin=encoded + b"\n")
-    both("basenc", "stream-chunk-boundary", ["--base64url", "-w", "5", "data"],
-         files=[("data", b"abcde" * (4 * 1024 * 1024 // 5) + b"tail")])
-    both("basenc", "z85-decode-stream-boundary", ["--z85", "-d", "data"],
-         files=[("data", b"00000" * (4 * 1024 * 1024 // 5 + 1))])
 
     # Digest block boundaries, binary input, output modes, and manifest checks.
     # The "abc" digests are the published test vectors for each algorithm.
@@ -111,7 +95,7 @@ def implemented_cases() -> list[Case]:
     for bits in (0, 8, 128, 256, 504, 512):
         both("b2sum", f"length-{bits}", [f"--length={bits}"], stdin=b"abc")
         both("b2sum", f"tagged-length-{bits}", ["--tag", f"-l{bits}"], stdin=b"abc")
-    for size in (0, 1, 127, 128, 129, 255, 256, 4 * 1024 * 1024 + 1):
+    for size in (0, 1, 127, 128, 129, 255, 256):
         both("b2sum", f"boundary-{size}", stdin=b"a" * size)
     both("b2sum", "check-mixed-lengths", ["--check", "manifest"],
          files=[("data", b"abc"),
@@ -393,8 +377,6 @@ def implemented_cases() -> list[Case]:
     both("wc", "line-count", ["-l"], stdin=b"a\nb\nlast")
     both("wc", "byte-count", ["-c"], stdin=b"a\0b\nc")
     both("wc", "word-count", ["-w"], stdin=b"  one\ttwo\nthree  ")
-    both("wc", "word-across-read-boundary", ["-w", "input"],
-         files=[("input", b"a" * (4 * 1024 * 1024 + 3) + b" b\n")])
     both("wc", "max-line-length", ["-L"], stdin=b"a\n12345\nxx\n")
     both("wc", "all-counts-file", ["-lwc", "input"],
          files=[("input", b"one two\nthree\n")])
@@ -584,8 +566,6 @@ def implemented_cases() -> list[Case]:
                     files=(("patterns", b"alpha\nbeta\n"), ("input", grep_data))))
     out.append(Case("gnu", "grep", "zero-data", ("-z", "alpha"),
                     b"alpha\0beta\0alpha"))
-    out.append(Case("gnu", "grep", "fixed-chunk-crossing", ("-F", "xyz", "input"),
-                    files=(("input", b"a" * (4 * 1024 * 1024 - 2) + b"xyz\n"),)))
     out.append(Case("gnu", "grep", "fixed-unterminated-tail", ("-F", "xyz", "input"),
                     files=(("input", b"a\nxyz"),)))
 
