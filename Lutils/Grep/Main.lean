@@ -491,7 +491,11 @@ private partial def grepSearch (prog : String) (opts : GrepOptions)
           stack := resolved :: parents
         let mut result : GrepResult := {}
         for child in ← path.readDir do
-          let hit ← grepSearch prog opts child.path false stack
+          -- FilePath.join unconditionally inserts a separator, including
+          -- when a user supplied one at the end of the directory name.
+          let next : System.FilePath := if name.endsWith "/" then
+            name ++ child.fileName else child.path
+          let hit ← grepSearch prog opts next false stack
           result := { found := result.found || hit.found, hadError := result.hadError || hit.hadError }
           if hit.found && opts.quiet then break
         return result
