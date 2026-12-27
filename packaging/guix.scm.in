@@ -27,8 +27,8 @@
              (use-modules (guix build utils))
              (mkdir-p #$output)
              (setenv "PATH" (string-append #$zstd:bin "/bin"))
-             (invoke #$(file-append tar "/bin/tar") "--zstd" "--strip-components=1"
-                     "-xf" #$source "-C" #$output)
+             (invoke #$(file-append tar "/bin/tar") "--zstd" "-xf" #$source)
+             (copy-recursively "usr" #$output)
              (invoke (string-append #$output "/libexec/lutils/true")))))
   (home-page "https://github.com/sielicki/lutils")
   (synopsis "Standalone Unix utilities written in Lean")

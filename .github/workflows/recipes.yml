@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - 'packaging/**'
+      - 'scripts/release-bundle.sh'
+      - 'tests/check-recipe.scm'
       - 'tests/recipes.sh'
       - '.github/workflows/recipes.yml'
 permissions:
@@ -17,8 +19,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check Arch, Gentoo and RPM repackaging
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Check Arch, Gentoo, Guix and RPM repackaging
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends rpm zstd
-          bash tests/recipes.sh
+          nix shell --inputs-from . nixpkgs#guix --command bash tests/recipes.sh
