@@ -428,7 +428,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `getenforce` | Yes | Behavior cases |
 | BusyBox | `getfattr` | No | — |
 | BusyBox | `getopt` | Yes | Behavior cases |
-| BusyBox | `getsebool` | No | — |
+| BusyBox | `getsebool` | Yes | Behavior cases |
 | BusyBox | `getty` | No | — |
 | BusyBox | `grep` | Yes | GNU corpus |
 | BusyBox | `groups` | Yes | Basic case |
