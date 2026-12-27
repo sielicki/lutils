@@ -14,18 +14,22 @@ inductive Compression where
 
 namespace Compression
 
-/-- Decode or encode exactly one layer. Errors leave the caller's output untouched. -/
-def transform (codec : Compression) (data : ByteArray) (encode : Bool) : Except String ByteArray :=
-  match codec with
-  | .raw => .ok data
-  | .gzip => if encode then gzipEncode data else gzipDecode data
-  | .bzip2 => if encode then bzip2Encode data else bzip2Decode data
-  | .xz => if encode then xzEncode data else xzDecode data
-  | .zstd => if encode then zstdEncode data else zstdDecode data
-  | .lzma => if encode then lzmaEncode data else lzmaDecode data
+/-- Decode exactly one layer. The caller decides when to publish the result. -/
+def decode : Compression → ByteArray → Except String ByteArray
+  | .raw => Except.ok
+  | .gzip => gzipDecode
+  | .bzip2 => bzip2Decode
+  | .xz => xzDecode
+  | .zstd => zstdDecode
+  | .lzma => lzmaDecode
 
-def apply (codec : Compression) (data : ByteArray) (encode : Bool) : IO ByteArray :=
-  IO.ofExcept (transform codec data encode)
+def encode : Compression → ByteArray → Except String ByteArray
+  | .raw => Except.ok
+  | .gzip => gzipEncode
+  | .bzip2 => bzip2Encode
+  | .xz => xzEncode
+  | .zstd => zstdEncode
+  | .lzma => lzmaEncode
 
 def detect (data : ByteArray) : Compression :=
   let magic := (data.extract 0 6).toList

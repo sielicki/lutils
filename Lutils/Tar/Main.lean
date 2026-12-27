@@ -291,7 +291,7 @@ def runTar : Applet := fun prog args => do
       else
         let bytes ← if opts.archive == "-" then readStdinBytes else IO.FS.readBinFile file
         let codec := if opts.codec == .raw then Compression.detect bytes else opts.codec
-        let data ← codec.apply bytes false
+        let data ← IO.ofExcept (codec.decode bytes)
         readTar opts data
     finally
       if opts.directory.isSome then IO.Process.setCurrentDir cwd

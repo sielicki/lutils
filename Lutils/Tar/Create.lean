@@ -140,6 +140,6 @@ def create (opts : Options) : IO ByteArray := do
     data ← addEntry opts name data
   data := data ++ zeroes 1024
   data := data ++ padding data.size 10240
-  opts.codec.apply data true
+  IO.ofExcept (opts.codec.encode data)
 
 end Lutils.Tar

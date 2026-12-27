@@ -55,7 +55,7 @@ private theorem select_codec (part : String) (parts : Parts) (name : String)
 private def visit (part : String) (parts : Parts) (name : String) (payload : ByteArray) :
     Except String Parts := do
   let some codec ← select part parts name payload | return { parts with version := true }
-  return { parts with archive := some (← codec.transform payload false) }
+  return { parts with archive := some (← codec.decode payload) }
 
 /-- Once an archive has been decoded, later members either leave it intact
 or report a duplicate, even if they use a different compression format. -/

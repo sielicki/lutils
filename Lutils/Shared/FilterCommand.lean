@@ -58,12 +58,12 @@ def parseCommand (action : Action) (args : List String) : Except String FilterPl
 private def decodeInput (codec : Compression) (path : String) (data : ByteArray) :
     Except String ByteArray :=
   if codec != .lzma && detect data != codec then .error s!"{path}: invalid compressed input"
-  else codec.transform data false
+  else codec.decode data
 
 def FilterMode.output (mode : FilterMode) (codec : Compression) (path : String) (data : ByteArray) :
     Except String (Option ByteArray) :=
   match mode with
-  | .encode => some <$> codec.transform data true
+  | .encode => some <$> codec.encode data
   | .decode => some <$> decodeInput codec path data
   | .test => (fun _ => none) <$> decodeInput codec path data
 
