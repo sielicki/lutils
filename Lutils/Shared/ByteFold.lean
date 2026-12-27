@@ -31,6 +31,21 @@ theorem foldBytes_eq_foldl {α : Type} (step : α → UInt8 → α) (acc : α) (
     foldBytes step acc bytes = bytes.data.toList.foldl step acc := by
   simpa [foldBytes] using foldBytesFrom_eq_drop step bytes acc 0
 
+/-- An invariant can depend on both the accumulator and the number of bytes consumed. -/
+theorem foldBytes_invariant {α : Type} (step : α → UInt8 → α) (acc : α) (bytes : ByteArray)
+    (inv : Nat → α → Prop) (init : inv 0 acc)
+    (preserve : ∀ n s b, inv n s → inv (n + 1) (step s b)) :
+    inv bytes.size (foldBytes step acc bytes) := by
+  have aux (xs : List UInt8) (n : Nat) (s : α) (h : inv n s) :
+      inv (n + xs.length) (xs.foldl step s) := by
+    induction xs generalizing n s with
+    | nil => exact h
+    | cons b bs ih =>
+      rw [List.foldl_cons, List.length_cons, ← Nat.add_assoc, Nat.add_right_comm n bs.length 1]
+      exact ih (n + 1) _ (preserve n s b h)
+  rw [foldBytes_eq_foldl]
+  simpa using aux bytes.data.toList 0 acc init
+
 theorem foldBytes_append {α : Type} (step : α → UInt8 → α) (acc : α) (a b : ByteArray) :
     foldBytes step acc (a ++ b) = foldBytes step (foldBytes step acc a) b := by
   simp only [foldBytes_eq_foldl, ByteArray.toList_data_append, List.foldl_append]
