@@ -28,4 +28,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert subprocess.run([directory / "true", "false"], timeout=10).returncode == 0
     assert subprocess.run([directory / "[", "foo", "]"], timeout=10).returncode == 0
 
+# Trace the glibc loader to catch both linked libraries and dlopen on -P.
+# In the C locale a non-UTF-8 prefix must still count towards the byte offset.
+probe = subprocess.run(
+    [directory / "grep", "-Pbo", r"(?<=id=)([a-z]+):\1\b"],
+    input=b"\xffid=abc:abc\nid=abc:xyz\n", capture_output=True, timeout=10,
+    env={**os.environ, "LC_ALL": "C", "LD_DEBUG": "libs"},
+)
+assert (probe.returncode, probe.stdout) == (0, b"4:abc:abc\n"), probe
+assert b"libc.so" in probe.stderr, "expected a glibc loader trace"
+assert b"libpcre" not in probe.stderr, probe.stderr
+print("Verified grep -P byte offsets without loading libpcre")
+
 print(f"Verified {len(commands)} independent executables")
