@@ -116,14 +116,53 @@ def Spec.apply (spec : Spec) (old mask : Nat) (dir : Bool) : Nat :=
   | .numeric bits preserveIds => if dir && preserveIds then bits ||| (old &&& 0o6000) else bits
   | .symbolic actions => actions.foldl (fun mode a => a.apply mode mask dir) old
 
-#guard ((parse "u+x,g=u,o-rwx").toOption.map (·.apply 0o644 0 false)) == some 0o770
-#guard ((parse "a+X").toOption.map (·.apply 0o644 0 false)) == some 0o644
-#guard ((parse "a+X").toOption.map (·.apply 0o644 0 true)) == some 0o755
-#guard ((parse "u=rw+x-w").toOption.map (·.apply 0 0 false)) == some 0o500
-#guard ((parse "+w").toOption.map (·.apply 0o444 0o022 false)) == some 0o644
-#guard ((parse "755").toOption.map (·.apply 0o2700 0 true)) == some 0o2755
-#guard ((parse "00755").toOption.map (·.apply 0o2700 0 true)) == some 0o755
-#guard (parse "u=rg").toOption.isNone
+/-- A sequence of symbolic actions preserves every bit outside all its scopes. -/
+theorem Spec.outside_scope (actions : Array Action) (old mask : Nat) (dir : Bool) (i : Nat)
+    (valid : (0o7777 : Nat).testBit i = true) (outside : ∀ a ∈ actions, a.scope.testBit i = false) :
+    ((Spec.symbolic actions).apply old mask dir).testBit i = old.testBit i := by
+  rw [Spec.apply, ← Array.foldl_toList]
+  have h : ∀ a ∈ actions.toList, a.scope.testBit i = false := by simpa using outside
+  revert h
+  induction actions.toList generalizing old with
+  | nil => exact fun _ => rfl
+  | cons a rest ih =>
+    intro h
+    simp only [List.forall_mem_cons] at h
+    exact (ih (a.apply old mask dir) h.2).trans (a.outside_scope old mask dir i valid h.1)
+
+#guard_proofs Spec.outside_scope
+
+/-- Parse a constant mode once at elaboration. Copies and conditional execute
+remain actions, so they still use each file's permissions at application time. -/
+scoped macro "mode% " raw:str : term => do
+  match parse raw.getString with
+  | .error msg => Lean.Macro.throwErrorAt raw msg
+  | .ok (.numeric bits preserve) => `(Spec.numeric $(Lean.quote bits) $(Lean.quote preserve))
+  | .ok (.symbolic actions) =>
+    let terms ← actions.mapM fun a => do
+      let op ← match a.op with
+        | .add => `(Op.add)
+        | .remove => `(Op.remove)
+        | .assign => `(Op.assign)
+      let perms ← match a.perms with
+        | .copy shift => `(Permissions.copy $(Lean.quote shift))
+        | .literal bits cond => `(Permissions.literal $(Lean.quote bits) $(Lean.quote cond))
+      `(Action.mk $op $(Lean.quote a.scope) $(Lean.quote a.useMask) $perms)
+    `(Spec.symbolic #[$terms,*])
+
+#guard (mode% "u+x,g=u,o-rwx").apply 0o644 0 false == 0o770
+#guard (mode% "u+w,u-s,g-s").apply 0o6555 0 false == 0o755
+#guard (mode% "u=rw+x-w").apply 0 0 false == 0o500
+#guard (mode% "+w").apply 0o444 0o022 false == 0o644
+#guard [false, true].map ((mode% "a+X").apply 0o644 0) == [0o644, 0o755]
+#guard (mode% "g+X").apply 0o601 0 false == 0o611
+#guard [mode% "755", mode% "0755", mode% "00755"].map (·.apply 0o2700 0 true) ==
+  [0o2755, 0o2755, 0o755]
+
+/-- error: invalid permission copy -/
+#guard_msgs in
+example := mode% "u=rg"
+
 #guard (parse "888").toOption.isNone
 #guard (parse "10000").toOption.isNone
 
