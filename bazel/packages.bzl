@@ -1,0 +1,94 @@
+"""Package the native standalone commands without replacing system utilities."""
+
+load("@rules_pkg//pkg:deb.bzl", "pkg_deb")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "pkg_mkdirs")
+load("@rules_pkg//pkg:rpm.bzl", "pkg_rpm")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+_BINDIR = "/usr/libexec/lutils"
+_HOMEPAGE = "https://github.com/sielicki/lutils"
+_SUMMARY = "Standalone Unix utilities written in Lean"
+
+def lutils_packages():
+    """Expose //:deb, //:rpm and their combined //:packages target."""
+    version = native.module_version()
+    release = "1"
+    attrs = pkg_attributes(mode = "0755", user = "root", group = "root")
+    pkg_mkdirs(
+        name = "package_directory",
+        dirs = [_BINDIR],
+        attributes = attrs,
+    )
+    pkg_files(
+        name = "package_commands",
+        srcs = [":applets"],
+        prefix = _BINDIR,
+        attributes = attrs,
+    )
+    payload = [":package_directory", ":package_commands"]
+    pkg_tar(
+        name = "deb_data",
+        srcs = payload,
+        extension = "tar.gz",
+        compression_level = 3,
+        tags = ["manual"],
+    )
+    pkg_deb(
+        name = "deb",
+        package = "lutils",
+        version = version + "-" + release,
+        architecture = select({
+            "@platforms//cpu:x86_64": "amd64",
+            "@platforms//cpu:aarch64": "arm64",
+        }),
+        data = ":deb_data",
+        maintainer = "Nicholas Sielicki <opensource@nslick.com>",
+        homepage = _HOMEPAGE,
+        description = _SUMMARY,
+        section = "utils",
+        depends = ["libc6"],
+        recommends = ["coreutils", "libacl1", "libarchive13t64 | libarchive13"],
+        tags = ["manual"],
+        visibility = ["//visibility:public"],
+    )
+    pkg_rpm(
+        name = "rpm",
+        package_name = "lutils",
+        version = version,
+        release = release,
+        architecture = select({
+            "@platforms//cpu:x86_64": "x86_64",
+            "@platforms//cpu:aarch64": "aarch64",
+        }),
+        srcs = payload,
+        # The project has not declared a distribution license.
+        license = "LicenseRef-Unspecified",
+        summary = _SUMMARY,
+        description = _SUMMARY,
+        url = _HOMEPAGE,
+        source_date_epoch = 946684800,
+        binary_payload_compression = "w3.zstdio",
+        defines = {
+            # leanc already strips each executable. Preserve its exact bytes.
+            "__os_install_post": "%{nil}",
+            "_build_id_links": "none",
+            "_buildhost": "bazel",
+            "use_source_date_epoch_as_buildtime": "1",
+        },
+        tags = ["manual"],
+        visibility = ["//visibility:public"],
+    )
+    native.filegroup(
+        name = "packages",
+        srcs = [":deb", ":rpm"],
+        tags = ["manual"],
+        visibility = ["//visibility:public"],
+    )
+    sh_test(
+        name = "packages_test",
+        srcs = ["tests/packages.sh"],
+        args = ["$(rootpath :deb)", "$(rootpath :rpm)", "$(rootpaths :applets)"],
+        data = [":deb", ":rpm", ":applets"],
+        tags = ["manual", "external", "no-remote-exec"],
+    )
