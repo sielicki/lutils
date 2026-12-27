@@ -676,6 +676,12 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName pri
     reader := next
     if reader.ended then
       if ← binary then
+        -- A binary stop still consumes stdin, allowing a pipe writer to
+        -- finish. Named inputs can simply be closed here.
+        if path == "-" && !atLimit then
+          repeat
+            let chunk ← readPipeChunk
+            if chunk.isEmpty then break
         -- Earlier streamed output is already observable, but the file as
         -- a whole counts as having no matches under -I.
         selected := 0

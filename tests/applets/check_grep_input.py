@@ -5,8 +5,8 @@ import subprocess
 import sys
 
 
-def live_search(command, complete):
-    with subprocess.Popen([*command, "-IF", "--line-buffered", "match"],
+def live_search(command, path, complete):
+    with subprocess.Popen([*command, "-IF", "--line-buffered", "match", path],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as proc:
         try:
@@ -17,10 +17,14 @@ def live_search(command, complete):
                 assert select.select([proc.stdout], [], [], 5)[0], command
                 emitted = proc.stdout.read1(64)
                 assert emitted == b"match\n", (command, emitted)
-            # The incomplete line crosses a short read. Neither its newline
-            # nor EOF will arrive, so detecting the NUL must stop the search.
+            # The incomplete line crosses a short read without a newline.
             proc.stdin.write(b"match" + b"x" * 5000 + b"\0")
             proc.stdin.flush()
+            if path == "-":
+                # grep drains stdin after a binary stop. A named pipe input
+                # instead finishes with its writer still open.
+                proc.stdin.write(b"other\n" * 65536)
+                proc.stdin.close()
             status = proc.wait(timeout=5)
             return status, emitted + proc.stdout.read(), proc.stderr.read()
         finally:
@@ -28,7 +32,8 @@ def live_search(command, complete):
                 proc.kill()
 
 
-for complete in (False, True):
-    expected = live_search(["grep"], complete)
-    actual = live_search([sys.argv[1], "grep"], complete)
-    assert actual == expected, (complete, expected, actual)
+for path in ("-", "/dev/stdin"):
+    for complete in (False, True):
+        expected = live_search(["grep"], path, complete)
+        actual = live_search([sys.argv[1], "grep"], path, complete)
+        assert actual == expected, (path, complete, expected, actual)
