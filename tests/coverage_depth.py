@@ -18,7 +18,8 @@ class Depth:
 
 def input_key(case: Case) -> tuple:
     # Ignore observation settings such as output limits and timing assertions.
-    return case.args, case.stdin, case.files, case.dirs, case.links, case.pwd_suffix
+    return (case.args, case.stdin, case.files, case.dirs, case.links, case.pwd_suffix,
+            case.hardlinks, case.modes, case.mtimes_ns)
 
 
 def summarize(tracked: set[str], corpus: list[Case]) -> dict[str, Depth]:
