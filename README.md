@@ -484,7 +484,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `less` | Yes | Behavior cases |
 | BusyBox | `link` | Yes | GNU/uutils corpus |
 | BusyBox | `linux32` | Yes | Behavior cases |
-| BusyBox | `linux64` | No | — |
+| BusyBox | `linux64` | Yes | Behavior cases |
 | BusyBox | `linuxrc` | No | — |
 | BusyBox | `ln` | Yes | GNU/uutils corpus |
 | BusyBox | `load_policy` | No | — |
