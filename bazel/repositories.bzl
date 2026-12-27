@@ -1,5 +1,7 @@
 """Fetch a native Linux SDK and index the Lean module graph without running Lake."""
 
+load(":index.bzl", "write_index")
+
 def _distribution(ctx):
     if ctx.os.name != "linux" or ctx.os.arch not in ("amd64", "x86_64", "aarch64", "arm64"):
         fail("lutils requires a Linux x86-64 or arm64 build host")
@@ -25,12 +27,6 @@ lean_distribution = repository_rule(
     },
 )
 
-def _index(ctx, roots):
-    result = ctx.execute(["python3", ctx.path(Label("//bazel:index.py"))] + roots)
-    if result.return_code:
-        fail(result.stderr)
-    ctx.file("graph.bzl", result.stdout)
-
 def _packages(ctx):
     for root, (repo, rev, digest) in ctx.attr.packages.items():
         ctx.download_and_extract(
@@ -40,7 +36,7 @@ def _packages(ctx):
             strip_prefix = repo.split("/")[-1] + "-" + rev,
             sha256 = digest,
         )
-    _index(ctx, ctx.attr.packages.keys())
+    write_index(ctx, [ctx.path(root).get_child(root) for root in ctx.attr.packages])
     ctx.file("BUILD.bazel", """
 exports_files(glob(["**/*.lean", "UnicodeBasic/UnicodeCLib/*"]))
 filegroup(
@@ -63,7 +59,7 @@ lean_packages = repository_rule(
 def _local_index(ctx):
     sources = ctx.workspace_root.get_child("Lutils")
     ctx.watch_tree(sources)
-    _index(ctx, [sources])
+    write_index(ctx, [sources], local = True)
     ctx.file("BUILD.bazel", "")
 
 lean_index = repository_rule(implementation = _local_index)
