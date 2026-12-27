@@ -35,6 +35,16 @@ For `uptime -s` and `uptime --since`, lutils must print the exact UTC boot
 time from Linux `/proc/stat`. CI also runs procps, which can report the
 following second. It logs that case and rejects any other discrepancy.
 
+### Nixpkgs hook comparisons
+
+Run `nix develop --command bazel test //:nixpkgs_hooks_test --test_output=all`
+to exercise synthetic directory unpacking, archive copies, shebang rewriting,
+Cargo executable discovery, GCC library selection, strip deduplication and tar
+extraction. The test invokes pinned GNU references and lutils by explicit path
+in separate temporary directories. It checks the resulting trees, selected
+timestamps and the exact files passed to helper commands. It does not run
+package recipes, change PATH or build a Nix system.
+
 ### Source mutation checks
 
 ```sh

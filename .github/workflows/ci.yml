@@ -79,7 +79,7 @@ jobs:
       - name: Test each command in isolation and verify cache reuse
         run: |
           nix develop --command bash -euc '
-            bazel test //:corpus_tests --local_test_jobs=4 --test_output=errors
+            bazel test //:corpus_tests //:nixpkgs_hooks_test --local_test_jobs=4 --test_output=errors
             bazel test //:basenc_test --check_tests_up_to_date --test_output=all
           '
 
