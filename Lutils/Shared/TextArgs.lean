@@ -50,7 +50,8 @@ def parseWidth (args : Args) (fallback : String) : Except String Nat := do
 /-- The option terminator protects every following word, even another terminator. -/
 theorem parseArgs_after_terminator (args flags values : List String) :
     parseArgs ("--" :: args) flags values = .ok { operands := args } := by
-  simp [parseArgs, parseArgs.go]
+  rw [parseArgs, parseArgs.go.eq_def]
+  simp
 
 /-- A leading flag takes precedence even when its spelling also accepts a value.
 The rest parses unchanged, including any error. Flags are stored newest first. -/
@@ -62,8 +63,11 @@ theorem parseArgs_cons_flag (flag : String) (args flags values : List String)
   have go (acc : Args) (rest : List String) :
       parseArgs.go flags values (record acc) rest = record <$> parseArgs.go flags values acc rest := by
     fun_induction parseArgs.go flags values acc rest <;>
-      simp_all [parseArgs.go, record] <;> split <;> grind
-  simpa [parseArgs, parseArgs.go, hterm, hflag, record] using go {} args
+      rw [parseArgs.go.eq_def] <;> simp_all [record] <;> split <;> grind
+  unfold parseArgs
+  rw [parseArgs.go.eq_def]
+  simp [hterm, hflag]
+  exact go {} args
 
 #guard ((parseArgs ["-w8", "a", "--width=4", "--", "-b"] [] ["-w", "--width"]).toOption.map
   (fun a => (a.operands, a.get "-w" "", a.get "--width" ""))) == some (["a", "-b"], "8", "4")
