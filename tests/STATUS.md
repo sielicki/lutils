@@ -1,26 +1,26 @@
 # Utility test status
 
-Generated 2026-12-27 00:25 UTC by [the full conformance report generator](report.py).
+Generated 2026-12-27 01:30 UTC by [the full conformance report generator](report.py).
 
-**3990/4033 checks pass.** 168/168 distinct utilities have tests. 168/168 implemented utilities have tests. The table includes all 172 project and utility rows tracked in the README.
+**4006/4049 checks pass.** 168/168 distinct utilities have tests. 168/168 implemented utilities have tests. The table includes all 172 project and utility rows tracked in the README.
 
-The corpus runs 3988 checks across 2418 configurations when counting each locale separately and combining duplicate inputs across providers. The eight utilities with the most passing checks account for 837/3990 passes (`b2sum` 146, `basename` 122, `tail` 108, `dirname` 97, `wc` 97, `sort` 92, `cat` 91, `uniq` 84).
+The corpus runs 4004 checks across 2426 configurations when counting each locale separately and combining duplicate inputs across providers. The eight utilities with the most passing checks account for 849/4006 passes (`b2sum` 146, `basename` 122, `tail` 108, `dirname` 97, `wc` 97, `basenc` 96, `sort` 92, `cat` 91).
 
 Reference cases run in `C` and `C.UTF-8` unless a case restricts its locales. Literal expectations, imported uutils cases and GNU Perl suites run in `C`.
 
-Corpus results by locale are `C` 1986/2010, `C.UTF-8` 1959/1978.
+Corpus results by locale are `C` 1994/2018, `C.UTF-8` 1967/1986.
 
-GNU and uutils agree on 1533/1550 shared corpus inputs. This comparison uses the two reference binaries directly.
+GNU and uutils agree on 1541/1558 shared corpus inputs. This comparison uses the two reference binaries directly.
 
 The references differ on `mkdir/existing-without-parents` [C], `mkdir/existing-without-parents` [C.UTF-8], `mkdir/parent-is-file` [C], `mkdir/parent-is-file` [C.UTF-8], `nl/empty-separator` [C], `nl/empty-separator` [C.UTF-8], `nl/unnumbered-padding` [C], `nl/unnumbered-padding` [C.UTF-8], `split/empty-file-ignores-stdin` [C], `split/empty-file-ignores-stdin` [C.UTF-8], `stat/multiline-format` [C], `stat/multiline-format` [C.UTF-8], `uname/duplicate-fields` [C], `uname/duplicate-fields` [C.UTF-8], `wc/unicode-character-count` [C], `wc/unicode-display-width` [C], `wc/unicode-word-separator` [C].
 
 The four GNU Perl suites executed 198 named subcases (`basename` 35, `dirname` 22, `head` 63, `seq` 78). They count as four suite checks in the headline.
 
-The curated matrices and per-command modules define 1501 cases across 97 utilities before locale expansion. 62 utilities have only a baseline case in the corpus.
+The curated matrices and per-command modules define 1509 cases across 97 utilities before locale expansion. 62 utilities have only a baseline case in the corpus.
 
 ## Reference corpus depth
 
-Across **168** tracked utilities, the corpus defines **1193** distinct reference inputs and **35** literal inputs.
+Across **168** tracked utilities, the corpus defines **1197** distinct reference inputs and **35** literal inputs.
 
 - No corpus cases **0**
 - Literal expectations only **0**
@@ -193,12 +193,12 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `ls` | 18 | 0 | gnu, uutils |
 | `mv` | 18 | 0 | gnu, uutils |
 | `dirname` | 19 | 9 | gnu, uutils |
-| `basenc` | 20 | 0 | gnu, uutils |
 | `cp` | 20 | 0 | gnu, uutils |
 | `cmp` | 21 | 0 | gnu |
 | `uniq` | 21 | 0 | gnu, uutils |
 | `sort` | 23 | 0 | gnu, uutils |
 | `basename` | 24 | 12 | gnu, uutils |
+| `basenc` | 24 | 0 | gnu, uutils |
 | `cat` | 24 | 2 | gnu, uutils |
 | `wc` | 25 | 0 | gnu, uutils |
 | `tail` | 26 | 4 | gnu, uutils |
@@ -219,7 +219,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | Coreutils  | `base32`     | Yes           | 26/26 | 22/22    | —        | —         | —          | —       | —          | —           | 48/48   | Passing  |
 | Coreutils  | `base64`     | Yes           | 28/28 | 24/24    | —        | —         | —          | —       | —          | —           | 52/52   | Passing  |
 | Coreutils  | `basename`   | Yes           | 48/48 | 48/48    | 12/12    | —         | —          | —       | 13/13      | 1/1         | 122/122 | Passing  |
-| Coreutils  | `basenc`     | Yes           | 40/40 | 40/40    | —        | —         | —          | —       | —          | —           | 80/80   | Passing  |
+| Coreutils  | `basenc`     | Yes           | 48/48 | 48/48    | —        | —         | —          | —       | —          | —           | 96/96   | Passing  |
 | Coreutils  | `cat`        | Yes           | 48/48 | 42/42    | 1/2      | —         | —          | —       | —          | —           | 91/92   | Failing  |
 | Coreutils  | `chgrp`      | Yes           | —     | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
 | Coreutils  | `chmod`      | Yes           | 16/16 | 16/16    | —        | —         | —          | 2/2     | —          | —           | 34/34   | Passing  |
