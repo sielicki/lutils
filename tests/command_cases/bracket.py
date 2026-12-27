@@ -15,3 +15,13 @@ CASES = [
         ("missing-close", ("value",)),
     )
 ]
+
+CASES += [
+    Case("gnu", "[", name, (*args, "]"), files=(("file", b""),),
+         hardlinks=(("hard", "file"),), links=(("link", "hard"),))
+    for name, args in (
+        ("same-file", ("file", "-ef", "link")),
+        ("negated-owner", ("!", "-O", "link")),
+        ("effective-group", ("-G", "link")),
+    )
+]

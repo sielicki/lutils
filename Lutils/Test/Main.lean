@@ -1,7 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- test utility implementation. -/
 import Batteries.Data.Except
+import Lutils.Shared.Accounts
 import Lutils.Shared.Common
+import Lutils.Shared.FileStat
 
 namespace Lutils
 namespace Test
@@ -18,17 +20,36 @@ def FileOp.matches (op : FileOp) (md : IO.FS.Metadata) : Bool :=
   | .nonempty => md.byteSize > 0
   | .present => true
 
+inductive IdentityOp where
+  | owner | group | sameAs (other : String)
+  deriving DecidableEq
+
+def sameFile (a b : FileStat) : Bool :=
+  a.device == b.device && a.inode == b.inode
+
+theorem sameFile_trans (a b c : FileStat) (ab : sameFile a b) (bc : sameFile b c) :
+    sameFile a c := by
+  simp [sameFile] at ab bc ⊢
+  exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
+
+#guard
+  let a : FileStat := ⟨1, 42, 0o100644, 1, 2, 3, 0, 0, 0, none⟩
+  sameFile a { a with links := 2 } && !sameFile a { a with device := 2 } &&
+    !sameFile a { a with inode := 43 }
+
 /-- Only file predicates need to wait for a lookup. Their expected result
 includes any leading negations, even when the lookup fails. -/
 inductive Predicate where
   | value (result : Bool)
   | file (op : FileOp) (path : String) (expected : Bool)
+  | identity (op : IdentityOp) (path : String) (expected : Bool)
   | newer (left right : String) (expected : Bool)
   deriving DecidableEq
 
 def Predicate.negate : Predicate → Predicate
   | .value b => .value (!b)
   | .file op path b => .file op path (!b)
+  | .identity op path b => .identity op path (!b)
   | .newer a b expected => .newer a b (!expected)
 
 private def unary (op s : String) : Except String Predicate :=
@@ -40,6 +61,8 @@ private def unary (op s : String) : Except String Predicate :=
   | "-f" => .ok (.file .regular s true)
   | "-h" | "-L" => .ok (.file .symlink s true)
   | "-s" => .ok (.file .nonempty s true)
+  | "-O" => .ok (.identity .owner s true)
+  | "-G" => .ok (.identity .group s true)
   | _ => .error s!"unknown predicate: '{op}'"
 
 private def intRelation? : String → Option (Int → Int → Bool)
@@ -57,6 +80,7 @@ private def threeArgs (a op b : String) : Except String Predicate := do
   | "!=" => return .value (a != b)
   | "-nt" => return .newer a b true
   | "-ot" => return .newer b a true
+  | "-ef" => return .identity (.sameAs b) a true
   | _ =>
     -- With a binary operator the leading `!` is an operand.
     let rel := intRelation? op
@@ -91,6 +115,10 @@ theorem double_negation (a op b : String) (rest : List String) :
 #guard evaluate ["!", "-z", "abc"] = .ok (.value true)
 #guard evaluate ["!", "-L", "broken"] = .ok (.file .symlink "broken" false)
 #guard evaluate ["!", "-nt", "old"] = .ok (.newer "!" "old" true)
+#guard evaluate ["!", "-ef", "link"] = .ok (.identity (.sameAs "link") "!" true)
+#guard evaluate ["!", "a", "-ef", "b"] = .ok (.identity (.sameAs "b") "a" false)
+#guard evaluate ["!", "-O", "file"] = .ok (.identity .owner "file" false)
+#guard evaluate ["-G", "file"] = .ok (.identity .group "file" true)
 #guard evaluate ["!", "new", "-ot", "old"] = .ok (.newer "old" "new" false)
 #guard evaluate ["-8", "-gt", "-7"] = .ok (.value false)
 #guard evaluate ["!", "-Q", "x"] = .error "unknown predicate: '-Q'"
@@ -103,9 +131,21 @@ private def isNewerFile (a b : System.FilePath) : IO Bool := do
   let .ok rhs ← b.metadata.toBaseIO | return true
   return compare lhs.modified rhs.modified == .gt
 
+-- Follow links for all three operators. Missing targets never match,
+-- even when both operands are the same dangling link.
+private def checkIdentity (op : IdentityOp) (path : String) : IO Bool := do
+  let .ok info ← (FileStat.read path true).toBaseIO | return false
+  match op with
+  | .owner => return info.uid == (← Posix.effectiveUid).toNat
+  | .group => return info.gid == (← Posix.effectiveGid).toNat
+  | .sameAs other =>
+    let .ok rhs ← (FileStat.read other true).toBaseIO | return false
+    return sameFile info rhs
+
 def Predicate.run : Predicate → IO Bool
   | .value b => pure b
   | .newer a b expected => do return (← isNewerFile a b) == expected
+  | .identity op path expected => do return (← checkIdentity op path) == expected
   | .file op s expected => do
     let path : System.FilePath := s
     let .ok md ← (if op = .symlink then path.symlinkMetadata else path.metadata).toBaseIO
@@ -114,8 +154,8 @@ def Predicate.run : Predicate → IO Bool
 
 end Test
 
-/-- `test [EXPRESSION]` supports strings, integers, and file predicates including
-`test FILE1 -nt FILE2` and `test FILE1 -ot FILE2` for modification times. -/
+/-- Evaluate string, integer and file predicates, including modification times,
+file identity and ownership by the effective user or group. -/
 def runTest : Applet := fun prog args => do
   match Test.evaluate args with
   | .ok predicate => return if ← predicate.run then exitOk else exitFail

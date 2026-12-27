@@ -17,10 +17,6 @@ cut/nul-field-delimiter [C.UTF-8] stdout
 cut/nul-field-delimiter [C] stdout
 cut/nul-overlap [C.UTF-8] stdout
 cut/nul-overlap [C] stdout
-fold/columns-spaces [C.UTF-8] status,stdout,stderr
-fold/columns-spaces [C] status,stdout,stderr
-fold/wide-spaces [C.UTF-8] status,stdout,stderr
-fold/wide-spaces [C] status,stderr
 head/verbose-nul [C.UTF-8] status,stderr
 head/verbose-nul [C] status,stderr
 readlink/canonical-chain-missing-leaf [C.UTF-8] status,stdout,stderr
