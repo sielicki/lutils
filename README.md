@@ -446,7 +446,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `hostname` | Yes | Behavior cases |
 | BusyBox | `httpd` | No | — |
 | BusyBox | `hush` | No | — |
-| BusyBox | `hwclock` | No | — |
+| BusyBox | `hwclock` | Yes | Behavior cases |
 | BusyBox | `i2cdetect` | No | — |
 | BusyBox | `i2cdump` | No | — |
 | BusyBox | `i2cget` | No | — |
