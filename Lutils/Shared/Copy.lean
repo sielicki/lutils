@@ -1,9 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Shared copy operations. -/
 import Lutils.Shared.Common
+import Lutils.Shared.CopyFile
+import Lutils.Shared.Filesystem
 import Lutils.Shared.Path
 import Lutils.Shared.PathQuote
 import Lutils.Shared.Remove
+import Lutils.Shared.ProofGuard
 import Std.Data.HashMap
 
 namespace Lutils
@@ -75,15 +78,53 @@ private inductive CopyTarget where
   | other
   deriving BEq, Inhabited
 
-@[extern "lu_copy_target"] private opaque inspectCopyTarget
-    (input output : @& IO.FS.Handle) (update : Bool) : IO CopyTarget
+/-- Reject aliases before checking freshness, even with -u or -i. -/
+private def inspectCopyTarget (src dst : CopyFile.Stat) (update : Bool) : CopyTarget :=
+  if src.device == dst.device && src.inode == dst.inode then .sameFile
+  else if update && (src.modified < dst.modified ||
+      (src.modified == dst.modified && src.modifiedNs <= dst.modifiedNs)) then .current
+  else if dst.regular then .regular
+  else .other
 
-/-- Keep constructor order in sync with the mode argument to cp_finish_fd. -/
+private theorem inspectCopyTarget_alias (src dst : CopyFile.Stat) (update : Bool)
+    (device : src.device = dst.device) (inode : src.inode = dst.inode) :
+    inspectCopyTarget src dst update = .sameFile := by
+  simp [inspectCopyTarget, device, inode]
+
+#guard (let src : CopyFile.Stat := ⟨1, 2, 1, 0o644, 0, 0, 0, 0, -1, 500, true, false⟩
+        let dst := { src with inode := 3 }
+        inspectCopyTarget src dst true == .current &&
+          inspectCopyTarget src { dst with modifiedNs := 499 } true == .regular &&
+          inspectCopyTarget src { dst with modified := 0, modifiedNs := 0 } true == .current)
+
 inductive CopyMode where
   | masked -- Source permissions filtered by umask.
   | preserve
   | defaults -- --no-preserve=mode uses ordinary creation permissions.
   deriving BEq, Inhabited
+
+/-- Preservation bypasses umask, but set-ID bits require matching user and group. -/
+def CopyMode.permissions (mode : CopyMode) (source mask : Nat) (directory sameOwner : Bool) : Nat :=
+  let bits := match mode with
+    | .preserve => source &&& 0o7777
+    | .masked => source &&& 0o777 &&& (0o777 ^^^ mask)
+    | .defaults => (if directory then 0o777 else 0o666) &&& (0o777 ^^^ mask)
+  if sameOwner then bits else bits &&& 0o1777
+
+theorem CopyMode.permissions_changed_owner (mode : CopyMode) (source mask : Nat)
+    (directory : Bool) :
+    (mode.permissions source mask directory false).testBit 11 = false ∧
+    (mode.permissions source mask directory false).testBit 10 = false := by
+  have uid : (0o1777 : Nat).testBit 11 = false := by decide
+  have gid : (0o1777 : Nat).testBit 10 = false := by decide
+  simp [CopyMode.permissions, uid, gid]
+
+#guard_proofs CopyMode.permissions_changed_owner
+
+#guard CopyMode.permissions .preserve 0o7755 0o077 false false == 0o1755
+#guard CopyMode.permissions .masked 0o7755 0o077 false true == 0o700
+#guard CopyMode.permissions .defaults 0o700 0o022 false true == 0o644
+#guard CopyMode.permissions .defaults 0o700 0o022 true true == 0o755
 
 /-- The hard-link table spans all operands in a single cp invocation. -/
 structure CopyAttributes where
@@ -95,30 +136,21 @@ structure CopyAttributes where
   cloneAuto : Bool := false
   verbose : Bool := false
 
-private opaque CopyStatImpl : NonemptyType.{0}
-private def CopyStat := CopyStatImpl.type
-private instance : Nonempty CopyStat := CopyStatImpl.property
+private def finishCopy (src : CopyFile.Stat) (fd : UInt32) (created : Bool)
+    (attrs : CopyAttributes) : IO Unit := do
+  let mut dst ← CopyFile.stat fd
+  unless dst.regular || dst.directory do return
+  let sameOwner := fun (other : CopyFile.Stat) => src.uid == other.uid && src.gid == other.gid
+  if attrs.owner && !sameOwner dst then
+    src.applyOwner (.inl fd)
+    -- An unprivileged chown may leave the old owner in place.
+    dst ← CopyFile.stat fd
+  if created || attrs.mode == .preserve then
+    let mask ← if attrs.mode == .preserve then pure 0 else Filesystem.currentMask
+    let bits := attrs.mode.permissions src.mode mask.toNat dst.directory (sameOwner dst)
+    CopyFile.setMode fd bits.toUInt32
+  if attrs.timestamps then src.applyTimes (.inl fd)
 
-@[extern "lu_cp_stat_path"] private opaque copyStatPath (path : @& String)
-    (follow : Bool) : IO CopyStat
-@[extern "lu_cp_stat_handle"] private opaque copyStatHandle
-    (input : @& IO.FS.Handle) : IO CopyStat
-@[extern "lu_cp_key"] private opaque copyKey (source : @& CopyStat) : IO String
-@[extern "lu_cp_create"] private opaque createCopyFile
-    (input : @& IO.FS.Handle) (path : @& String) : IO (Option IO.FS.Handle)
-@[extern "lu_cp_clone"] private opaque tryCopyClone (input output : @& IO.FS.Handle) : IO Bool
-@[extern "lu_cp_finish_file"] private opaque finishCopyFile (source : @& CopyStat)
-    (output : @& IO.FS.Handle) (created : Bool) (mode : CopyMode)
-    (owner timestamps : Bool) : IO Unit
-@[extern "lu_cp_finish_dir"] private opaque finishCopyDir (source : @& CopyStat)
-    (path : @& String) (created : Bool) (mode : CopyMode)
-    (owner timestamps : Bool) : IO Unit
-@[extern "lu_cp_finish_link"] private opaque finishCopyLink (source : @& CopyStat)
-    (path : @& String) (owner timestamps : Bool) : IO Unit
-@[extern "lu_mkdir_mode"] private opaque createCopyDir (path : @& String)
-    (mode : UInt32) (parents : Bool) : IO Unit
-
-@[extern "lu_readlink"] private opaque copyLinkBytes (path : @& String) : IO ByteArray
 @[extern "lu_cp_symlink"] private opaque createCopyLink
     (target : @& ByteArray) (path : @& String) : IO Bool
 @[extern "lu_mv_same_file"] private opaque sameLinkEntry
@@ -173,45 +205,37 @@ private def linkToPrior (prior dst : FilePath) : IO Bool := do
 check the handles we will actually use, including for recursive copies. -/
 private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
     (update : Bool) (attrs : CopyAttributes) : IO UInt32 := do
-  let input ← IO.FS.Handle.mk src .read
-  let source ← copyStatHandle input
-  let key ← if attrs.hardLinks.isSome then copyKey source else pure ""
-  if let some table := attrs.hardLinks then
-    if let some prior := (← table.get)[key]? then
-      return ← copyLinkEntry prog src dst (← src.metadata) policy update attrs.verbose (linkToPrior prior)
-  let opened ← createCopyFile input dst.toString
-  let output ← match opened with
-    | some handle => pure handle
-    | none =>
-        if policy == .noClobber then return exitOk
-        -- Do not create a dangling link's referent when opening in append mode.
-        discard dst.metadata
-        let handle ← IO.FS.Handle.mk dst .append
-        let target ← inspectCopyTarget input handle update
+  CopyFile.withFd (← CopyFile.openInput src.toString false) fun input => do
+    let source ← CopyFile.stat input
+    let key := if attrs.hardLinks.isSome && source.links > 1 then
+      s!"{source.device}:{source.inode}" else ""
+    if let some table := attrs.hardLinks then
+      if let some prior := (← table.get)[key]? then
+        return ← copyLinkEntry prog src dst (← src.metadata) policy update attrs.verbose (linkToPrior prior)
+    let opened ← CopyFile.create dst.toString
+    if opened.isNone && policy == .noClobber then return exitOk
+    let fd ← match opened with
+      | some fd => pure fd
+      | none => CopyFile.openExisting dst.toString
+    CopyFile.withFd fd fun output => do
+      if opened.isNone then
+        let target := inspectCopyTarget (← CopyFile.stat input) (← CopyFile.stat output) update
         if target == .sameFile then
           reportError prog s!"'{src}' and '{dst}' are the same file"
           return exitFail
         if target == .current then return exitOk
         if !(← confirmIf (policy == .interactive) s!"{prog}: overwrite '{dst}'? ") then
           return exitFail
-        if target == .regular then
-          handle.rewind
-          handle.truncate
-        pure handle
-  let cloned ← if attrs.cloneAuto && opened.isSome then tryCopyClone input output else pure false
-  unless cloned do
-    repeat
-      let chunk ← input.read 65536
-      if chunk.isEmpty then break
-      output.write chunk
-    output.flush
-  finishCopyFile source output opened.isSome attrs.mode attrs.owner attrs.timestamps
-  if attrs.verbose then reportCopy prog src dst
-  if !key.isEmpty then
-    if let some table := attrs.hardLinks then
-      let dest ← IO.FS.realPath dst
-      table.modify (·.insert key dest)
-  return exitOk
+        if target == .regular then CopyFile.truncate output
+      let cloned ← if attrs.cloneAuto && opened.isSome then CopyFile.tryClone input output else pure false
+      unless cloned do CopyFile.transfer input output
+      finishCopy source output opened.isSome attrs
+      if attrs.verbose then reportCopy prog src dst
+      if !key.isEmpty then
+        if let some table := attrs.hardLinks then
+          let dest ← IO.FS.realPath dst
+          table.modify (·.insert key dest)
+      return exitOk
 
 partial def copyRecursive (prog : String) (src dst : FilePath)
     (policy : CopyPolicy := .overwrite) (update : Bool := false)
@@ -226,11 +250,12 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
   | .ok md =>
       try
         if md.type == .symlink && links != .reject then
-          let source ← copyStatPath src.toString false
-          let target := (← copyLinkBytes src.toString).push 0
+          let source ← CopyFile.statPath src.toString false
+          let target := (← Filesystem.readLinkBytes src.toString).push 0
           return ← copyLinkEntry prog src dst md policy update attrs.verbose fun path => do
             unless ← createCopyLink target path.toString do return false
-            finishCopyLink source path.toString attrs.owner attrs.timestamps
+            if attrs.owner then source.applyOwner (.inr path.toString)
+            if attrs.timestamps then source.applyTimes (.inr path.toString)
             return true
         if md.type == .file && attrs.linkSource then
           -- A source link shares metadata. Applying copy attributes here would
@@ -260,7 +285,7 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
         if md.type == .dir then
           -- The user's directory operand was handled by the caller. A link at
           -- the computed entry must not redirect a recursive merge elsewhere.
-          let source ← copyStatPath src.toString follow
+          let source ← CopyFile.statPath src.toString follow
           let created ← match ← dst.symlinkMetadata.toBaseIO with
             | .ok dest =>
                 if dest.type != .dir then
@@ -268,7 +293,7 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
                   return exitFail
                 pure false
             | .error (.noFileOrDirectory ..) =>
-                createCopyDir dst.toString 0o700 false
+                Filesystem.createDirMode dst.toString 0o700 false
                 pure true
             | .error e => throw e
           if created && attrs.verbose then reportCopy prog src dst true
@@ -278,7 +303,9 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
               policy update links recursive attrs parents
             if code != exitOk then status := exitFail
           -- Delay restoring read-only modes and timestamps until all children exist.
-          finishCopyDir source dst.toString created attrs.mode attrs.owner attrs.timestamps
+          if created || attrs.mode == .preserve || attrs.owner || attrs.timestamps then
+            CopyFile.withFd (← CopyFile.openDirectory dst.toString) fun fd =>
+              finishCopy source fd created attrs
           return status
         else if md.type == .file then
           copyFile prog src dst policy update attrs
