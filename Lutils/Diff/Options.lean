@@ -74,13 +74,23 @@ def parse (args : List String) : Except String (Options × String × String) := 
   if unified && context then throw "conflicting output style options"
   if labels.length > 2 then throw "multiple output file options"
   let [a, b] := opts.operands | throw "expected two files"
-  let style := if unified then Style.unified else if context then .context else .normal
-  let space := if has "-w" "--ignore-all-space" then Space.remove
+  let style : Style := if unified then .unified else if context then .context else .normal
+  let space : Space := if has "-w" "--ignore-all-space" then .remove
     else if has "-b" "--ignore-space-change" then .collapse
     else if has "-Z" "--ignore-trailing-space" then .trailing else .keep
-  return ({ style, width, labels := labels.reverse, space, ignored, excluded,
-    blanks := has "-B" "--ignore-blank-lines", ignoreCase := has "-i" "--ignore-case",
-    recursive := has "-r" "--recursive", brief := has "-q" "--brief" }, a, b)
+  let options : Options := {
+    style
+    width
+    labels := labels.reverse
+    space
+    ignored
+    excluded
+    blanks := has "-B" "--ignore-blank-lines"
+    ignoreCase := has "-i" "--ignore-case"
+    recursive := has "-r" "--recursive"
+    brief := has "-q" "--brief"
+  }
+  return (options, a, b)
 
 /-- Compare normalized text while keeping original lines for display. -/
 def Options.key (opts : Options) (line : String) : String :=
