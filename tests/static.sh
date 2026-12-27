@@ -29,8 +29,12 @@ if grep -E 'INTERP|NEEDED' "$scratch/elf"; then
     echo "Static applets must not require an ELF loader or dynamic libraries" >&2
     exit 1
 fi
-mkdir "$scratch/empty"
+# Lean seeds its runtime from the kernel random device. Provide that device
+# in an otherwise empty filesystem with no dynamic loader, DSOs or SDK.
+mkdir -p "$scratch/empty/dev"
+sudo mknod -m 444 "$scratch/empty/dev/urandom" c 1 9
+jail=(sudo chroot --userspec="$(id -u):$(id -g)" "$scratch/empty")
 cp bazel-bin/bin/{cat,true,base64} "$scratch/empty/"
-sudo chroot "$scratch/empty" /true
-printf '%s\n' sample | sudo chroot "$scratch/empty" /cat | grep -Fx sample
-printf abc | sudo chroot "$scratch/empty" /base64 | grep -Fx YWJj
+"${jail[@]}" /true
+printf '%s\n' sample | "${jail[@]}" /cat | grep -Fx sample
+printf abc | "${jail[@]}" /base64 | grep -Fx YWJj
