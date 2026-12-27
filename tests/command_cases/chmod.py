@@ -1,10 +1,30 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare octal chmod modes and path handling in private fixture trees."""
+"""Compare permission changes and per-file reports in private fixture trees."""
 
 from command_cases import coreutils
+from corpus import Case
 
 
 CASES = [
+    Case("gnu", "chmod", "reference", ("--reference=src", "dst"),
+         files=(("src", b"source"), ("dst", b"target")), modes=(("src", 0o750), ("dst", 0o640))),
+    Case("gnu", "chmod", "reference-link", ("--reference", "alias", "-v", "--", "-c"),
+         files=(("src", b""),), links=(("alias", "src"),), dirs=("-c",),
+         modes=(("src", 0o750), ("-c", 0o2755))),
+    Case("gnu", "chmod", "missing-reference", ("--reference=missing", "dst"),
+         files=(("dst", b"safe"),), modes=(("dst", 0o640),)),
+    Case("gnu", "chmod", "verbose", ("-v", "600", "dst", "dst"),
+         files=(("dst", b"data"),), modes=(("dst", 0o640),)),
+    Case("gnu", "chmod", "changes", ("-c", "600", "dst", "dst"),
+         files=(("dst", b"data"),), modes=(("dst", 0o640),)),
+    Case("gnu", "chmod", "changes-symbolic", ("--changes", "+x", "dst"),
+         files=(("dst", b"data"),), modes=(("dst", 0o640),)),
+    Case("gnu", "chmod", "verbose-special", ("--verbose", "0755", "don't", "with\ttab"),
+         files=(("don't", b""), ("with\ttab", b"")), modes=(("don't", 0o7644), ("with\ttab", 0o755))),
+    Case("gnu", "chmod", "report-precedence", ("-Rv", "u+x", "tree", "--changes"),
+         files=(("tree/file", b""),), modes=(("tree", 0o755), ("tree/file", 0o640))),
+    Case("gnu", "chmod", "verbose-missing", ("-v", "600", "missing", "dst"),
+         files=(("dst", b"data"),), modes=(("dst", 0o640),)),
     *coreutils("chmod", "enter-source-root", ("+x", "--", "root"), dirs=("root",)),
     *coreutils("chmod", "fixup", ("-R", "u+w,u-s,g-s", "root"),
                files=(("root/dir/file", b"data"), ("outside", b"safe")),

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare test's file time predicates with GNU test in a temporary directory."""
+"""Compare file identity, ownership and timestamps with GNU test."""
 
 import os
 from pathlib import Path
@@ -29,6 +29,13 @@ with tempfile.TemporaryDirectory() as work:
         os.utime(path, ns=(base, base + offset))
     Path(work, "link").symlink_to("old")
     Path(work, "dangling").symlink_to("missing")
+    Path(work, "root").symlink_to("/")
+
+    # The root directory can have a different owner and group from our link.
+    for op in ("-O", "-G"):
+        for path in ("old", "link", "root", "dangling"):
+            check(work, op, path)
+    check(work, "!", "-ef", "!")
 
     for op in ("-nt", "-ot"):
         for left, right in (
