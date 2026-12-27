@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
 import Lutils.Shared.Common
+import Lutils.Shared.ProofGuard
 
 namespace Lutils.Posix
 
@@ -59,7 +60,7 @@ def sessions (args : List String) (history : Bool) : IO (List String) := do
 
 -- After the parser has checked its range, reduce equality at the native
 -- boundary to an equality of naturals. The range hypothesis discharges both.
-local macro "checked_uint32 " n:ident h:ident : tactic =>
+local macro "checked_uint32 " n:term " using " h:ident : tactic =>
   `(tactic| (
     have fits : (Nat.toUInt32 $n).toNat = $n :=
       Nat.mod_eq_of_lt (show $n < 2 ^ 32 by omega)
@@ -82,7 +83,7 @@ theorem parseProcessId_iff (raw : String) (pid : UInt32) :
   | none => simp
   | some n =>
     by_cases h : 0 < n ∧ n ≤ 2147483647
-    · checked_uint32 n h
+    · checked_uint32 n using h
     · simp [h]
       omega
 
@@ -91,8 +92,6 @@ theorem parseProcessId_iff (raw : String) (pid : UInt32) :
 #guard parseProcessId "1" = .ok 1
 #guard parseProcessId "2147483647" = .ok 2147483647
 #guard parseProcessId "2147483648" = .error "invalid PID"
-
-def processId (raw : String) : IO UInt32 := IO.ofExcept (parseProcessId raw)
 
 def priorityValue? (level : String) : Option Int :=
   let raw := if level.startsWith "+" then (level.drop 1).copy else level
@@ -114,10 +113,7 @@ theorem parsePriority_iff (level : String) (shifted : UInt32) :
   | none => simp
   | some n =>
     by_cases h : -20 ≤ n ∧ n ≤ 19
-    · have fits : (n + 20).toNat.toUInt32.toNat = (n + 20).toNat :=
-        Nat.mod_eq_of_lt (show (n + 20).toNat < 2 ^ 32 by omega)
-      simp only [ite_eq_left h, Except.ok.injEq, ← UInt32.toNat_inj, fits, Option.some.injEq]
-      omega
+    · checked_uint32 (n + 20).toNat using h
     · simp [h]
       omega
 
@@ -127,11 +123,6 @@ theorem parsePriority_iff (level : String) (shifted : UInt32) :
 #guard parsePriority "0" = .ok 20
 #guard parsePriority "+19" = .ok 39
 #guard parsePriority "20" = .error "priority out of range"
-
-def priority (level : String) : IO UInt32 := IO.ofExcept (parsePriority level)
-
-def changePriority (pid level : String) : IO Unit := do
-  setPriority (← processId pid) (← priority level)
 
 private def signals : List (String × Nat) :=
   [("HUP", 1), ("INT", 2), ("QUIT", 3), ("KILL", 9), ("PIPE", 13),
@@ -157,39 +148,19 @@ theorem parseSignalNumber_iff (raw : String) (sig : UInt32) :
   | none => simp
   | some n =>
     by_cases h : n ≤ 64
-    · checked_uint32 n h
+    · checked_uint32 n using h
     · simp [h]
       omega
 
-def signalNumber (raw : String) : IO UInt32 := IO.ofExcept (parseSignalNumber raw)
+#guard parseSignalNumber "sigint" = .ok 2
+#guard parseSignalNumber "SIG9" = .ok 9
+#guard parseSignalNumber "0" = .ok 0
+#guard parseSignalNumber "64" = .ok 64
+#guard parseSignalNumber "65" = .error "unknown signal"
+#guard parseSignalNumber "4294967296" = .error "unknown signal"
+#guard parseSignalNumber "SIG" = .error "unknown signal"
 
-inductive SignalRequest where
-  | list
-  | send (signal : UInt32) (targets : List UInt32)
-  deriving DecidableEq
-
-def parseSignalArgs (args : List String) : Except String SignalRequest := do
-  if args == ["-l"] then return .list
-  let (raw, ids) := match args with
-    | "-s" :: name :: ids => (name, ids)
-    | flag :: ids => if flag.startsWith "-" then ((flag.drop 1).copy, ids) else ("TERM", args)
-    | [] => ("TERM", [])
-  if ids.isEmpty then throw "missing process ID"
-  let sig ← parseSignalNumber raw
-  return .send sig (← ids.mapM parseProcessId)
-
-#guard parseSignalArgs ["-l"] = .ok .list
-#guard parseSignalArgs ["-s", "sigint", "7", "2"] = .ok (.send 2 [7, 2])
-#guard parseSignalArgs ["-0", "3"] = .ok (.send 0 [3])
-#guard parseSignalArgs ["-64", "4"] = .ok (.send 64 [4])
-#guard parseSignalArgs ["3", "0"] = .error "invalid PID"
-#guard parseSignalArgs ["-65"] = .error "missing process ID"
-#guard parseSignalArgs ["-4294967296", "3"] = .error "unknown signal"
-
-def signalArgs (args : List String) : IO Unit := do
-  match ← IO.ofExcept (parseSignalArgs args) with
-  | .list => IO.println (" ".intercalate (signals.map Prod.fst))
-  | .send sig pids => for pid in pids do sendSignal pid sig
+#guard_proofs parseProcessId_iff, parsePriority_iff, parseSignalNumber_iff
 
 @[extern "lu_nice"] opaque currentNice : IO String
 @[extern "lu_launch"] private opaque exec (op option : @& String) (args : @& Array String) : IO Unit
