@@ -597,7 +597,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `restorecon` | No | — |
 | BusyBox | `resume` | No | — |
 | BusyBox | `rev` | Yes | Behavior cases |
-| BusyBox | `rfkill` | No | — |
+| BusyBox | `rfkill` | Yes | Behavior cases |
 | BusyBox | `rm` | Yes | GNU/uutils corpus |
 | BusyBox | `rmdir` | Yes | GNU/uutils corpus |
 | BusyBox | `rmmod` | No | — |
