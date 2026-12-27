@@ -53,7 +53,7 @@ private def installOne (prog : String) (mode : UInt32) (preserve verbose : Bool)
     if verbose then IO.println s!"'{src}' -> '{path}'"
     return exitOk
   catch e =>
-    reportFileError prog path e
+    reportFileError prog path.toString e
     return exitFail
 
 def runInstall : Applet := fun prog args => do
