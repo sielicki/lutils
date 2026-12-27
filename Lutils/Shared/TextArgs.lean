@@ -24,9 +24,10 @@ def parseArgs (args flags values : List String) : Except String Args :=
 where
   go (acc : Args) : List String → Except String Args
     | [] => .ok { acc with operands := acc.operands.reverse }
-    | "--" :: rest => .ok { acc with operands := acc.operands.reverse ++ rest }
     | arg :: rest =>
-      if flags.contains arg then
+      if arg == "--" then
+        .ok { acc with operands := acc.operands.reverse ++ rest }
+      else if flags.contains arg then
         go { acc with flags := arg :: acc.flags } rest
       else if values.contains arg then
         match rest with
@@ -61,13 +62,8 @@ theorem parseArgs_cons_flag (flag : String) (args flags values : List String)
   have go (acc : Args) (rest : List String) :
       parseArgs.go flags values (record acc) rest = record <$> parseArgs.go flags values acc rest := by
     fun_induction parseArgs.go flags values acc rest <;>
-      rw [parseArgs.go.eq_def] <;> simp_all [record] <;> grind
-  unfold parseArgs
-  rw [parseArgs.go.eq_def]
-  split
-  · contradiction
-  · simp [hflag]
-    exact go {} args
+      simp_all [parseArgs.go, record] <;> split <;> grind
+  simpa [parseArgs, parseArgs.go, hterm, hflag, record] using go {} args
 
 #guard ((parseArgs ["-w8", "a", "--width=4", "--", "-b"] [] ["-w", "--width"]).toOption.map
   (fun a => (a.operands, a.get "-w" "", a.get "--width" ""))) == some (["a", "-b"], "8", "4")
