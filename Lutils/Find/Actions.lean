@@ -176,13 +176,14 @@ where
 including the remainder of the find expression. -/
 private theorem parseExec_split (args rev rest : List String) (cmd : ExecCommand)
     (h : parseExec.go rev args = .ok (cmd, rest)) :
-    rev.reverse ++ args = match cmd with
+    rev.reverse ++ args = match (generalizing := false) cmd with
       | .single argv => argv ++ (";" :: rest)
       | .batch argv => argv ++ ("{}" :: "+" :: rest) := by
   induction args generalizing rev with
   | nil => cases h
   | cons arg args ih =>
-    rw [parseExec.go] at h
+    rw [parseExec.go.eq_def] at h
+    dsimp only at h
     split at h
     · subst_vars
       split at h <;> cases h <;> rfl
