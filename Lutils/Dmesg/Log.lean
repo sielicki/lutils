@@ -93,8 +93,8 @@ private theorem peel_header (left right : Char) (valid : List Char → Bool)
 
 private theorem no_gt (level : List Char) (ok : digits level = true) : '>' ∉ level := by
   intro h
-  have hd := List.all_eq_true.mp (Bool.and_eq_true.mp ok).2 '>' h
-  exact (by decide : Char.isDigit '>' ≠ true) hd
+  simp only [digits, Bool.and_eq_true, List.all_eq_true] at ok
+  exact (by decide : Char.isDigit '>' ≠ true) (ok.2 '>' h)
 
 /-- Priority stripping alone preserves the entire payload, including any further delimiters. -/
 theorem message_priority (level body : List Char) (accepted : digits level = true) :
@@ -108,8 +108,7 @@ theorem message_notime (level stamp body : List Char) (noBracket : ']' ∉ stamp
   unfold message
   rw [peel_header '<' '>' digits level _ (no_gt level priorityOk) priorityOk]
   change withoutTime ('[' :: (stamp ++ ']' :: ' ' :: body)) = body
-  unfold withoutTime
-  rw [peel_header '[' ']' timestamp stamp _ noBracket stampOk]
+  simp [withoutTime, peel_header '[' ']' timestamp stamp (' ' :: body) noBracket stampOk]
 
 #guard (parse ["--file", "log", "--raw"]).toOption == some (.raw, "log")
 #guard (parse ["--time-format", "notime", "-F", "-"]).toOption == some (.text true, "-")
