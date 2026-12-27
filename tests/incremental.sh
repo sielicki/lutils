@@ -19,14 +19,14 @@ cleanup() {
 trap cleanup EXIT
 
 bazel build //:applets --execution_log_json_file="$scratch/noop.json"
-jq -es 'all(.[]; (.mnemonic | startswith("Lean") | not))' "$scratch/noop.json"
+jq -es 'all(.[]; (.mnemonic | test("^(Lean|Cpp|StdbufLink)") | not))' "$scratch/noop.json"
 bazel-bin/bin/true
 
 # Editor indexes and imports come from the same action as code generation.
 bazel build //:lean_ide --execution_log_json_file="$scratch/ide.json"
 test -s bazel-bin/lib/Lutils/Cat/Main.olean
 test -s bazel-bin/lib/Lutils/Cat/Main.ilean
-jq -es 'all(.[]; .mnemonic | startswith("Lean") | not)' "$scratch/ide.json"
+jq -es 'all(.[]; .mnemonic | test("^(Lean|Cpp|StdbufLink)") | not)' "$scratch/ide.json"
 
 # The helper must be a requested output even on a warm cache. An incidental
 # file left behind by a cold link would otherwise hide a missing dependency.
@@ -45,7 +45,7 @@ bazel-bin/bin/true || status=$?
 test "$status" -eq 1
 jq -rs '.[] | [.mnemonic, .targetLabel] | @tsv' "$scratch/edit.json"
 jq -es '
-  map(select(.mnemonic | startswith("Lean"))) |
+  map(select(.mnemonic | test("^(Lean|Cpp|StdbufLink)"))) |
   any(.[]; .mnemonic == "LeanLink") and
   all(.[]; .targetLabel | endswith("//:true") or endswith("//:Lutils.True.Main"))
 ' "$scratch/edit.json"
@@ -68,7 +68,7 @@ for expected in 7 8; do
   bazel-bin/bin/true || status=$?
   test "$status" -eq "$expected"
   jq -es '
-    map(select(.mnemonic | startswith("Lean"))) |
+    map(select(.mnemonic | test("^(Lean|Cpp|StdbufLink)"))) |
     all(.[]; .targetLabel | endswith("//:true") or endswith("//:Lutils.True.Main")
              or endswith("//:Lutils.True.BuildProbe"))
   ' "$scratch/import.json"
@@ -90,9 +90,9 @@ fi
 sed -i 's/requires a regular file/build graph probe requires a regular file/' "$binding"
 bazel build //:applets --execution_log_json_file="$scratch/native.json"
 jq -es '
-  map(select(.mnemonic | startswith("Lean"))) |
+  map(select(.mnemonic | test("^(Lean|Cpp|StdbufLink)"))) |
   map([.mnemonic, (.targetLabel | split("//:") | last)]) | sort ==
-  [["LeanLink", "shred"], ["LeanObject", "native_shred"]]
+  [["CppCompile", "native_shred"], ["LeanLink", "shred"]]
 ' "$scratch/native.json"
 cp "$scratch/binding" "$binding"
 bazel build //:shred

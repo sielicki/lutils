@@ -29,4 +29,4 @@ printf 'native\n' | bazel-bin/bin/cat | grep -Fx native
 printf 'abc' | bazel-bin/bin/base64 | grep -Fx YWJj
 
 bazel build --config=llvm "${targets[@]}" --execution_log_json_file="$scratch/noop.json"
-jq -es 'all(.[]; .mnemonic | startswith("Lean") | not)' "$scratch/noop.json"
+jq -es 'all(.[]; .mnemonic | test("^(Lean|Cpp|StdbufLink)") | not)' "$scratch/noop.json"
