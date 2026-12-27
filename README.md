@@ -602,7 +602,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `rmdir` | Yes | GNU/uutils corpus |
 | BusyBox | `rmmod` | No | — |
 | BusyBox | `route` | No | — |
-| BusyBox | `rpm` | No | — |
+| BusyBox | `rpm` | Yes | Behavior cases |
 | BusyBox | `rpm2cpio` | Yes | Behavior cases |
 | BusyBox | `rtcwake` | No | — |
 | BusyBox | `run-init` | No | — |
