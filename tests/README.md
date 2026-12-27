@@ -159,8 +159,13 @@ The runner mutates bounded arguments, stdin, or file contents from safe corpus
 seeds. It compares all three programs and applies the same field-by-field rule.
 Saved JSON contains the complete input bytes and can be
 replayed even if generation changes, including the locale used. `--util NAME`
-and `--locale NAME` narrow the seed selection; `--seed` makes the run
-reproducible.
+and `--locale NAME` narrow the seed selection. Use `--seed` to repeat a run.
+
+Add `--minimize` with `--save-dir` to try up to 48 deletions per mismatch
+across stdin and file contents. The original JSON stays available. A smaller
+reproduction also gets a `.min.json` file if it preserves the affected
+fields, all exit statuses and whether GNU and uutils disagreed. The reducer
+keeps arguments and paths fixed and skips timeouts.
 
 Check the harness itself with `python3 -m unittest discover -s tests -p 'test_*.py'`.
 

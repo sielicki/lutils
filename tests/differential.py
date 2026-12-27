@@ -98,6 +98,48 @@ def compare(binary: Path, case: Case) -> tuple[str, tuple | None, tuple | None, 
     return ("pass" if actual == gnu else "lutils mismatch"), gnu, uutils, actual
 
 
+def failure_signature(observation):
+    """Keep the same agreed fields, reference split and exit statuses while shrinking."""
+    result, gnu, uutils, actual = observation
+    if result.endswith("timeout"):
+        return None
+    fields = consensus_gaps(gnu, uutils, actual)
+    if not fields:
+        return None
+    return result, fields, gnu[0], uutils[0], actual[0]
+
+
+def shrink(binary: Path, case: Case, observation, *, budget: int = 48) -> Case:
+    """Try deleting progressively smaller chunks without changing invocation or paths."""
+    signature = failure_signature(observation)
+    if signature is None:
+        return case
+    # One budget for all streams. Always start with the original observation
+    # and only advance to a candidate we have actually reproduced.
+    for index in range(-1, len(case.files)):
+        data = case.stdin if index < 0 else case.files[index][1]
+        size = len(data)
+        while size:
+            offset = 0
+            while offset < len(data):
+                if budget <= 0:
+                    return case
+                smaller = data[:offset] + data[offset + size:]
+                if index < 0:
+                    trial = replace(case, stdin=smaller)
+                else:
+                    files = list(case.files)
+                    files[index] = (files[index][0], smaller)
+                    trial = replace(case, files=tuple(files))
+                budget -= 1
+                if failure_signature(compare(binary, trial)) == signature:
+                    data, case = smaller, trial
+                else:
+                    offset += size
+            size //= 2
+    return case
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
@@ -110,7 +152,11 @@ def main() -> int:
                         help="limit mutation seeds to a locale; repeat to select several")
     parser.add_argument("--save-dir", type=Path, help="write replayable mismatch cases here")
     parser.add_argument("--replay", type=Path, help="run one saved case")
+    parser.add_argument("--minimize", action="store_true",
+                        help="also shrink saved stdin and file mismatches (48 trials each)")
     args = parser.parse_args()
+    if args.minimize and not args.save_dir:
+        parser.error("--minimize requires --save-dir")
     if args.iterations < 1:
         parser.error("iterations must be positive")
     if not SOURCES.is_dir():
@@ -135,7 +181,8 @@ def main() -> int:
     details = []
     shared_mismatches = 0
     for index, case in selected:
-        result, gnu, uutils, actual = compare(binary, case)
+        observation = compare(binary, case)
+        result, gnu, uutils, actual = observation
         totals[result] += 1
         if result != "pass":
             gaps = ()
@@ -152,8 +199,13 @@ def main() -> int:
             if args.save_dir and (gaps or result.endswith("timeout")):
                 args.save_dir.mkdir(parents=True, exist_ok=True)
                 target = args.save_dir / f"seed-{args.seed}-case-{index}-{case.util}.json"
-                target.write_text(json.dumps({"seed": args.seed, "iteration": index,
-                                              "case": encode_case(case)}, indent=2) + "\n")
+                record = {"seed": args.seed, "iteration": index, "case": encode_case(case)}
+                target.write_text(json.dumps(record, indent=2) + "\n")
+                if args.minimize:
+                    reduced = shrink(binary, case, observation)
+                    if reduced != case:
+                        record["case"] = encode_case(reduced)
+                        target.with_suffix(".min.json").write_text(json.dumps(record, indent=2) + "\n")
     print(f"seed {args.seed}: {totals['pass']} passed; "
           f"{totals['lutils mismatch']} lutils mismatches; "
           f"{totals['lutils timeout']} lutils timeouts; "
