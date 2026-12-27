@@ -5,9 +5,11 @@ set -euo pipefail
 export LC_ALL=C
 deb=$1
 rpm_file=$2
-shift 2
+hook=$3
+shift 3
 work="$TEST_TMPDIR"
 prefix=usr/libexec/lutils
+hook_path=$prefix/lib/lutils-stdbuf.so
 case "$(uname -m)" in
     x86_64) deb_arch=amd64 ;;
     aarch64) deb_arch=arm64 ;;
@@ -25,6 +27,7 @@ test -z "$(rpm -qp --scripts "$rpm_file")"
 dpkg-deb -f "$deb" Depends
 rpm -qp --requires "$rpm_file"
 readelf -dW "$@" | awk '/\(NEEDED\)/ {print $NF}' | sort -u
+test "$(readelf -dW "$hook" | awk '/\(NEEDED\)/ {print $NF}')" = '[libc.so.6]'
 dpkg-deb --fsys-tarfile "$deb" | tar --numeric-owner -tvf - | awk '$2 != "0/0" {print; exit 1}'
 rpm -qp --qf '[%{FILEUSERNAME}:%{FILEGROUPNAME}\n]' "$rpm_file" | awk '$0 != "root:root" {print; exit 1}'
 
@@ -43,15 +46,16 @@ for fmt in deb rpm; do
         rpm) license=usr/share/licenses/lutils/LICENSE ;;
     esac
     notice=${license%/*}/LICENSE.unicode
-    { sed "s|^|$prefix/|" "$work/expected"; printf '%s\n' "$license" "$notice"; } |
+    { sed "s|^|$prefix/|" "$work/expected"; printf '%s\n' "$license" "$notice" "$hook_path"; } |
         sort | diff -u - "$work/actual"
-    for file in "$root/$license" "$root/$notice"; do
+    for file in "$root/$license" "$root/$notice" "$root/$hook_path"; do
         test -f "$file"
         test ! -L "$file"
         test "$(stat -c %a "$file")" = 644
     done
     cmp LICENSE "$root/$license"
     cmp LICENSE.unicode "$root/$notice"
+    cmp "$hook" "$root/$hook_path"
     for file in "$@"; do
         target="$root/$prefix/${file##*/}"
         test -f "$target"
@@ -61,5 +65,13 @@ for fmt in deb rpm; do
     done
     "$root/$prefix/[" yes = yes ']'
     test "$("$root/$prefix/cat" --version)" = "cat (lutils) ${version%-*}"
+    # Bypass normal exit flushing. Only unbuffered libc output reaches the pipe.
+    output=$(LD_PRELOAD= "$root/$prefix/stdbuf" -o0 python3 -E -c '
+import ctypes, os, sys
+assert os.path.samefile(os.environ["LD_PRELOAD"], sys.argv[1])
+ctypes.CDLL(None).printf(b"ready")
+os._exit(0)
+' "$root/$hook_path")
+    test "$output" = ready
     echo "Verified $# standalone commands in $fmt $version"
 done

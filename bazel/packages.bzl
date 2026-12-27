@@ -42,7 +42,7 @@ def lutils_packages():
     attrs = pkg_attributes(mode = "0755", user = "root", group = "root")
     pkg_mkdirs(
         name = "package_directory",
-        dirs = [_BINDIR],
+        dirs = [_BINDIR, _BINDIR + "/lib"],
         attributes = attrs,
     )
     pkg_files(
@@ -50,6 +50,12 @@ def lutils_packages():
         srcs = [":applets"],
         prefix = _BINDIR,
         attributes = attrs,
+    )
+    pkg_files(
+        name = "package_stdbuf_hook",
+        srcs = [":stdbuf_hook"],
+        prefix = _BINDIR + "/lib",
+        attributes = pkg_attributes(mode = "0644", user = "root", group = "root"),
     )
     pkg_files(
         name = "deb_license",
@@ -64,7 +70,7 @@ def lutils_packages():
         prefix = "/usr/share/licenses/lutils",
         attributes = pkg_attributes(mode = "0644", user = "root", group = "root", rpm_filetag = "%license"),
     )
-    payload = [":package_directory", ":package_commands"]
+    payload = [":package_directory", ":package_commands", ":package_stdbuf_hook"]
     pkg_tar(
         name = "deb_data",
         srcs = payload + [":deb_license"],
@@ -86,7 +92,7 @@ def lutils_packages():
         description = _SUMMARY,
         section = "utils",
         depends = ["libc6"],
-        recommends = ["coreutils", "libacl1", "libarchive13t64 | libarchive13"],
+        recommends = ["libacl1", "libarchive13t64 | libarchive13"],
         tags = ["manual"],
         visibility = ["//visibility:public"],
     )
@@ -125,7 +131,7 @@ def lutils_packages():
     sh_test(
         name = "packages_test",
         srcs = ["tests/packages.sh"],
-        args = ["$(rootpath :deb)", "$(rootpath :rpm)", "$(rootpaths :applets)"],
-        data = _LICENSES + [":deb", ":rpm", ":applets"],
+        args = ["$(rootpath :deb)", "$(rootpath :rpm)", "$(rootpath :stdbuf_hook)", "$(rootpaths :applets)"],
+        data = _LICENSES + [":deb", ":rpm", ":stdbuf_hook", ":applets"],
         tags = ["manual", "external", "no-remote-exec"],
     )
