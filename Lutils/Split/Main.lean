@@ -40,7 +40,7 @@ def runSplit : Applet := fun prog args => do
     if files.length > 2 || files.any (fun s => s.startsWith "-" && s != "-") then
       throw (IO.userError "expected [FILE [PREFIX]]")
     let stem := (files.drop 1).headD "x"
-    let readChunk ← operandChunkReader (files.headD "-") ⟨64 * 1024, by native_decide⟩
+    let readChunk ← operandChunkReader (files.headD "-") .sixtyFourKiB
     let mut index := 0
     let mut remaining := count
     let mut current : Option IO.FS.Handle := none
