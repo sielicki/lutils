@@ -32,11 +32,13 @@ structure Hunk where
   changed : Bool := false
 
 /-- Both files have the same number of untouched lines between hunks. -/
-def beginHunk (size : Nat) (prev : Position) (a b : Span) : Option Hunk :=
-  if prev.src ≤ a.start ∧ a.start + a.count ≤ size ∧
-      prev.dst + (a.start - prev.src) = b.start then
+private def alignedHunk (prev : Position) (a b : Span) : Option Hunk :=
+  if prev.src ≤ a.start ∧ prev.dst + (a.start - prev.src) = b.start then
     some { pos := ⟨a.start, b.start⟩, stop := ⟨a.start + a.count, b.start + b.count⟩ }
   else none
+
+def beginHunk (size : Nat) (prev : Position) (a b : Span) : Option Hunk :=
+  if a.start + a.count ≤ size then alignedHunk prev a b else none
 
 /-- An accepted hunk advances monotonically, fits the source and changes
 the cumulative line offset by exactly the inserted minus removed count. -/
@@ -44,7 +46,8 @@ theorem hunk_alignment (size : Nat) (prev : Position) (a b : Span) (h : Hunk)
     (ok : beginHunk size prev a b = some h) :
     prev.src ≤ h.pos.src ∧ prev.dst ≤ h.pos.dst ∧ h.stop.src ≤ size ∧
       h.stop.dst + prev.src + a.count = h.stop.src + prev.dst + b.count := by
-  unfold beginHunk at ok
+  unfold beginHunk alignedHunk at ok
+  split at ok <;> try contradiction
   split at ok
   next valid =>
     have eq := Option.some.inj ok
@@ -53,17 +56,21 @@ theorem hunk_alignment (size : Nat) (prev : Position) (a b : Span) (h : Hunk)
     omega
   next => contradiction
 
-private def parseHeader (size : Nat) (prev : Position) (header : String) : Except String Hunk := do
-  let "@@" :: left :: right :: "@@" :: _ := wordsOf header | throw "invalid hunk header"
-  let a ← parseSpan left "-"
-  let b ← parseSpan right "+"
-  let some h := beginHunk size prev a b | throw "inconsistent hunk positions"
-  if h.pos == h.stop then throw "empty change"
-  return h
-
 inductive Policy where
   | strict | forward | force
   deriving BEq
+
+private def parseHeader (size : Nat) (prev : Position) (header : String) (policy : Policy) :
+    Except String Hunk := do
+  let "@@" :: left :: right :: "@@" :: _ := wordsOf header | throw "invalid hunk header"
+  let a ← parseSpan left "-"
+  let b ← parseSpan right "+"
+  -- Under -N the old file can be larger than today's input. Check the actual
+  -- gap and every line of the selected side against the physical cursor.
+  let candidate := if policy == .forward then alignedHunk prev a b else beginHunk size prev a b
+  let some h := candidate | throw "inconsistent hunk positions"
+  if h.pos == h.stop then throw "empty change"
+  return h
 
 inductive Outcome where
   | updated (lines : Array String)
@@ -155,7 +162,7 @@ def applyHunks (source : Array String) (rows : List String) (policy : Policy) :
   for row in rows do
     match scan with
     | .header prev =>
-      let h ← parseHeader source.size prev row
+      let h ← parseHeader source.size prev row policy
       let start := cursor + (h.pos.src - prev.src)
       if start > source.size then throw "inconsistent hunk positions"
       out := out ++ source.extract cursor start
@@ -193,6 +200,12 @@ def checkHunks (source : Array String) (rows : List String) : Except String (Arr
 #guard (applyHunks #["a", "x", "b", "gap", "c"]
     ["@@ -1,2 +1,3 @@", " a", "+x", " b", "@@ -4 +5 @@", "-c", "+C"] .forward).toOption ==
   some (.updated #["a", "x", "b", "gap", "C"])
+#guard (applyHunks #["first", "added", "bridge"]
+    ["@@ -1,4 +1,3 @@", " first", "+added", " bridge", "-x", "-y"] .forward).toOption ==
+  some (.updated #["first", "added", "bridge"])
+#guard (applyHunks #["first", "added", "bridge", "tail"]
+    ["@@ -1,4 +1,3 @@", " first", "+added", " bridge", "-x", "-y", "@@ -5 +4 @@", "-tail", "+end"]
+    .forward).toOption == some (.updated #["first", "added", "bridge", "end"])
 #guard match applyHunks #["a", "x", "wrong"] ["@@ -1,2 +1,3 @@", " a", "+x", " b"] .forward with
   | .ok (.rejected _) => true
   | _ => false

@@ -28,6 +28,10 @@ CASES = [
     busybox("patch", "forward-mixed", ("-p1", "-N"),
             files=(("src", APPLIED + b"middle\nlast\n"),),
             stdin=INSERT + b"@@ -4 +5 @@\n-last\n+done\n"),
+    busybox("patch", "forward-shorter", ("-p1", "-N"),
+            files=(("src", b"first\nadded\nbridge\ntail\n"),),
+            stdin=(b"--- a/src\n+++ b/src\n@@ -1,4 +1,3 @@\n first\n+added\n-x\n-y\n bridge\n"
+                   b"@@ -5 +4 @@\n-tail\n+end\n")),
     busybox("patch", "forward-dry-run", ("-p1", "--dry-run", "-f", "-N"),
             files=(("src", APPLIED),), stdin=INSERT),
     busybox("patch", "apply-nested", ("-p", "1"), files=(("dir/text", TEXT),),
