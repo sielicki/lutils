@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "lean4-nix": {
+      "locked": {
+        "lastModified": 1798092463,
+        "narHash": "sha256-nHCODwaCOhKf/xO3NzB+z7RZg5gZdgc+ChEz6L4Nou4=",
+        "owner": "lenianiva",
+        "repo": "lean4-nix",
+        "rev": "3122d58dfc84cc1be436815b315c5a41731d5773",
+        "type": "github"
+      },
+      "original": {
+        "owner": "lenianiva",
+        "repo": "lean4-nix",
+        "type": "github"
+      },
+      "flake": false
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1793345420,
@@ -15,6 +31,7 @@
     },
     "root": {
       "inputs": {
+        "lean4-nix": "lean4-nix",
         "nixpkgs": "nixpkgs"
       }
     }
