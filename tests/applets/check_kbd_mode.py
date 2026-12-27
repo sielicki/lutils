@@ -53,3 +53,9 @@ with tempfile.TemporaryDirectory() as tmp:
         p = subprocess.run([*cmd, *invalid], env=env, capture_output=True, timeout=5)
         assert p.returncode == 1 and not p.stdout and p.stderr, p
     assert tty.read_bytes() == b"unchanged"
+
+# The diagnostic used to truncate the path and drop the OS error at PATH_MAX + 256.
+long_path = "d" * 5000
+p = subprocess.run([sys.argv[1], "kbd_mode", "-C", long_path], capture_output=True, timeout=5)
+assert p.returncode == 1 and not p.stdout, p
+assert p.stderr == f"kbd_mode: can't open '{long_path}': File name too long\n".encode(), p

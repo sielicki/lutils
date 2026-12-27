@@ -20,6 +20,11 @@ theorem query_after_terminator (args : List String) :
   rw [TextApplet.parseArgs_after_terminator]
   cases args <;> rfl
 
+/-- Preserve the full device name even when the kernel rejects an overlong path. -/
+@[export lu_keyboard_error]
+def diagnostic (tty : @& String) (opened : Bool) (reason : String) : String :=
+  if opened then s!"KDGKBMODE: {reason}" else s!"can't open '{tty}': {reason}"
+
 def report (mode : UInt32) : String :=
   let label := match mode with
     | 0 => "raw (scancode)"
@@ -37,6 +42,8 @@ def report (mode : UInt32) : String :=
 #guard query ["-C", "tty", "extra"] = .error "unexpected operand"
 #guard query ["--", "-C", "tty"] = .error "unexpected operand"
 #guard ["-a", "-k", "-s", "-u"].all fun flag => (query ["-C", "tty", flag]).toOption.isNone
+#guard diagnostic "tty" false "failed" == "can't open 'tty': failed"
+#guard diagnostic "tty" true "failed" == "KDGKBMODE: failed"
 #guard report 3 == "The keyboard is in Unicode (UTF-8) mode"
 #guard report 0xffffffff == "The keyboard is in unknown mode"
 
