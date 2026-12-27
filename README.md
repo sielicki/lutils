@@ -532,7 +532,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `mkpasswd` | No | — |
 | BusyBox | `mkswap` | No | — |
 | BusyBox | `mktemp` | Yes | Basic case |
-| BusyBox | `modinfo` | No | — |
+| BusyBox | `modinfo` | Yes | Behavior cases |
 | BusyBox | `modprobe` | No | — |
 | BusyBox | `more` | Yes | Basic case |
 | BusyBox | `mount` | Yes | Basic case |
