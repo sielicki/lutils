@@ -18,6 +18,12 @@ See [the file checks](../tests/applets/check_files.py) and the dedicated
   trusted attributes and symlink attributes are outside this subset.
   Preserving directory metadata keeps the source and destination open until their children
   have been copied. Deep trees can reach the open file limit when using these options.
+  `-f` retries a failed open by replacing a regular destination. `--remove-destination`
+  replaces the entry even if it was writable, leaving its other hard links untouched.
+  `--update=none` skips existing entries and `--update=older` skips newer or equal files.
+  Use `-b`, `--backup=numbered`, or `-b -S .bak` to keep a backup. Replacement copies
+  are staged in the destination directory. Copying an entry over its own name is
+  refused even with `-fb`.
 - `ln` creates hard links, with `-P` (default) to link the source symlink itself or `-L` to follow it. `-s` creates symbolic links and `-r` makes them relative to the link directory. Use `-f` to replace existing entries, `-n` to avoid following a destination directory symlink and `-v` to report each link. Supports multiple targets, `-T` and `-t DIR`.
 - `readlink` prints raw symlink targets, including dangling or relative targets, and supports `-z` for NUL output or `-f`, `-e`, `-m` for canonicalization.
 - `mktemp` creates a private file, or a directory with `-d`. It replaces the final run of Xs in a template, which must contain at least three consecutive Xs. Use `-p DIR` or `--tmpdir=DIR` to choose the directory. With `-t` or without a template it uses `$TMPDIR` or `/tmp`.

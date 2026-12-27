@@ -125,7 +125,7 @@ private def copyMove (prog : String) (src target : FilePath)
   Filesystem.createDirMode tmp.toString 0o700 false
   try
     let staged := tmp / "entry"
-    let hardLinks ← IO.mkRef ({} : Std.HashMap String FilePath)
+    let hardLinks ← IO.mkRef ({} : CopyHardLinks)
     let attrs : CopyAttributes :=
       { mode := .preserve, owner := true, timestamps := true, hardLinks := some hardLinks }
     let code ← copyRecursive prog src staged (links := .preserve) (attrs := attrs)
