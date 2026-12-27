@@ -64,29 +64,31 @@ theorem bounds_spec (left right : Array String) :
 
 end Diff
 
-/-- One replacement region bounded by the longest common prefix and suffix. -/
-private def diffText (left right : Array String) (beginAt shared : Nat)
-    (unified : Bool) : String := Id.run do
-  let removed := left.size - beginAt - shared
-  let added := right.size - beginAt - shared
-  let mut out := ""
+private def diffHeader (beginAt shared removed added : Nat) (unified : Bool) : String :=
   if unified then
     let start := beginAt - 3
     let context := min 3 beginAt + min 3 shared
-    out := s!"@@ -{unifiedRange start (context + removed)} +{unifiedRange start (context + added)} @@\n"
-    for line in left.extract start beginAt do out := out ++ " " ++ line
+    s!"@@ -{unifiedRange start (context + removed)} +{unifiedRange start (context + added)} @@\n"
   else
     let kind := if removed == 0 then "a" else if added == 0 then "d" else "c"
-    out := diffRange beginAt removed ++ kind ++ diffRange beginAt added ++ "\n"
+    diffRange beginAt removed ++ kind ++ diffRange beginAt added ++ "\n"
+
+/-- Stream the hunk in order without buffering its formatted contents. -/
+@[specialize] private def diffText [Monad m] (emit : String → m Unit)
+    (left right : Array String) (beginAt shared : Nat) (unified : Bool) : m Unit := do
+  let removed := left.size - beginAt - shared
+  let added := right.size - beginAt - shared
+  emit (diffHeader beginAt shared removed added unified)
+  if unified then
+    for line in left.extract (beginAt - 3) beginAt do emit (" " ++ line)
   for line in left.extract beginAt (beginAt + removed) do
-    out := out ++ (if unified then "-" else "< ") ++ line
-  if !unified && removed > 0 && added > 0 then out := out ++ "---\n"
+    emit ((if unified then "-" else "< ") ++ line)
+  if !unified && removed > 0 && added > 0 then emit "---\n"
   for line in right.extract beginAt (beginAt + added) do
-    out := out ++ (if unified then "+" else "> ") ++ line
+    emit ((if unified then "+" else "> ") ++ line)
   if unified then
     for line in left.extract (left.size - shared) (left.size - shared + min 3 shared) do
-      out := out ++ " " ++ line
-  return out
+      emit (" " ++ line)
 
 private def diffLines (text : String) : Array String := Id.run do
   let (lines, terminated) := linesOf text
@@ -97,16 +99,21 @@ private def diffLines (text : String) : Array String := Id.run do
     result := result.push (line ++ ending)
   return result
 
+/-- Collect a small hunk in memory for the output guards. -/
+private def renderDiff (a b : String) (unified : Bool := false) (ignoreCase : Bool := false) : String :=
+  let left := diffLines a
+  let right := diffLines b
+  let (start, shared) := Diff.bounds (diffKeys left ignoreCase false) (diffKeys right ignoreCase false)
+  let collect (line : String) : StateM String Unit := modify (· ++ line)
+  ((diffText collect left right start shared unified).run "").2
+
 #guard Diff.bounds #["a", "a"] #["a", "a", "a"] == (2, 0)
 #guard Diff.bounds #["a", "b"] #["a", "x", "b"] == (1, 1)
-#guard diffText (diffLines "a\nb\n") (diffLines "a\nx\nb\n") 1 1 false == "1a2\n> x\n"
-#guard diffText (diffLines "old") #[] 0 0 false == "1d0\n< old\n\\ No newline at end of file\n"
-#guard diffText #[] (diffLines "new\n") 0 0 true == "@@ -0,0 +1 @@\n+new\n"
-#guard
-  let left := diffLines "0\n1\n2\nThree\na\n4\n5\n6\n7\n"
-  let right := diffLines "0\n1\n2\nTHREE\nb\n4\n5\n6\n7\n"
-  let (start, shared) := Diff.bounds (diffKeys left true false) (diffKeys right true false)
-  diffText left right start shared true == "@@ -2,7 +2,7 @@\n 1\n 2\n Three\n-a\n+b\n 4\n 5\n 6\n"
+#guard renderDiff "a\nb\n" "a\nx\nb\n" == "1a2\n> x\n"
+#guard renderDiff "old" "" == "1d0\n< old\n\\ No newline at end of file\n"
+#guard renderDiff "" "new\n" (unified := true) == "@@ -0,0 +1 @@\n+new\n"
+#guard renderDiff "0\n1\n2\nThree\na\n4\n5\n6\n7\n" "0\n1\n2\nTHREE\nb\n4\n5\n6\n7\n"
+  (unified := true) (ignoreCase := true) == "@@ -2,7 +2,7 @@\n 1\n 2\n Three\n-a\n+b\n 4\n 5\n 6\n"
 
 open System (FilePath)
 
@@ -140,7 +147,7 @@ private def diffFile (a b : String) (opts : TextApplet.Args) (heading : String) 
       let revised ← label b 1
       putStr s!"--- {original}\n+++ {revised}\n"
     let (beginAt, shared) := Diff.bounds leftKeys rightKeys
-    putStr (diffText left right beginAt shared (opts.has "-u"))
+    diffText putStr left right beginAt shared (opts.has "-u")
   return exitFail
 
 private def children (dir : FilePath) : IO (List String) := do
