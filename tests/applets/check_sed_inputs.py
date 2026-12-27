@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compare script sources, record framing and per-file cycles with GNU sed."""
 
+import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import tempfile
@@ -38,6 +40,8 @@ check(["--separate", "-n", "$p", "a", "b"], a=b"a\nb\n", b=b"c\nd\n")
 check(["-n", "$p", "a", "empty"], a=b"a\nb\n", empty=b"")
 check(["-s", "-n", "/start/,/end/p", "a", "b"], a=b"start\n", b=b"hidden\nend\n")
 
+check(["1q;$p", "first", "missing"], first=b"first\n")
+
 # Compilation of every script must finish before any in-place write.
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -51,7 +55,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert not (root / "input.bak").exists()
 
 # Both inputs must stop without waiting for the writer to close.
-for args, data in [(["-u", "q"], b"first\n"), (["-z", "q"], b"first\0")]:
+for args, data in [(["-u", "1q;$p"], b"first\n"), (["-z", "q"], b"first\0")]:
     with subprocess.Popen([*command, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as proc:
         try:
@@ -62,3 +66,26 @@ for args, data in [(["-u", "q"], b"first\n"), (["-z", "q"], b"first\0")]:
         finally:
             if proc.poll() is None:
                 proc.kill()
+
+# -u must leave input after q available to the next reader of the same pipe.
+read_fd, write_fd = os.pipe()
+with os.fdopen(read_fd, "rb") as source:
+    with os.fdopen(write_fd, "wb") as writer:
+        writer.write(b"first\nsecond\n")
+    result = subprocess.run([*command, "-u", "q"], stdin=source, capture_output=True, timeout=5)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"first\n", b""), result
+    assert source.read() == b"second\n"
+
+# Verify that output arrives while the writer and sed are both still alive.
+with subprocess.Popen([*command, "--unbuffered", "s/a/b/"], stdin=subprocess.PIPE,
+                      stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+    try:
+        proc.stdin.write(b"a\n")
+        proc.stdin.flush()
+        assert select.select([proc.stdout], [], [], 5)[0], "sed did not flush a complete line"
+        assert os.read(proc.stdout.fileno(), 2) == b"b\n"
+        assert proc.poll() is None
+        assert proc.communicate(timeout=5) == (b"", b"") and proc.returncode == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()

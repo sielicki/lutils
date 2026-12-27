@@ -35,6 +35,7 @@ operands, while each in-place edit starts with a fresh state. -/
 private structure SedState where
   opened : Std.HashMap Nat Nat := {}
   history : Option SedRegex := none
+  consultedLast : Bool := false
 
 private abbrev SedEval := StateT SedState (Except String)
 
@@ -43,7 +44,9 @@ private def SedPoint.test (point : SedPoint) (number first : Nat) (last : Bool)
   match point with
   | .number n => return if first == 0 then number == n else decide (number ≥ n)
   | .relative n => return decide (number ≥ first + n)
-  | .last => return last
+  | .last =>
+      modify fun s => { s with consultedLast := true }
+      return last
   | .pattern regex =>
       modify fun state => { state with history := some regex }
       return !(← sedFind regex line.toUTF8 0).isEmpty
@@ -402,8 +405,8 @@ private def sedReader (opts : SedArgs) (file : String) : IO DelimitedReader := d
   let terminator : UInt8 := if opts.zero then 0 else 10
   if file == "-" then
     let stdin ← IO.getStdin
-    if opts.unbuffered then return { handle := stdin, terminator, chunkSize := 1 }
-    return { handle := { stdin with read := fun _ => readPipeChunk }, terminator }
+    let read := if opts.unbuffered then readPipeByte else readPipeChunk
+    return { handle := { stdin with read := fun _ => read }, terminator }
   let path : System.FilePath := file
   let md ← path.metadata
   if md.type == .dir then throw (IO.userError "Is a directory")
@@ -433,39 +436,50 @@ private def sedAdvance (commands : Array SedCommand) (silent zero : Bool)
   let terminated := input.terminated || forceNl
   return (⟨number, state, !terminated⟩, sep ++ sedOutput zero output terminated, quit)
 
-/-- Defer one cycle only for scripts using a last-record address. Carry it
-across any empty trailing files unless separate-file mode resets the cycle. -/
+private abbrev SedResult := Except String (SedProgress × String × Bool)
+
+/-- Only defer a cycle that reached a last-record address. Keep its nonfinal
+result so that only the actual last line ever needs a second evaluation.
+In particular, `1q;$p` must not read another record before quitting. -/
 private def sedStream (opts : SedArgs) (commands : Array SedCommand) (silent : Bool) :
     IO Unit := do
-  let emit (step : SedProgress) (input : SedInput) (isLast : Bool) : IO (SedProgress × Bool) := do
-    let (next, output, quit) ← IO.ofExcept (sedAdvance commands silent opts.zero step input isLast)
+  let advance := sedAdvance commands silent opts.zero
+  let emit (result : SedResult) : IO (SedProgress × Bool) := do
+    let (next, output, quit) ← IO.ofExcept result
     unless output.isEmpty do writeStdout output.toUTF8
-    pure (next, quit)
+    pure ({ next with state.consultedLast := false }, quit)
   let lookAhead := commands.any (fun c => c.address.needsLast)
   let mut step : SedProgress := {}
-  let mut waiting : Option SedInput := none
+  let mut waiting : Option (SedInput × SedResult) := none
   for file in operandsOrStdin opts.files do
     let mut reader ← sedReader opts file
     repeat
       let (next, some record) ← reader.next | break
       reader := next
+      if let some (_, result) := waiting then
+        let (after, quit) ← emit result
+        if quit then return
+        step := after
+        waiting := none
       let some text := String.fromUTF8? record.bytes | throw (IO.userError s!"{file}: invalid UTF-8")
       let current : SedInput := ⟨text, !reader.ended⟩
-      let ready := if lookAhead then waiting else some current
-      if lookAhead then waiting := some current
-      if let some line := ready then
-        let (after, quit) ← emit step line false
+      let result := advance step current false
+      -- A failed speculative cycle may have taken a nonfinal-only branch.
+      if lookAhead && !(result.toOption.any fun r => !r.1.state.consultedLast) then
+        waiting := some (current, result)
+      else
+        let (after, quit) ← emit result
         if quit then return
         step := after
     if opts.separate then
-      if let some line := waiting then
-        let (after, quit) ← emit step line true
+      if let some (line, _) := waiting then
+        let (after, quit) ← emit (advance step line true)
         if quit then return
         step := after
       waiting := none
       step := { needsSeparator := step.needsSeparator }
-  if let some line := waiting then
-    discard <| emit step line true
+  if let some (line, _) := waiting then
+    discard <| emit (advance step line true)
 
 def runSed : Applet := TextApplet.run
     "sed [-Ensuz] [-i[SUFFIX]] [-e SCRIPT] [-f FILE] [FILE]..." fun args => do
