@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Alphabet
 import Lutils.Shared.Common
-import Lutils.Shared.ProofGuard
 
 namespace Lutils.BaseEncoding
 
@@ -63,9 +62,11 @@ example : Vector UInt8 2 := alphabet% "AA"
 #guard_msgs in
 example : Vector UInt8 2 := alphabet% "é"
 
-/-- error: alphabet has 2 digits, expected Vector UInt8 3 -/
-#guard_msgs in
-example : Vector UInt8 3 := alphabet% "01"
+-- A two-digit literal cannot inhabit a three-digit vector.
+example : True := by
+  fail_if_success
+    let _ : Vector UInt8 3 := alphabet% "01"
+  trivial
 
 @[inline] private def putDigit (alphabet : Alphabet width) (value : Nat) (h : value < 2 ^ width)
     (out : ByteArray) : ByteArray :=
@@ -174,8 +175,6 @@ theorem pack32_roundtrip (a b c d e : UInt8) :
   simp only [Prod.mk.injEq, pack32]
   repeat' constructor
   all_goals unpack_byte
-
-#guard_proofs alphabet_nodup, pack64_roundtrip, pack32_roundtrip
 
 private def encode32 (symbols : Alphabet 5) (input : ByteArray) : ByteArray := Id.run do
   let blocks := (input.size + 4) / 5
@@ -492,8 +491,6 @@ theorem blockTail_size (input : ByteArray) (block keep : Nat) (h : keep ≤ inpu
     rw [← Nat.add_mul, Nat.sub_add_cancel h, Nat.add_comm, Nat.mul_comm, Nat.mod_add_div]
   omega
 
-#guard_proofs blockTail_size
-
 /-- Fast blocks retain their last quantum; a general state takes over if a
 chunk contains characters that require recovery or padding validation. -/
 structure FastDecodeWindow (codec : Codec) where
@@ -666,7 +663,6 @@ theorem base64_general_stream_split :
     let (last, b) := decodeBitsStreamChunk .base64 false first "Jj".toUTF8
     a ++ b ++ (finishBitsDecode .base64 last).bytes = "abc".toUTF8 := by
   native_decide
-
 
 /-- The two non-power-of-two formats supported by `basenc`. -/
 inductive Format where

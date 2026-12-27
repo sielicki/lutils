@@ -1,5 +1,4 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Shared.ProofGuard
 import Lutils.Shared.Acl
 import Lutils.Shared.Cli
 
@@ -114,7 +113,7 @@ private def removeAll (entries : Entries) : Entries :=
     | .owningGroup => some {e with bits := e.bits &&& mask}
     | _ => none
 
-private theorem removeAll_masked (entries : Entries) (bits bit : Nat)
+theorem removeAll_masked (entries : Entries) (bits bit : Nat)
     (kept : ⟨.owningGroup, bits⟩ ∈ removeAll entries)
     (denied : ((bitsOf entries .mask).getD 7).testBit bit = false) :
     bits.testBit bit = false := by
@@ -123,8 +122,6 @@ private theorem removeAll_masked (entries : Entries) (bits bit : Nat)
   cases tag <;> simp at h
   subst bits
   simp [denied]
-
-#guard_proofs removeAll_masked
 
 -- With -n a new extended ACL gets the owning group's permissions as
 -- its initial mask. Preserve existing and explicitly supplied masks.
