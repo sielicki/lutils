@@ -29,8 +29,12 @@ private def mimePart (lines : List String) : IO (String × ByteArray) := do
   let name ← mimeParameter (mimeHeader headers "content-disposition") "filename"
   if name == "." || name == ".." || name.contains '/' then
     throw (IO.userError "expected a plain filename")
-  unless (mimeHeader headers "content-transfer-encoding").toLower == "base64" do
-    throw (IO.userError "expected base64 transfer encoding")
+  let encoding := (mimeHeader headers "content-transfer-encoding").toLower
+  if encoding.isEmpty || encoding == "7bit" then
+    let bytes := ("\n".intercalate (body.drop 1)).toUTF8
+    if bytes.toList.any (· >= 128) then throw (IO.userError "invalid 7bit body")
+    return (name, bytes)
+  unless encoding == "base64" do throw (IO.userError "unsupported transfer encoding")
   let encoded := ("".intercalate body).toUTF8
   let mut padded := false
   for byte in encoded do
@@ -53,7 +57,8 @@ private def mimeParts (text : String) : IO (Array (String × ByteArray)) := do
   let mut part : List String := []
   for line in body do
     if line == marker || line == marker ++ "--" then
-      if started then parts := parts.push (← mimePart part.reverse)
+      -- Preserve the line ending immediately before the boundary for plain text.
+      if started then parts := parts.push (← mimePart ("" :: part).reverse)
       if line != marker then
         if parts.isEmpty then throw (IO.userError "no attachments")
         return parts

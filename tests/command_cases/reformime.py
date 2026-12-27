@@ -12,7 +12,8 @@ def part(name, data):
 
 MIXED = (b'Mime-Version: 1.0\nContent-Type: multipart/mixed; boundary="fixture"\n\n'
          b'--fixture\n' + part(b"first", b"\x00\xff") + b'\n--fixture\n' +
-         part(b"second", b"second\n") + b'\n--fixture--\n\n')
+         b'Content-Type: text/plain\nContent-Disposition: inline; filename="second"\n'
+         b'Content-Transfer-Encoding: 7bit\n\nsecond\n--fixture--\n')
 
 
 CASES = [
