@@ -48,6 +48,25 @@ def family_cases() -> list[Case]:
         files=[("a.txt", b"x")], links=[("alias", "a.txt")])
     add("find", "delete-matches", [".", "-name", "*.tmp", "-delete"],
         files=tree, dirs=["sub"])
+    add("find", "bootstrap-shared-library", ["libs", "-name", "*.so*", "-exec",
+        "printf", "<%s>\\n", "{}", ";"],
+        files=[("libs/a b.so.1", b""), ("libs/ignored.a", b"")])
+    add("find", "exec-test-short-circuit", [".", "-type", "f", "-exec", "test",
+        "-s", "{}", ";", "-exec", "printf", "[%s]", "{}", ";"],
+        files=[("nonempty", b"x"), ("empty", b"")])
+    add("find", "exec-plus-multiple-roots", ["a.txt", "sub/c.txt", "-exec",
+        "printf", "%s and %s\\n", "{}", "+"], files=tree)
+    add("find", "exec-plus-failure", ["a.txt", "-exec", "false", "{}", "+"], files=tree)
+    add("find", "prune-or", [".", "-name", "sub", "-prune", "-o", "-type",
+        "f", "-iname", "*.[Tt]XT", "-print0"], files=tree)
+    add("find", "cargo-regex", [".", "-type", "f", "!", "(", "-regex",
+        r".*\.\(so.[0-9.]+\|so\|a\|dylib\)", ")", "-print0"],
+        files=[("tool", b""), ("tool.so.1", b""), ("tool.a", b"")])
+    add("find", "relative-links", ["sub", "-type", "l", "-printf", r"%H\0%p\0%P\0"],
+        files=tree, links=[("sub/link", "../a.txt")])
+    add("find", "delete-broken-symlink", [".", "-xtype", "l", "-delete"],
+        files=tree, links=[("good", "a.txt"), ("broken", "missing")])
+    add("find", "delete-bottom-up", ["sub", "-delete"], files=tree)
 
     # Xargs: token grouping, NUL separators, replacement, and empty input.
     add("xargs", "groups-of-two", ["-n", "2", "printf", "<%s,%s>\\n"],

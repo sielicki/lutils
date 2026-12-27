@@ -10,8 +10,6 @@ basic/vmstat/baseline [C.UTF-8] stderr
 basic/vmstat/baseline [C] stderr
 basic/w/baseline [C.UTF-8] stderr
 basic/w/baseline [C] stderr
-behavior/find/delete-matches [C.UTF-8] status,stderr,filesystem
-behavior/find/delete-matches [C] status,stderr,filesystem
 behavior/kill/alias [C.UTF-8] stdout
 behavior/kill/alias [C] stdout
 behavior/kill/lowercase [C.UTF-8] stdout
