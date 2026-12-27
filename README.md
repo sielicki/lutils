@@ -677,7 +677,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `test` | Yes | Basic case |
 | BusyBox | `tftp` | No | — |
 | BusyBox | `tftpd` | No | — |
-| BusyBox | `time` | No | — |
+| BusyBox | `time` | Yes | Behavior cases |
 | BusyBox | `timeout` | Yes | Behavior cases |
 | BusyBox | `top` | Yes | Basic case |
 | BusyBox | `touch` | Yes | GNU/uutils corpus |
