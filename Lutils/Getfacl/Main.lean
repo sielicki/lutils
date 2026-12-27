@@ -64,6 +64,16 @@ private def displayName (path : String) : String :=
   let stripped := (name.dropWhile (· == '/')).copy
   if stripped.isEmpty then "." else stripped
 
+-- A file name must stay inside its comment when the listing is read back as an ACL.
+private def quotePath (name : String) : String :=
+  ((name.replace "\\" "\\\\").replace "\n" "\\012").replace "\r" "\\015"
+
+private def quoteAccount (name : String) : String :=
+  ((quotePath name).replace " " "\\040").replace "\t" "\\011"
+
+#guard quotePath "a b\\c\n\r" == "a b\\\\c\\012\\015"
+#guard quoteAccount "a b\tc" == "a\\040b\\011c"
+
 def run (args : List String) : IO Unit := do
   let (opts, files) ← IO.ofExcept (parse args)
   let mut warned := false
@@ -82,13 +92,13 @@ def run (args : List String) : IO Unit := do
       if !opts.compact then
         let name := if opts.absolute then path else displayName path
         let header ← Acl.headerOf info opts.numeric
-        IO.println s!"# file: {name}"
-        IO.println s!"# owner: {header.owner}"
-        IO.println s!"# group: {header.group}"
+        IO.println s!"# file: {quotePath name}"
+        IO.println s!"# owner: {quoteAccount header.owner}"
+        IO.println s!"# group: {quoteAccount header.group}"
         if header.flags != "---" then IO.println s!"# flags: {header.flags}"
       let lines := body access defaults
       if !opts.compact || !lines.isEmpty then IO.println (unlinesOf lines true)
-    catch e => Posix.invalid s!"{path}: {describeError e}"
+    catch e => Posix.invalid s!"{quotePath path}: {describeError e}"
 
 end Getfacl
 
