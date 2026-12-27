@@ -14,9 +14,13 @@ class CommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             (directory / "[").touch(mode=0o755)
+            (directory / "[.repo_mapping").touch(mode=0o755)
+            (directory / "[.runfiles_manifest").touch(mode=0o755)
             (directory / "data").touch()
             (directory / "bin.runfiles").mkdir()
             self.assertEqual(registered_utilities(directory), {"["})
+            (directory / "untracked.repo_mapping").touch(mode=0o755)
+            self.assertEqual(registered_utilities(directory), {"[", "untracked.repo_mapping"})
             self.assertEqual(command(directory, "["), [str(directory / "[")])
             self.assertEqual(command(directory, "cat"), [str(directory / "cat")])
             for name in ("", ".", "..", "../cat", "/bin/cat"):

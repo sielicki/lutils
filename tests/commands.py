@@ -27,6 +27,11 @@ def command(binary: Path, util: str) -> list[str]:
 
 def registered_utilities(binary: Path) -> set[str]:
     if binary.is_dir():
-        return {path.name for path in binary.iterdir()
-                if path.is_file() and os.access(path, os.X_OK)}
+        names = {path.name for path in binary.iterdir()
+                 if path.is_file() and os.access(path, os.X_OK)}
+        # Bazel can mark runfiles metadata executable when a binary is
+        # built directly. Only ignore sidecars of an actual command.
+        sidecars = {name + suffix for name in names
+                    for suffix in (".repo_mapping", ".runfiles_manifest")}
+        return names - sidecars
     return set(subprocess.check_output([str(binary), "--list"], text=True).splitlines())
