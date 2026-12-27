@@ -3,6 +3,12 @@ import Lutils.Tar.Options
 
 namespace Lutils.Tar
 
+private structure UserId where
+  value : Nat
+
+private structure GroupId where
+  value : Nat
+
 private structure Attributes where
   mode : Nat
   uid : Nat
@@ -42,10 +48,10 @@ private def splitName (name : String) : String × String := Id.run do
   return ("", name)
 
 private def header (name : String) (kind : UInt8) (target : ByteArray)
-    (mode uid gid size mtime : Nat) : IO ByteArray := do
+    (mode : Nat) (uid : UserId) (gid : GroupId) (size mtime : Nat) : IO ByteArray := do
   let (parent, leaf) := splitName name
   let mut bytes ← padded leaf.toUTF8 100
-  for number in [mode, uid, gid] do bytes := bytes ++ (← octal number 8)
+  for number in [mode, uid.value, gid.value] do bytes := bytes ++ (← octal number 8)
   bytes := bytes ++ (← octal size 12) ++ (← octal mtime 12)
   bytes := (bytes ++ "        ".toUTF8).push kind
   bytes := bytes ++ (← padded target 100) ++ "ustar\x0000".toUTF8
@@ -82,8 +88,9 @@ private partial def addEntry (opts : Options) (name : String) (archive : ByteArr
   let transformed ← opts.transform name
   if transformed.isEmpty || transformed.startsWith "/" || (transformed.splitOn "/").contains ".." then
     throw (IO.userError s!"unsafe transformed member name: {transformed}")
-  let h ← header transformed tag link mode (opts.owner.getD uid)
-    (opts.group.getD gid) contents.size mtime
+  let owner : UserId := ⟨opts.owner.getD uid⟩
+  let group : GroupId := ⟨opts.group.getD gid⟩
+  let h ← header transformed tag link mode owner group contents.size mtime
   let mut out := archive ++ h ++ contents ++ zeroes ((512 - contents.size % 512) % 512)
   if kind == .dir then
     let children := ((← path.readDir).toList.map (·.fileName)).mergeSort
@@ -99,7 +106,6 @@ def create (opts : Options) : IO ByteArray := do
     data ← addEntry opts name data
   data := data ++ zeroes 1024
   data := data ++ zeroes ((10240 - data.size % 10240) % 10240)
-  if opts.codec == 0 then return data
-  filterBytes data opts.codec true
+  opts.codec.apply data true
 
 end Lutils.Tar
