@@ -22,8 +22,6 @@ readlink/missing-chain-missing-leaf [C.UTF-8] stdout
 readlink/missing-chain-missing-leaf [C] stdout
 readlink/missing-chain-missing-parent [C.UTF-8] stdout
 readlink/missing-chain-missing-parent [C] stdout
-sort/nul-dictionary-fold [C.UTF-8] stdout
-sort/nul-dictionary-fold [C] stdout
 tail/verbose-nul [C.UTF-8] status,stderr
 tail/verbose-nul [C] status,stderr
 truncate/no-create-dangling [C.UTF-8] status,stderr
