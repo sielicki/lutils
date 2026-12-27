@@ -38,15 +38,10 @@ private theorem emit_prepend (tables : Tables) (out : ByteArray) (batch : Batch)
 
 private theorem resume (tables : Tables) (batch : Batch) (input : ByteArray) :
     foldBytes (emit tables) batch input = prepend batch.2 (step tables batch.1 input) := by
-  have aux (bytes : List UInt8) (s : Batch) :
-      bytes.foldl (emit tables) (prepend batch.2 s) =
-        prepend batch.2 (bytes.foldl (emit tables) s) := by
-    induction bytes generalizing s with
-    | nil => rfl
-    | cons b bs ih => simp only [List.foldl_cons, emit_prepend, ih]
   rw [step, foldBytes_eq_foldl, foldBytes_eq_foldl]
   simpa only [prepend, ByteArray.append_empty] using
-    aux input.data.toList (batch.1, ByteArray.empty)
+    List.foldl_hom (prepend batch.2) (g₁ := emit tables) (g₂ := emit tables)
+      (l := input.data.toList) (init := (batch.1, ByteArray.empty)) (emit_prepend tables batch.2)
 
 /-- Any read boundary preserves both the emitted bytes and the squeeze state. -/
 theorem step_append (tables : Tables) (prev : Option UInt8) (a b : ByteArray) :
@@ -60,20 +55,25 @@ theorem step_append (tables : Tables) (prev : Option UInt8) (a b : ByteArray) :
 /-- One input chunk never produces more bytes than it consumes. -/
 theorem step_size_le (tables : Tables) (prev : Option UInt8) (input : ByteArray) :
     (step tables prev input).2.size ≤ input.size := by
-  have aux (bytes : List UInt8) (s : Batch) :
-      (bytes.foldl (emit tables) s).2.size ≤ s.2.size + bytes.length := by
-    induction bytes generalizing s with
-    | nil => simp
-    | cons b bs ih =>
-      rw [List.foldl_cons, List.length_cons]
-      apply Nat.le_trans (ih (emit tables s b))
-      unfold emit
-      split
-      · omega
-      · simp only [ByteArray.size_push]
-        omega
-  rw [step, foldBytes_eq_foldl]
-  simpa using aux input.data.toList (prev, ByteArray.empty)
+  refine foldBytes_invariant (emit tables) (prev, ByteArray.empty) input
+    (fun n s => s.2.size ≤ n) (by simp) ?_
+  intro n s b bound
+  unfold emit
+  split
+  · exact Nat.le_succ_of_le bound
+  · simp only [ByteArray.size_push]
+    exact Nat.succ_le_succ bound
+
+/-- The squeeze state remembers the last emitted byte, even across chunks with no output. -/
+theorem step_prev (tables : Tables) (prev : Option UInt8) (input : ByteArray) :
+    (step tables prev input).1 = (step tables prev input).2.data.back?.or prev := by
+  refine foldBytes_invariant (emit tables) (prev, ByteArray.empty) input
+    (fun _ s => s.1 = s.2.data.back?.or prev) rfl ?_
+  intro _ s b last
+  unfold emit
+  cases mapped? tables s.1 b with
+  | none => exact last
+  | some out => simp
 
 def transducer (tables : Tables) : ByteStreamTransducer (Option UInt8) Unit :=
   { initial := none
@@ -88,5 +88,10 @@ private def sample : Tables :=
 #guard step sample (some 1) (ByteArray.mk #[2, 0, 1]) == (some 1, ByteArray.empty)
 #guard step sample (some 3) ByteArray.empty == (some 3, ByteArray.empty)
 #guard step {} none (ByteArray.mk #[0, 0, 255]) == (some 255, ByteArray.mk #[0, 0, 255])
+
+#guard (let (prev, first) := step sample none (ByteArray.mk #[0, 2])
+        let (next, middle) := step sample prev (ByteArray.mk #[2, 1, 0])
+        first == ByteArray.mk #[1] && middle.isEmpty &&
+          step sample next (ByteArray.mk #[1, 3]) == (some 3, ByteArray.mk #[3]))
 
 end Lutils.Tr
