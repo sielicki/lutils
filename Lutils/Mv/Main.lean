@@ -82,6 +82,26 @@ private def verifyMoveSource (src : FilePath) (original : FileStat) : IO Unit :=
   if current.device != original.device || current.inode != original.inode then
     throw (IO.userError "source changed during copy")
 
+/-- A mount on the source name is not an entry we can remove after copying.
+Reject it even if rename reported EXDEV before checking the source. -/
+private def checkMoveRoot (source parent : FileStat) (trailing : Bool) : Except String Unit :=
+  if source.device != parent.device then .error "Device or resource busy"
+  else if trailing && FileStat.typeBits source.mode != 0o040000 then .error "Not a directory"
+  else .ok ()
+
+#guard
+  let dir : FileStat := ⟨1, 3, 0o040755, 2, 0, 0, 0, 0, 0, none⟩
+  (checkMoveRoot dir dir true).toOption.isSome &&
+    (checkMoveRoot { dir with device := 2 } dir false).toOption.isNone &&
+    (checkMoveRoot { dir with mode := 0o120777 } dir true).toOption.isNone
+
+private def checkedMoveSource (src : FilePath) : IO FileStat := do
+  let bare : FilePath := stripTrailingSlashes src.toString
+  let source ← FileStat.read bare.toString false
+  let parent ← FileStat.read (bare.parent.getD ".").toString true
+  IO.ofExcept (checkMoveRoot source parent (src.toString.endsWith '/'))
+  return source
+
 /-- Back up only when the replacement is ready, including after a staged copy. -/
 private def publishMove (src target : FilePath) (backup : Backup) (exclusive : Bool)
     (replacement : FilePath) : IO (Option FilePath) := do
@@ -99,9 +119,7 @@ private def copyMove (prog : String) (src target : FilePath)
     (publish : FilePath → IO (Option FilePath)) : IO (Option MoveResult) := do
   if [".", "..", "/"].contains (baseNameOf src.toString) then
     throw (IO.userError "invalid source directory")
-  let original ← FileStat.read (stripTrailingSlashes src.toString) false
-  if src.toString.endsWith '/' && FileStat.typeBits original.mode != 0o040000 then
-    throw (IO.userError "Not a directory")
+  let original ← checkedMoveSource src
   let suffix := hexEncode (← IO.getRandomBytes 16)
   let tmp := target.parent.getD "." / s!".lutils-mv-{suffix}"
   Filesystem.createDirMode tmp.toString 0o700 false
@@ -121,14 +139,11 @@ private def copyMove (prog : String) (src target : FilePath)
 /-- A trailing slash follows a symlink during metadata lookup. Back up only the
 entry that was checked, and avoid consuming a prior backup on a known EXDEV. -/
 private def backupAcrossDevices (src target : FilePath) : IO Bool := do
-  for path in [src, target] do
-    if path.toString.endsWith '/' then
-      let bare : FilePath := stripTrailingSlashes path.toString
-      if (← bare.symlinkMetadata).type != .dir then throw (IO.userError "Not a directory")
-  if target.toString.endsWith '/' then
-    if (← src.symlinkMetadata).type != .dir then throw (IO.userError "Not a directory")
-  let source ← FileStat.read src.toString false
+  let source ← checkedMoveSource src
   let bare : FilePath := stripTrailingSlashes target.toString
+  if target.toString.endsWith '/' then
+    if (← bare.symlinkMetadata).type != .dir || FileStat.typeBits source.mode != 0o040000 then
+      throw (IO.userError "Not a directory")
   let parent ← FileStat.read (bare.parent.getD ".").toString true
   return source.device != parent.device
 
