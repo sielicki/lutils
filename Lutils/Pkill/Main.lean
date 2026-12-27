@@ -1,13 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- pkill utility. -/
-import Lutils.Shared.Posix
+import Lutils.Shared.NamedSignal
 
 namespace Lutils
 
 open Posix
-
-@[extern "lu_signal_named"] private opaque signalNamed (pid sig : UInt32)
-    (name : @& String) : IO Bool
 
 /-- Require an explicit, literal match of the Linux comm name.
 Use `--` before an option-like name so a stray flag cannot select a process. -/
@@ -39,12 +36,7 @@ def runPkill : Applet := command
     invalid ("pattern that searches for process name longer than 15 characters " ++
       "will result in zero matches\nTry `pkill -f' option to match against the complete command line.")
   unless exactName do invalid "expected an optional signal followed by -x or --exact and a name"
-  let self ← IO.Process.getPID
-  let mut count := 0
-  for entry in ← System.FilePath.readDir "/proc" do
-    let some pid := entry.fileName.toNat? | continue
-    if pid == self.toNat || pid <= 1 then continue
-    if ← signalNamed pid.toUInt32 sig name then count := count + 1
+  let count ← signalByName name sig
   if count == 0 then invalid "no matching processes"
 
 /-- Standalone entry point for `pkill`. -/

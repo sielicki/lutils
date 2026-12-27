@@ -475,7 +475,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `iptunnel` | No | — |
 | BusyBox | `kbd_mode` | No | — |
 | BusyBox | `kill` | Yes | Basic case |
-| BusyBox | `killall` | No | — |
+| BusyBox | `killall` | Yes | Behavior cases |
 | BusyBox | `killall5` | No | — |
 | BusyBox | `klogd` | No | — |
 | BusyBox | `last` | Yes | Basic case |
