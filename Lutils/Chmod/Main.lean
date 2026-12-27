@@ -31,7 +31,7 @@ def runChmod : Applet := command "chmod [-R] MODE FILE..." fun args => do
         else if file == root then apply file (← file.isDir)
     else apply root (← root.isDir)
 
-/-- Multicall registration for `chmod`. -/
+/-- Standalone entry point for `chmod`. -/
 abbrev ChmodApplet := AppletTag "chmod" runChmod
 
 end Lutils

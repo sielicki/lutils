@@ -69,7 +69,7 @@ def runCp : Applet := fun prog args => do
   opts.forSources prog fun src target =>
     copyRecursive prog src target policy update mode recursive attrs
 
-/-- Multicall registration for `cp`. -/
+/-- Standalone entry point for `cp`. -/
 abbrev CpApplet := AppletTag "cp" runCp
 
 end Lutils

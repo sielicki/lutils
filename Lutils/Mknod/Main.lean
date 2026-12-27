@@ -9,7 +9,7 @@ def runMknod : Applet := command "mknod NAME p" fun args => do
   let [path, "p"] := args | invalid "only FIFO nodes (NAME p) are supported"
   makeFifo path
 
-/-- Multicall registration for `mknod`. -/
+/-- Standalone entry point for `mknod`. -/
 abbrev MknodApplet := AppletTag "mknod" runMknod
 
 end Lutils

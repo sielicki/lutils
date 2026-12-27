@@ -34,7 +34,7 @@ def runDf : Applet := fun prog args => do
       status := exitFail
   return status
 
-/-- Multicall registration for `df`. -/
+/-- Standalone entry point for `df`. -/
 abbrev DfApplet := AppletTag "df" runDf
 
 end Lutils

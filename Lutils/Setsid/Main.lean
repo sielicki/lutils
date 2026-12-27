@@ -11,7 +11,7 @@ def runSetsid : Applet := command "setsid [-f|--fork] [--] COMMAND [ARG]..." fun
   | "-f" :: rest | "--fork" :: rest => launch "setsid" "fork" rest
   | _ => launch "setsid" "" args
 
-/-- Multicall registration for `setsid`. -/
+/-- Standalone entry point for `setsid`. -/
 abbrev SetsidApplet := AppletTag "setsid" runSetsid
 
 end Lutils

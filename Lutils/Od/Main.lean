@@ -20,7 +20,7 @@ def runOd : Applet := TextApplet.run "od [-b|-x|-t x1] [-A n|o|d|x] [FILE]..." f
   Dump.display opts.operands style address (opts.has "-v")
   return exitOk
 
-/-- Multicall registration for `od`. -/
+/-- Standalone entry point for `od`. -/
 abbrev OdApplet := AppletTag "od" runOd
 
 end Lutils

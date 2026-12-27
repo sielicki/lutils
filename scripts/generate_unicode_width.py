@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate pure Lean display-width intervals from the active C.UTF-8 libc.
 
-Run in `nix develop .#llvm` when updating the pinned toolchain/Unicode data.
+Run in `nix develop` when updating the pinned toolchain/Unicode data.
 GNU expand uses the same locale's wcwidth behavior for non-ASCII scalars.
 """
 import ctypes

@@ -1,4 +1,4 @@
-"""Check standalone and multicall command resolution without a system PATH fallback."""
+"""Check standalone command resolution without a system PATH fallback."""
 
 import argparse
 from pathlib import Path
@@ -27,13 +27,15 @@ class CommandTests(unittest.TestCase):
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     command(directory, name)
 
-    def test_explicit_path_skips_build_and_preserves_multicall_arguments(self):
-        binary = Path(__file__).resolve()
-        args = argparse.Namespace(bin=binary, no_build=False)
+    def test_explicit_directory_skips_build(self):
+        directory = Path(__file__).resolve().parent
+        args = argparse.Namespace(bin=directory, no_build=False)
         with patch("commands.subprocess.run") as build:
-            self.assertEqual(resolve_binary(argparse.ArgumentParser(), args), binary)
+            self.assertEqual(resolve_binary(argparse.ArgumentParser(), args), directory)
             build.assert_not_called()
-        self.assertEqual(command(binary, "cat"), [str(binary), "cat"])
-        with patch("commands.subprocess.check_output", return_value="cat\nls\n") as listing:
-            self.assertEqual(registered_utilities(binary), {"cat", "ls"})
-            listing.assert_called_once_with([str(binary), "--list"], text=True)
+
+    def test_rejects_a_file_as_the_command_directory(self):
+        args = argparse.Namespace(bin=Path(__file__), no_build=True)
+        with patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+            resolve_binary(argparse.ArgumentParser(), args)
+        self.assertEqual(error.exception.code, 2)

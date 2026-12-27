@@ -64,7 +64,7 @@ def runTimeout : Applet := fun prog args => do
       reportError prog "expected duration and command"
       return 125
 
-/-- Multicall registration for `timeout`. -/
+/-- Standalone entry point for `timeout`. -/
 abbrev TimeoutApplet := AppletTag "timeout" runTimeout
 
 end Lutils

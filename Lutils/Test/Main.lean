@@ -59,7 +59,7 @@ def runTest : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitUsage
 
-/-- Multicall registration for `test`. -/
+/-- Standalone entry point for `test`. -/
 abbrev TestApplet := AppletTag "test" runTest
 
 end Lutils

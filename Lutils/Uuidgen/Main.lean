@@ -50,7 +50,7 @@ def runUuidgen : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `uuidgen`. -/
+/-- Standalone entry point for `uuidgen`. -/
 abbrev UuidgenApplet := AppletTag "uuidgen" runUuidgen
 
 end Lutils

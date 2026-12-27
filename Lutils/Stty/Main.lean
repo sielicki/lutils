@@ -19,7 +19,7 @@ def runStty : Applet := command "stty [-a|--all|size|echo|-echo|icanon|-icanon]"
   | ["-icanon"] => discard (terminalOnStdin "-icanon")
   | _ => invalid "unsupported terminal setting"
 
-/-- Multicall registration for `stty`. -/
+/-- Standalone entry point for `stty`. -/
 abbrev SttyApplet := AppletTag "stty" runStty
 
 end Lutils

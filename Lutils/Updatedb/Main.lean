@@ -46,7 +46,7 @@ def runUpdatedb : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `updatedb`. -/
+/-- Standalone entry point for `updatedb`. -/
 abbrev UpdatedbApplet := AppletTag "updatedb" runUpdatedb
 
 end Lutils

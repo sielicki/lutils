@@ -112,7 +112,7 @@ def runBasename : Applet := fun prog args => do
     putStr (output ++ terminator)
   return exitOk
 
-/-- Multicall registration for `basename`. -/
+/-- Standalone entry point for `basename`. -/
 abbrev BasenameApplet := AppletTag "basename" runBasename
 
 end Lutils

@@ -19,7 +19,7 @@ def runSu : Applet := command
   | [(_, cmd)] => accountShell "command" user cmd
   | _ => invalid "expected at most one command"
 
-/-- Multicall registration for `su`. -/
+/-- Standalone entry point for `su`. -/
 abbrev SuApplet := AppletTag "su" runSu
 
 end Lutils

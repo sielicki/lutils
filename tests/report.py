@@ -225,7 +225,7 @@ def render(counts: dict, suite_cases: dict[str, int],
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
-                        help="path to the multicall binary or directory of standalone applets")
+                        help="directory of standalone applets")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()

@@ -202,7 +202,7 @@ def runTar : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `tar`. -/
+/-- Standalone entry point for `tar`. -/
 abbrev TarApplet := AppletTag "tar" runTar
 
 end Lutils

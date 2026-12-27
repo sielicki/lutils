@@ -75,7 +75,7 @@ def runDircolors : Applet := TextApplet.run "dircolors [-b|-c|-p] [FILE]" fun ar
   else putStr s!"LS_COLORS='{value}';\nexport LS_COLORS\n"
   return exitOk
 
-/-- Multicall registration for `dircolors`. -/
+/-- Standalone entry point for `dircolors`. -/
 abbrev DircolorsApplet := AppletTag "dircolors" runDircolors
 
 end Lutils

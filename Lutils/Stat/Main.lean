@@ -97,7 +97,7 @@ def runStat : Applet := fun prog args => do
       status := exitFail
   return status
 
-/-- Multicall registration for `stat`. -/
+/-- Standalone entry point for `stat`. -/
 abbrev StatApplet := AppletTag "stat" runStat
 
 end Lutils

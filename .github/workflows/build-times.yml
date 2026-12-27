@@ -6,13 +6,12 @@ on:
     paths:
       - '.github/workflows/build-times.yml'
       - 'scripts/build_times.py'
-      - 'lakefile.lean'
 
 permissions:
   contents: read
 
 jobs:
-  compare:
+  measure:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -20,7 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
-      - name: Measure both builds on the same runner
+      - name: Measure clean and incremental Bazel builds
         run: python3 scripts/build_times.py
       - name: Save Bazel resolution and incremental action log
         if: always()

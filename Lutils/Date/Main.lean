@@ -69,7 +69,7 @@ def runDate : Applet := TextApplet.run "date [-u] [-Iseconds] [-d DATE] [+FORMAT
   putStr ((← formatDate seconds nanos format) ++ "\n")
   return exitOk
 
-/-- Multicall registration for `date`. -/
+/-- Standalone entry point for `date`. -/
 abbrev DateApplet := AppletTag "date" runDate
 
 end Lutils

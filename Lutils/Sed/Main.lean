@@ -322,7 +322,7 @@ def runSed : Applet := TextApplet.run "sed [-En] [-i[SUFFIX]] [-e SCRIPT] [FILE]
       if quit then return exitOk
   return exitOk
 
-/-- Multicall registration for `sed`. -/
+/-- Standalone entry point for `sed`. -/
 abbrev SedApplet := AppletTag "sed" runSed
 
 end Lutils

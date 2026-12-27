@@ -46,7 +46,7 @@ def runPkill : Applet := command
     if ← signalNamed pid.toUInt32 sig name then count := count + 1
   if count == 0 then invalid "no matching processes"
 
-/-- Multicall registration for `pkill`. -/
+/-- Standalone entry point for `pkill`. -/
 abbrev PkillApplet := AppletTag "pkill" runPkill
 
 end Lutils

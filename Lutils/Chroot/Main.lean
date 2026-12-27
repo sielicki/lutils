@@ -27,7 +27,7 @@ def runChroot : Applet := fun prog args => do
     reportError prog s!"cannot change root directory to '{name}': {describeError e}"
     return 125
 
-/-- Multicall registration for `chroot`. -/
+/-- Standalone entry point for `chroot`. -/
 abbrev ChrootApplet := AppletTag "chroot" runChroot
 
 end Lutils

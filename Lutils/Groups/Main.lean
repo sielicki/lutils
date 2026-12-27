@@ -13,7 +13,7 @@ def runGroups : Applet := command "groups" fun args => do
       names := (← groupName n.toUInt32) :: names
   IO.println (" ".intercalate names.reverse)
 
-/-- Multicall registration for `groups`. -/
+/-- Standalone entry point for `groups`. -/
 abbrev GroupsApplet := AppletTag "groups" runGroups
 
 end Lutils

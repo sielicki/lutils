@@ -44,7 +44,7 @@ def runVdir : Applet := fun prog args => do
       code := exitFail
   return code
 
-/-- Multicall registration for `vdir`. -/
+/-- Standalone entry point for `vdir`. -/
 abbrev VdirApplet := AppletTag "vdir" runVdir
 
 end Lutils

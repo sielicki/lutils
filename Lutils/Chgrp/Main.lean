@@ -10,7 +10,7 @@ def runChgrp : Applet := command "chgrp GROUP FILE..." fun args => do
   if group.isEmpty then invalid "missing group"
   forPaths paths fun path => setOwner path "" group
 
-/-- Multicall registration for `chgrp`. -/
+/-- Standalone entry point for `chgrp`. -/
 abbrev ChgrpApplet := AppletTag "chgrp" runChgrp
 
 end Lutils

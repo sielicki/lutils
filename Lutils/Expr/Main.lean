@@ -37,7 +37,7 @@ def runExpr : Applet := TextApplet.run "expr EXPRESSION" fun args => do
   putStr (value ++ "\n")
   return if value.isEmpty || value.toInt? == some 0 then exitFail else exitOk
 
-/-- Multicall registration for `expr`. -/
+/-- Standalone entry point for `expr`. -/
 abbrev ExprApplet := AppletTag "expr" runExpr
 
 end Lutils

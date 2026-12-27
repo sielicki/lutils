@@ -24,7 +24,7 @@ def runFsfreeze : Applet := command "fsfreeze (-f|--freeze|-u|--unfreeze) [--] M
   | [path] => mountOp (if freeze then "freeze" else "thaw") path
   | _ => invalid "unexpected number of arguments\nTry 'fsfreeze --help' for more information."
 
-/-- Multicall registration for `fsfreeze`. -/
+/-- Standalone entry point for `fsfreeze`. -/
 abbrev FsfreezeApplet := AppletTag "fsfreeze" runFsfreeze
 
 end Lutils

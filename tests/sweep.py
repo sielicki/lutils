@@ -101,7 +101,7 @@ def probes(sources: Path) -> list[Case]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
-                        help="path to the multicall binary or directory of standalone applets")
+                        help="directory of standalone applets")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--known", type=Path, help="reviewed consensus differences")
     args = parser.parse_args()

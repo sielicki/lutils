@@ -34,7 +34,7 @@ def runTruncate : Applet := fun prog args => do
       status := exitFail
   return status
 
-/-- Multicall registration for `truncate`. -/
+/-- Standalone entry point for `truncate`. -/
 abbrev TruncateApplet := AppletTag "truncate" runTruncate
 
 end Lutils

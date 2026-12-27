@@ -7,7 +7,7 @@ open Posix
 
 def runLogname : Applet := fieldCommand "logname" "login"
 
-/-- Multicall registration for `logname`. -/
+/-- Standalone entry point for `logname`. -/
 abbrev LognameApplet := AppletTag "logname" runLogname
 
 end Lutils

@@ -52,7 +52,7 @@ def runDiff3 : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitUsage
 
-/-- Multicall registration for `diff3`. -/
+/-- Standalone entry point for `diff3`. -/
 abbrev Diff3Applet := AppletTag "diff3" runDiff3
 
 end Lutils

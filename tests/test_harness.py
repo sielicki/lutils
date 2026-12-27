@@ -156,22 +156,20 @@ class HarnessTests(unittest.TestCase):
     def test_compare_separates_reference_disagreement(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            commands = []
-            for name, value in (("gnu", "one"), ("uutils", "two"), ("lean", "three")):
-                script = root/name
+            for name, value in (("gnu", "one"), ("uutils", "two"), ("cat", "three")):
+                script = root / name
                 script.write_text(f"#!{sys.executable}\nimport sys\nsys.stdout.write({value!r})\n")
                 script.chmod(0o755)
-                commands.append(script)
             case = Case("gnu", "cat", "comparison")
             with patch("differential.reference_command",
                        side_effect=lambda family, util: [str(root/family)]):
-                category, _, _, actual = compare(commands[2], case)
+                category, _, _, actual = compare(root, case)
             self.assertEqual(category, "reference disagreement")
             self.assertEqual(actual[1], b"three")
             (root/"uutils").write_text((root/"gnu").read_text())
             with patch("differential.reference_command",
                        side_effect=lambda family, util: [str(root/family)]):
-                category, _, _, actual = compare(commands[2], case)
+                category, _, _, actual = compare(root, case)
             self.assertEqual(category, "lutils mismatch")
             self.assertIsNotNone(actual)
 

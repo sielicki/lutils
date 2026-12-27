@@ -25,7 +25,7 @@ def runNologin : Applet := fun prog args => do
   | .none => IO.println "This account is currently not available."
   return exitFail
 
-/-- Multicall registration for `nologin`. -/
+/-- Standalone entry point for `nologin`. -/
 abbrev NologinApplet := AppletTag "nologin" runNologin
 
 end Lutils

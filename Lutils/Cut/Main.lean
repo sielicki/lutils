@@ -282,7 +282,7 @@ def runCut : Applet := fun prog args => do
       status := exitFail
   return status
 
-/-- Multicall registration for `cut`. -/
+/-- Standalone entry point for `cut`. -/
 abbrev CutApplet := AppletTag "cut" runCut
 
 end Lutils

@@ -75,7 +75,7 @@ def runKill : Applet :=
       | _ => invalid "expected at most one signal"
     | _ => sendKillSignal args
 
-/-- Multicall registration for `kill`. -/
+/-- Standalone entry point for `kill`. -/
 abbrev KillApplet := AppletTag "kill" runKill
 
 end Lutils

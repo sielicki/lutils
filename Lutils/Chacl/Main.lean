@@ -56,7 +56,7 @@ def runChacl : Applet := fun prog args =>
   | "-l" :: paths => listAcls prog paths
   | _ => editAcl prog args
 
-/-- Multicall registration for `chacl`. -/
+/-- Standalone entry point for `chacl`. -/
 abbrev ChaclApplet := AppletTag "chacl" runChacl
 
 end Lutils

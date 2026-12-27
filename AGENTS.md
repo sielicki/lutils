@@ -31,4 +31,4 @@ run `git diff --cached --check` before committing.
   only clean task worktrees after their branches have merged.
 
 See [tests/README.md](tests/README.md) for the scope of the Linux checks
-and the distinction between the portable CI build and the LLVM build.
+and standalone Bazel targets.

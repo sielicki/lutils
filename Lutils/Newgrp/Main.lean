@@ -23,7 +23,7 @@ def runNewgrp : Applet := command "newgrp [GROUP]" fun args => do
       accountShell "group" group ""
   | _ => invalid "expected at most one group name"
 
-/-- Multicall registration for `newgrp`. -/
+/-- Standalone entry point for `newgrp`. -/
 abbrev NewgrpApplet := AppletTag "newgrp" runNewgrp
 
 end Lutils

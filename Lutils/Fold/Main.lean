@@ -49,7 +49,7 @@ def runFold : Applet := TextApplet.run "fold [-b] [-w WIDTH] [FILE]..." fun args
       putStr (foldColumns (← readOperandText file) width)
   return exitOk
 
-/-- Multicall registration for `fold`. -/
+/-- Standalone entry point for `fold`. -/
 abbrev FoldApplet := AppletTag "fold" runFold
 
 end Lutils

@@ -41,7 +41,7 @@ def runReadlink : Applet := fun prog args => do
           return exitFail
   return status
 
-/-- Multicall registration for `readlink`. -/
+/-- Standalone entry point for `readlink`. -/
 abbrev ReadlinkApplet := AppletTag "readlink" runReadlink
 
 end Lutils

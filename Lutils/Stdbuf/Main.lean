@@ -99,7 +99,7 @@ def runStdbuf : Applet := fun prog args => do
     reportError prog (describeError e)
     return 125
 
-/-- Multicall registration for `stdbuf`. -/
+/-- Standalone entry point for `stdbuf`. -/
 abbrev StdbufApplet := AppletTag "stdbuf" runStdbuf
 
 end Lutils

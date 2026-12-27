@@ -45,7 +45,7 @@ def runCsplit : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `csplit`. -/
+/-- Standalone entry point for `csplit`. -/
 abbrev CsplitApplet := AppletTag "csplit" runCsplit
 
 end Lutils

@@ -72,7 +72,7 @@ def runSdiff : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitUsage
 
-/-- Multicall registration for `sdiff`. -/
+/-- Standalone entry point for `sdiff`. -/
 abbrev SdiffApplet := AppletTag "sdiff" runSdiff
 
 end Lutils

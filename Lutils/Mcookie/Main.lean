@@ -112,7 +112,7 @@ def runMcookie : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `mcookie`. -/
+/-- Standalone entry point for `mcookie`. -/
 abbrev McookieApplet := AppletTag "mcookie" runMcookie
 
 end Lutils

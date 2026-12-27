@@ -13,7 +13,7 @@ def runWhoami : Applet := fun prog args => do
   | .ok (extra :: _) => linkUsageError prog s!"extra operand {← linkQuote extra}"
   | .ok [] => fieldCommand "whoami" "user" prog []
 
-/-- Multicall registration for `whoami`. -/
+/-- Standalone entry point for `whoami`. -/
 abbrev WhoamiApplet := AppletTag "whoami" runWhoami
 
 end Lutils

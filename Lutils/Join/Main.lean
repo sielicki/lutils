@@ -30,7 +30,7 @@ def runJoin : Applet := TextApplet.run "join [-t SEP] [-1 N] [-2 N] FILE1 FILE2"
       putStr (delim.intercalate (key :: (row ++ other)) ++ "\n")
   return exitOk
 
-/-- Multicall registration for `join`. -/
+/-- Standalone entry point for `join`. -/
 abbrev JoinApplet := AppletTag "join" runJoin
 
 end Lutils

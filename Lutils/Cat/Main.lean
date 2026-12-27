@@ -168,7 +168,7 @@ def runCat : Applet := fun prog args => do
       return exitFail
   return status
 
-/-- Multicall registration for `cat`. -/
+/-- Standalone entry point for `cat`. -/
 abbrev CatApplet := AppletTag "cat" runCat
 
 end Lutils

@@ -167,7 +167,7 @@ def shrink(binary: Path, case: Case, observation, *, budget: int = 48) -> Case:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
-                        help="path to the multicall binary or directory of standalone applets")
+                        help="directory of standalone applets")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--iterations", type=int, default=100)

@@ -26,7 +26,7 @@ def runTty : Applet := fun prog args => do
       return exitUsage
   return exitOk
 
-/-- Multicall registration for `tty`. -/
+/-- Standalone entry point for `tty`. -/
 abbrev TtyApplet := AppletTag "tty" runTty
 
 end Lutils

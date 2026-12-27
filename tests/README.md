@@ -90,11 +90,11 @@ Keep the shared workflow unchanged when adding a smoke script.
 Bazel restores cached actions and pinned downloads from the main branch.
 CI checks a single-command build, all executable identities, a no-op rebuild
 and the effect of changing one applet. The optional [Build times workflow](../.github/workflows/build-times.yml)
-compares clean and incremental builds against Lake on a fresh runner.
+measures clean, no-op and incremental Bazel builds on a fresh runner.
 The reference tests run on every PR update with up to four parallel workers.
 Each case gets its own temporary directory.
 
-The optimized LLVM build is separate. To refresh the full reference report
+To refresh the full reference report
 without building locally, run the CI workflow manually on GitHub and download
 the `utility-status` artifact. CI also generates it for PRs changing the README
 or the report generator unless the PR already updates `tests/STATUS.md`.
@@ -121,7 +121,7 @@ each run compares the reference and `lutils` in the same locale. Repeat
 expectations, ported uutils cases, and GNU Perl suites run in `C`.
 `--source legacy` runs only the original GNU suites and uutils cases.
 `--no-build` uses the existing `bazel-bin/bin` directory. Pass `--bin PATH` to
-select another directory of standalone commands or a Lake multicall binary.
+select another directory of standalone commands.
 The focused script runner accepts the same flag. For `tests/head_pipe.py`,
 set `LUTILS_BIN` to that path.
 
@@ -136,7 +136,7 @@ ACLs, and selected util-linux and procps behavior. The latter cases run with
 Adding a utility to the README without a case raises an error when loading the
 corpus.
 The runner compares the README and corpus with executable names in the build
-directory, or with `lutils --list` for a multicall binary. An untracked applet
+directory. An untracked applet
 fails the coverage check.
 Some commands still implement only a subset of their options. For privileged
 operations, baseline checks use safe validation paths. Tests that require real

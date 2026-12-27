@@ -172,7 +172,7 @@ namespace Lutils
 
 def runFind : Applet := Find.run
 
-/-- Multicall registration for `find`. -/
+/-- Standalone entry point for `find`. -/
 abbrev FindApplet := AppletTag "find" runFind
 
 end Lutils

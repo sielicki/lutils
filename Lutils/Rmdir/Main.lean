@@ -56,7 +56,7 @@ where
       | none => cur := none
     return reversed.reverse
 
-/-- Multicall registration for `rmdir`. -/
+/-- Standalone entry point for `rmdir`. -/
 abbrev RmdirApplet := AppletTag "rmdir" runRmdir
 
 end Lutils

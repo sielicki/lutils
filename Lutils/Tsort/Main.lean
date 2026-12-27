@@ -34,7 +34,7 @@ def runTsort : Applet := TextApplet.run "tsort [FILE]" fun args => do
   if i < indegree.size then throw (IO.userError "input contains a loop")
   return exitOk
 
-/-- Multicall registration for `tsort`. -/
+/-- Standalone entry point for `tsort`. -/
 abbrev TsortApplet := AppletTag "tsort" runTsort
 
 end Lutils

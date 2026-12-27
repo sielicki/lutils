@@ -71,7 +71,7 @@ def runTouch : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `touch`. -/
+/-- Standalone entry point for `touch`. -/
 abbrev TouchApplet := AppletTag "touch" runTouch
 
 end Lutils

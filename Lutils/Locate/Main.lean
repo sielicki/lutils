@@ -46,7 +46,7 @@ def runLocate : Applet := fun prog args => do
     reportFileError prog db e
     return exitFail
 
-/-- Multicall registration for `locate`. -/
+/-- Standalone entry point for `locate`. -/
 abbrev LocateApplet := AppletTag "locate" runLocate
 
 end Lutils

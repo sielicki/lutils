@@ -26,7 +26,7 @@ def runFactor : Applet := TextApplet.run "factor [NUMBER]..." fun args => do
     putStr (factorLine n)
   return exitOk
 
-/-- Multicall registration for `factor`. -/
+/-- Standalone entry point for `factor`. -/
 abbrev FactorApplet := AppletTag "factor" runFactor
 
 end Lutils

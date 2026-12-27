@@ -92,7 +92,7 @@ def main() -> int:
     parser.add_argument("--util", action="append", help="limit to an applet; may be repeated")
     parser.add_argument("--locale", action="append", help="locale for reference-backed cases; repeat to permute (default: C and C.UTF-8)")
     parser.add_argument("--bin", type=Path, default=DEFAULT_BIN,
-                        help="path to the multicall binary or directory of standalone applets")
+                        help="directory of standalone applets")
     parser.add_argument("--no-build", action="store_true", help="use an existing binary")
     parser.add_argument("--jobs", type=int, default=1, help="parallel corpus workers")
     parser.add_argument("--known-failures", type=Path,

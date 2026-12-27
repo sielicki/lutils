@@ -21,7 +21,7 @@ def runLink : Applet := fun prog args => do
         reportError prog s!"cannot create link '{dst}' to '{src}': {describeError e}"
         return exitFail
 
-/-- Multicall registration for `link`. -/
+/-- Standalone entry point for `link`. -/
 abbrev LinkApplet := AppletTag "link" runLink
 
 end Lutils

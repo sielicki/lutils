@@ -7,7 +7,7 @@ open Posix
 
 def runMkfifo : Applet := command "mkfifo NAME..." fun args => forPaths args makeFifo
 
-/-- Multicall registration for `mkfifo`. -/
+/-- Standalone entry point for `mkfifo`. -/
 abbrev MkfifoApplet := AppletTag "mkfifo" runMkfifo
 
 end Lutils

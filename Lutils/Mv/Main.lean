@@ -97,7 +97,7 @@ def runMv : Applet := fun prog args => do
   opts.forSources prog fun src target =>
     moveOne prog src target overwrite update verbose
 
-/-- Multicall registration for `mv`. -/
+/-- Standalone entry point for `mv`. -/
 abbrev MvApplet := AppletTag "mv" runMv
 
 end Lutils
