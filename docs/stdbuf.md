@@ -1,6 +1,6 @@
 # stdbuf
 
-`lutils stdbuf -oL COMMAND [ARG]...` asks the command's C library to flush
+`bazel-bin/bin/stdbuf -oL COMMAND [ARG]...` asks the command's C library to flush
 standard output after each line. Use `-o0` to disable output buffering.
 
 - Choose a stream with `-i` or `--input`, `-o` or `--output`, and `-e` or

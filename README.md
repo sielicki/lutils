@@ -15,21 +15,45 @@ bazel-bin/bin/cat README.md
 ```
 
 Use `bazel build //:applets` for the full set in `bazel-bin/bin/`. The
-target for `[` is `//:bracket`. Packaging rules can depend on individual
-targets or the `//:applets` filegroup. Renaming a binary leaves its behavior
-unchanged. Build and install all commands with ordinary user permissions.
+target for `[` is `//:bracket`. Renaming a binary leaves its behavior unchanged.
+Build and run all commands with ordinary user permissions.
 
 The [Starlark index](bazel/index.bzl) discovers Lean imports and applet names.
 The [Bazel rules](bazel/lean.bzl) invoke `lean` and `leanc` directly.
 They share module outputs across targets and link each executable separately.
-The [module definition](MODULE.bazel) pins the Linux SDK and all four source
-archives. Compilation uses the local SDK and the host C compiler for
-`native/posix.c`. Remote execution and cross-compilation are unsupported.
+The [module definition](MODULE.bazel) pins the Linux SDK and Lean source
+archives. The native helpers use the host C compiler. Remote execution and
+cross-compilation are unsupported.
 
 `nix develop` supplies GNU coreutils, uutils coreutils, Python, and Perl for
 comparison and conformance testing. The [nixpkgs hook tests](tests/README.md#nixpkgs-hook-comparisons)
 compare lutils with GNU tools on temporary source trees. Run them with
 `nix develop --command bazel test //:nixpkgs_hooks_test`.
+
+## Linux packages
+
+Use [rules_pkg](https://github.com/bazelbuild/rules_pkg) through the
+[package targets](bazel/packages.bzl) on Linux x86-64 or Arm64.
+The RPM target requires `rpmbuild` on `PATH` when Bazel resolves toolchains.
+On Ubuntu, the `rpm` package provides it.
+
+```sh
+bazel build //:deb
+bazel build //:rpm
+bazel build //:packages
+```
+
+The last command builds both packages under `bazel-bin/`. Each installs
+the same standalone executables in `/usr/libexec/lutils` with mode `0755`.
+Use an explicit path such as `/usr/libexec/lutils/grep` to try a command.
+Installation leaves `/usr/bin` and the system `PATH` unchanged.
+
+Run `bazel test //:packages_test --test_output=all` with `dpkg-deb`, `rpm`,
+`rpm2cpio` and `cpio` available. The test checks metadata and compares every
+extracted command with its build output in a temporary directory.
+The [Linux packages workflow](.github/workflows/packages.yml) saves tested,
+unsigned packages for seven days on manual runs and packaging changes to
+`main`. These are development builds. The project has no declared license.
 
 ## Source layout
 

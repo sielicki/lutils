@@ -1,5 +1,13 @@
 module(name = "lutils", version = "0.1.0")
 
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "rules_pkg", version = "1.3.0")
+bazel_dep(name = "rules_shell", version = "0.6.1")
+
+find_rpm = use_extension("@rules_pkg//toolchains/rpm:rpmbuild_configure.bzl", "find_system_rpmbuild_bzlmod")
+use_repo(find_rpm, "rules_pkg_rpmbuild")
+register_toolchains("@rules_pkg_rpmbuild//:all")
+
 lean_distribution = use_repo_rule("//bazel:repositories.bzl", "lean_distribution")
 lean_packages = use_repo_rule("//bazel:repositories.bzl", "lean_packages")
 lean_index = use_repo_rule("//bazel:repositories.bzl", "lean_index")
