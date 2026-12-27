@@ -84,6 +84,10 @@ private structure Fragment where
   nullable : Bool := true
   deriving Inhabited
 
+-- Only one-digit backreferences are supported. Keep both the number of
+-- capture instructions and the state copied by each checkpoint bounded.
+private def captureLimit : Nat := 9
+
 private def alternatives (branches : List Fragment) (last : Fragment) : Fragment :=
   branches.foldl (fun rhs lhs => {
     code := #[Op.choice (lhs.code.size + 1)] ++ lhs.code ++ #[Op.jump rhs.code.size] ++ rhs.code
@@ -143,7 +147,7 @@ private partial def group (args : List Char) (ignoreCase : Bool) (depth initial 
         let index := groups
         if capture then groups := groups + 1 else rest := rest.drop 2
         let (body, more, total) ← group rest ignoreCase (depth + 1) groups
-        if capture then
+        if capture && index < captureLimit then
           piece := { body with code := #[Op.capture index true] ++ body.code ++ #[Op.capture index false] }
         else piece := body
         rest := more
@@ -183,7 +187,7 @@ def compile (pattern : ByteArray) (ignoreCase : Bool) : Except String Program :=
   if pattern.size > 4096 then throw "-P pattern exceeds 4096 bytes"
   let chars := pattern.toList.map fun b => Char.ofNat b.toNat
   let (fragment, _, groups) ← group chars ignoreCase 0 0
-  return ⟨fragment.code, groups, ignoreCase⟩
+  return ⟨fragment.code, min groups captureLimit, ignoreCase⟩
 
 private def matchesAt (bytes : ByteArray) (start count : Nat)
     (line : ByteArray) (pos : Nat) (ignoreCase : Bool) : Bool := Id.run do
