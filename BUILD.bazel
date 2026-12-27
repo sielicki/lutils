@@ -6,7 +6,7 @@ load("//bazel:mutations.bzl", "encoding_mutations")
 load("//bazel:packages.bzl", "lutils_c_sources", "lutils_packages")
 load("//bazel:tests.bzl", "applet_tests")
 
-lutils_binaries(MODULES, LIBRARIES, APPLETS)
+BINDINGS = lutils_binaries(MODULES, LIBRARIES, APPLETS)
 
 lutils_c_sources()
 
@@ -14,4 +14,4 @@ lutils_packages()
 
 applet_tests(APPLETS)
 
-encoding_mutations(MODULES, APPLETS)
+encoding_mutations(MODULES, APPLETS, BINDINGS)
