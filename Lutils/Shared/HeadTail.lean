@@ -96,10 +96,13 @@ theorem countMode_error (flag : Char) (s : String) (err : HeadTailError) :
 /-- Stop at the first option that may take a value. In particular, everything
 after `n` or `c` belongs to that count, even if it looks like another flag. -/
 private def headTailFlags (opts : HeadTailOpts) : List Char → HeadTailOpts × List Char
-  | 'q' :: cs => headTailFlags { opts with quiet := true, verbose := false } cs
-  | 'v' :: cs => headTailFlags { opts with verbose := true, quiet := false } cs
-  | 'z' :: cs => headTailFlags { opts with zeroTerminated := true } cs
-  | rest => (opts, rest)
+  | [] => (opts, [])
+  | c :: cs =>
+    match c with
+    | 'q' => headTailFlags { opts with quiet := true, verbose := false } cs
+    | 'v' => headTailFlags { opts with verbose := true, quiet := false } cs
+    | 'z' => headTailFlags { opts with zeroTerminated := true } cs
+    | _ => (opts, c :: cs)
 
 /-- No cluster of header and delimiter flags can change an earlier count or file list. -/
 theorem headTailFlags_preserve (opts : HeadTailOpts) (chars : List Char) :
@@ -107,7 +110,7 @@ theorem headTailFlags_preserve (opts : HeadTailOpts) (chars : List Char) :
   induction chars generalizing opts with
   | nil => exact ⟨rfl, rfl⟩
   | cons c cs ih =>
-    rw [headTailFlags.eq_def]
+    rw [headTailFlags]
     split <;> first | exact ih _ | exact ⟨rfl, rfl⟩
 
 /-- Accumulate files in reverse until the first option terminator. -/
