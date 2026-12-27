@@ -29,7 +29,7 @@ theorem invalid_group (before after : List Char) (initial opts : Options) (c : C
 def parse (args : List String) : Except String (Options × List String) := do
   let (before, positional) := splitDoubleDash args
   let mut opts : Options := {}
-  let mut dirs : List String := []
+  let mut dirsRev : List String := []
   for arg in before do
     match arg with
     | "--parents" => opts := { opts with parents := true }
@@ -40,8 +40,8 @@ def parse (args : List String) : Except String (Options × List String) := do
       if arg.startsWith "-" && arg != "-" then
         opts ← arg.toList.tail.foldlM short opts
       else
-        dirs := arg :: dirs
-  let dirs := dirs.reverse ++ positional
+        dirsRev := arg :: dirsRev
+  let dirs := dirsRev.reverse ++ positional
   if dirs.isEmpty then throw "missing operand"
   return (opts, dirs)
 
