@@ -87,27 +87,31 @@ theorem align_length (width : Nat) (s : String) (ascii : s.utf8ByteSize = s.leng
 #guard align 5 "ID" == "   ID"
 #guard align 5 "1" == "    1"
 
-end Ps
-
-/-- Select processes and optionally show a single column. An empty label or
---no-headers suppresses the header without changing numeric padding. -/
-def runPs : Applet := linuxApplet
-    "ps [-e|-A|(-p|--pid) PID[,PID...]] [--no-headers] [-o (pid|ppid|comm)[=LABEL]]" fun args => do
-  let opts ← IO.ofExcept (Ps.parse args)
-  let width ← match opts.column with
-    | .pid | .ppid => do
-      let limit ← (kernelValue "kernel/pid_max").toBaseIO
-      pure (Ps.pidWidth limit.toOption opts.column.heading opts.label)
-    | _ => pure 0
-  if !opts.noHeaders && !opts.label.isEmpty then IO.println (Ps.align width opts.label)
+def listProcesses (prog : String) (args : List String) : IO UInt32 := do
+  let opts ← IO.ofExcept (parse args)
+  -- The BusyBox minips alias keeps its compact, unpadded fields.
+  let width ← match prog, opts.column with
+    | "ps", .pid | "ps", .ppid => do
+      let limit ← (kernelValue "pid_max").toBaseIO
+      pure (pidWidth limit.toOption opts.column.heading opts.label)
+    | _, _ => pure 0
+  if !opts.noHeaders && !opts.label.isEmpty then IO.println (align width opts.label)
   let mut found := false
   for row in ← processes do
     -- procps emits one row per occurrence in the selection list.
     let copies := if opts.ids.isEmpty then 1 else opts.ids.count row.pid
     for _ in [:copies] do
       found := true
-      IO.println (Ps.align width (opts.column.value row))
+      IO.println (align width (opts.column.value row))
   return if found then exitOk else exitFail
+
+end Ps
+
+/-- Select processes and optionally show a single column. An empty label or
+`--no-headers` suppresses the header without changing numeric padding. -/
+def runPs : Applet := fun prog =>
+  linuxApplet "ps [-e|-A|(-p|--pid) PID[,PID...]] [--no-headers] [-o (pid|ppid|comm)[=LABEL]]"
+    (Ps.listProcesses prog) prog
 
 abbrev PsApplet := AppletTag "ps" runPs
 
