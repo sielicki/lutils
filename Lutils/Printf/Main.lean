@@ -43,7 +43,9 @@ theorem scanFormat_literal (text suffix : List Char) (args : List String)
     by_cases h : c = '%'
     · subst c
       simp [scanFormat, ih]
-    · simp [h, scanFormat, ih]
+    · simp [h]
+      rw [scanFormat.eq_def]
+      simp [h, ih]
 
 #guard scanFormat "%%:%s%d".toList ["a", "-2", "b"] "" false = .ok ("%:a-2", ["b"])
 #guard scanFormat "%%".toList ["unused"] "" false = .ok ("%", [])
