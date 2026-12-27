@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Filesystem
 import Lutils.Shared.TextApplet
 import Lutils.Shared.Substitution
 import Std.Data.HashMap
@@ -266,9 +267,6 @@ private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : St
 #guard (parseSed false "1,2q").toOption.isNone
 #guard (parseSed true "s//\\1/").toOption.isNone
 
-@[extern "lu_sed_replace_file"] private opaque sedReplaceFile (input : @& IO.FS.Handle)
-    (name backup : @& String) (contents : @& ByteArray) : IO Unit
-
 /-- In-place edits use a fresh cycle count per file. Read strictly so an invalid
 UTF-8 file cannot be silently replaced with a lossy decoding. -/
 private def sedEdit (commands : Array SedCommand) (silent : Bool) (file suffix : String) :
@@ -281,7 +279,7 @@ private def sedEdit (commands : Array SedCommand) (silent : Bool) (file suffix :
   let (result, quit) ← IO.ofExcept (sedEditText commands silent text)
   let backup := if suffix == "" || suffix == "*" then ""
     else if suffix.contains '*' then suffix.replace "*" file else file ++ suffix
-  sedReplaceFile handle file backup result.toUTF8
+  Filesystem.replaceFile handle file backup result.toUTF8
   return quit
 
 private structure SedArgs where

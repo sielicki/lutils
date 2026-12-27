@@ -83,32 +83,40 @@ private def oddMember :=
 #guard (tableName "a/\nlong/\n".toUTF8 3).toOption == some "long/"
 #guard (tableName "name".toUTF8 0).toOption.isNone
 
-private def readAr (bytes : ByteArray) (list : Bool) (names : List String) : IO Unit := do
-  go (← IO.ofExcept (firstOffset bytes)) ByteArray.empty names
+/-- Visit each file before parsing the next header. The caller chooses how
+archive errors enter the same monad as the visitor. -/
+def foldMembers {α ε : Type} [Monad m] [MonadExceptOf ε m] (error : String → ε)
+    (bytes : ByteArray) (init : α) (visit : α → String → ByteArray → m α) : m α := do
+  go (← liftExcept ((firstOffset bytes).mapError error)) ByteArray.empty init
 where
-  go (pos : Nat) (table : ByteArray) (missing : List String) : IO Unit :=
+  go (pos : Nat) (table : ByteArray) (acc : α) : m α :=
     if _more : pos < bytes.size then do
-      let frame ← IO.ofExcept (parseFrame bytes pos)
-      let (table, file) ← IO.ofExcept (frame.decode table)
-      let mut missing := missing
-      if let some (name, payload) := file then
-        if names.isEmpty || names.contains name then
-          missing := missing.filter (· != name)
-          if list then IO.println name else writeStdout payload
-      go (nextOffset pos frame.size) table missing
-    else if let name :: _ := missing then throw (IO.userError s!"{name}: not found in archive")
-    else pure ()
+      let frame ← liftExcept ((parseFrame bytes pos).mapError error)
+      let (table, file) ← liftExcept ((frame.decode table).mapError error)
+      let acc ← match file with
+        | some (name, payload) => visit acc name payload
+        | none => pure acc
+      go (nextOffset pos frame.size) table acc
+    else pure acc
   termination_by bytes.size - pos
   decreasing_by
     have := (Frame.bounds frame).1
     omega
+
+#guard (foldMembers (m := Except String) id ("!<arch>\n".toUTF8 ++ oddMember.push 10) []
+  (fun files name payload => pure ((name, payload) :: files))).toOption == some [("xy", "Z".toUTF8)]
 
 end Ar
 
 def runAr : Applet := TextApplet.run "ar t|p ARCHIVE [FILE]..." fun args => do
   let action :: archive :: names := args | throw (IO.userError "missing operation or archive")
   unless ["t", "p", "-t", "-p"].contains action do throw (IO.userError "expected t or p")
-  Ar.readAr (← readOperandBytes archive) (action.endsWith "t") names
+  let bytes ← readOperandBytes archive
+  let missing ← Ar.foldMembers (m := IO) IO.userError bytes names fun missing name payload => do
+    if !names.isEmpty && !names.contains name then return missing
+    if action.endsWith "t" then IO.println name else writeStdout payload
+    return missing.filter (· != name)
+  if let name :: _ := missing then throw (IO.userError s!"{name}: not found in archive")
   return exitOk
 
 abbrev ArApplet := AppletTag "ar" runAr

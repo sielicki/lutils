@@ -14,7 +14,7 @@ private def noOperands : List String → Except OperandError Unit
 /-- `whoami [--]` prints the effective user name and accepts no operands. -/
 def runWhoami : Applet :=
   operandCommand "whoami [--]" noOperands fun prog _ =>
-    fieldCommand "whoami" "user" prog []
+    fieldCommand "whoami" .user prog []
 
 /-- Standalone entry point for `whoami`. -/
 abbrev WhoamiApplet := AppletTag "whoami" runWhoami

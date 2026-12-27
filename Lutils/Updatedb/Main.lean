@@ -1,10 +1,24 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.CopyFile
 import Lutils.Shared.Walk
 
 namespace Lutils
 
-@[extern "lu_updatedb_write"] private opaque writeIndex (path : @& String)
-    (entries : @& ByteArray) : IO Unit
+-- A restrictive umask can remove owner access. Avoid an unnecessary chmod
+-- when exclusive creation already gave the index its intended permissions.
+private def indexModeChange (mode : Nat) : Option UInt32 :=
+  if mode &&& 0o777 == 0o600 then none else some 0o600
+
+#guard indexModeChange 0o100600 == none
+#guard indexModeChange 0o100000 == some 0o600
+#guard indexModeChange 0o100400 == some 0o600
+
+private def writeIndex (path : String) (entries : ByteArray) : IO Unit := do
+  let some fd ← CopyFile.create path | throw (IO.userError "File exists")
+  Descriptor.withFd fd (checkClose := true) fun output => do
+    let info := (← FileStat.fstat output).info
+    if let some mode := indexModeChange info.mode then CopyFile.setMode output mode
+    CopyFile.writeChunk output entries
 
 private def updatedbPaths (args : List String) : Option (String × String) := do
   let rootArg := takePath "-U" "--database-root"

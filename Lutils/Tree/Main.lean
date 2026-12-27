@@ -1,9 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Filesystem
 import Lutils.Shared.TextApplet
 
 namespace Lutils
-
-@[extern "lu_readlink"] private opaque treeLinkBytes (path : @& String) : IO ByteArray
 
 private partial def treeDirectory (root : System.FilePath) (label indent : String)
     : IO (Nat × Nat) := do
@@ -30,7 +29,7 @@ private partial def treeDirectory (root : System.FilePath) (label indent : Strin
       files := files + 1
       if md.type == .symlink then
         putStr (line ++ " -> ")
-        writeStdout ((← treeLinkBytes path.toString).push 10)
+        writeStdout ((← Filesystem.readLinkBytes path.toString).push 10)
       else IO.println line
   return (dirs, files)
 

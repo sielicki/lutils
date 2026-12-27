@@ -101,7 +101,7 @@ private def sample (args : List String) (data : ByteArray) : Option ByteArray :=
 
 private def inspectModule (file : String) (q : Query) : IO Unit := do
   let input ← IO.FS.readBinFile file
-  let data ← (Compression.detect input).apply input false
+  let data ← IO.ofExcept ((Compression.detect input).decode input)
   let out ← IO.getStdout
   report q file data out.putStr out.write
   out.flush

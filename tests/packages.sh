@@ -18,8 +18,9 @@ version="$(dpkg-deb -f "$deb" Version)"
 test "$(dpkg-deb -f "$deb" Package)" = lutils
 test "$(dpkg-deb -f "$deb" Architecture)" = "$deb_arch"
 test "$(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}' "$rpm_file")" = "lutils $version $(uname -m)"
-test "$(rpm -qp --qf '%{LICENSE}' "$rpm_file")" = Apache-2.0
-test "$(rpm -qp --licensefiles "$rpm_file")" = /usr/share/licenses/lutils/LICENSE
+test "$(rpm -qp --qf '%{LICENSE}' "$rpm_file")" = "Apache-2.0 AND Unicode-3.0"
+printf '%s\n' /usr/share/licenses/lutils/{LICENSE,LICENSE.unicode} |
+    diff -u - <(rpm -qp --licensefiles "$rpm_file" | sort)
 test -z "$(rpm -qp --scripts "$rpm_file")"
 dpkg-deb -f "$deb" Depends
 rpm -qp --requires "$rpm_file"
@@ -41,11 +42,16 @@ for fmt in deb rpm; do
         deb) license=usr/share/doc/lutils/copyright ;;
         rpm) license=usr/share/licenses/lutils/LICENSE ;;
     esac
-    { sed "s|^|$prefix/|" "$work/expected"; echo "$license"; } | diff -u - "$work/actual"
-    test -f "$root/$license"
-    test ! -L "$root/$license"
-    test "$(stat -c %a "$root/$license")" = 644
+    notice=${license%/*}/LICENSE.unicode
+    { sed "s|^|$prefix/|" "$work/expected"; printf '%s\n' "$license" "$notice"; } |
+        sort | diff -u - "$work/actual"
+    for file in "$root/$license" "$root/$notice"; do
+        test -f "$file"
+        test ! -L "$file"
+        test "$(stat -c %a "$file")" = 644
+    done
     cmp LICENSE "$root/$license"
+    cmp LICENSE.unicode "$root/$notice"
     for file in "$@"; do
         target="$root/$prefix/${file##*/}"
         test -f "$target"

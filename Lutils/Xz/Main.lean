@@ -3,7 +3,7 @@ import Lutils.Shared.FilterCommand
 
 namespace Lutils
 
-def runXz : Applet := Compression.command .xz .decode
+def runXz : Applet := Compression.command .xz .encode
 
 abbrev XzApplet := AppletTag "xz" runXz
 

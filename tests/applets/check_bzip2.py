@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import bz2
 from pathlib import Path
+import random
 import subprocess
 import sys
 import tempfile
@@ -9,7 +10,11 @@ import tempfile
 command = [sys.argv[1], "bzip2"]
 with tempfile.TemporaryDirectory() as work:
     path = Path(work, "data")
-    for data in (b"", b"small", bytes(range(256)) * 900):
+    # A 255-byte run of 0xfb encodes to five identical bytes. Four-byte runs
+    # give maximum expansion and exercise the boundary between adjacent blocks.
+    for data in (b"", b"small", b"\xfb" * 255, b"a" * 256 + b"b" * 511,
+                 b"aaaabbbb" * 8192 + b"end", random.Random(42).randbytes(4093),
+                 bytes(range(256)) * 900):
         path.write_bytes(data)
         for args in ([], ["-c", path]):
             encoded = subprocess.run([*command, *args], input=data, capture_output=True, timeout=10)

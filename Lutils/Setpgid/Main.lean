@@ -13,8 +13,8 @@ open Posix
 def runSetpgid : Applet :=
   command "setpgid [-f|--foreground] [--] COMMAND [ARG...]" fun args => do
     match args with
-    | "-f" :: cmd | "--foreground" :: cmd => launch "setpgid" "foreground" cmd
-    | _ => launch "setpgid" "" args
+    | "-f" :: cmd | "--foreground" :: cmd => launch (.setpgid true) cmd
+    | _ => launch (.setpgid false) args
 
 /-- Standalone entry point for `setpgid`. -/
 abbrev SetpgidApplet := AppletTag "setpgid" runSetpgid
