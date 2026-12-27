@@ -83,15 +83,16 @@ private def oddMember :=
 #guard (tableName "a/\nlong/\n".toUTF8 3).toOption == some "long/"
 #guard (tableName "name".toUTF8 0).toOption.isNone
 
-/-- Visit decoded files in archive order without collecting their payloads. -/
-def foldMembers {α : Type} (bytes : ByteArray) (init : α)
-    (visit : α → String → ByteArray → IO α) : IO α := do
-  go (← IO.ofExcept (firstOffset bytes)) ByteArray.empty init
+/-- Visit each file before parsing the next header. The caller chooses how
+archive errors enter the same monad as the visitor. -/
+def foldMembers {α ε : Type} [Monad m] [MonadExceptOf ε m] (error : String → ε)
+    (bytes : ByteArray) (init : α) (visit : α → String → ByteArray → m α) : m α := do
+  go (← liftExcept ((firstOffset bytes).mapError error)) ByteArray.empty init
 where
-  go (pos : Nat) (table : ByteArray) (acc : α) : IO α :=
+  go (pos : Nat) (table : ByteArray) (acc : α) : m α :=
     if _more : pos < bytes.size then do
-      let frame ← IO.ofExcept (parseFrame bytes pos)
-      let (table, file) ← IO.ofExcept (frame.decode table)
+      let frame ← liftExcept ((parseFrame bytes pos).mapError error)
+      let (table, file) ← liftExcept ((frame.decode table).mapError error)
       let acc ← match file with
         | some (name, payload) => visit acc name payload
         | none => pure acc
@@ -102,12 +103,16 @@ where
     have := (Frame.bounds frame).1
     omega
 
+#guard (foldMembers (m := Except String) id ("!<arch>\n".toUTF8 ++ oddMember.push 10) []
+  (fun files name payload => pure ((name, payload) :: files))).toOption == some [("xy", "Z".toUTF8)]
+
 end Ar
 
 def runAr : Applet := TextApplet.run "ar t|p ARCHIVE [FILE]..." fun args => do
   let action :: archive :: names := args | throw (IO.userError "missing operation or archive")
   unless ["t", "p", "-t", "-p"].contains action do throw (IO.userError "expected t or p")
-  let missing ← Ar.foldMembers (← readOperandBytes archive) names fun missing name payload => do
+  let bytes ← readOperandBytes archive
+  let missing ← Ar.foldMembers (m := IO) IO.userError bytes names fun missing name payload => do
     if !names.isEmpty && !names.contains name then return missing
     if action.endsWith "t" then IO.println name else writeStdout payload
     return missing.filter (· != name)
