@@ -21,3 +21,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert outside.read_bytes() == b"untouched"
         assert (work / "existing").read_bytes() == b"keep"
         assert (work / "link").is_symlink()
+    for body in ("QQ==Qg==", "QUI=\nQQ==", "QQ=A"):
+        result = subprocess.run([sys.argv[1], "uudecode"], cwd=work, capture_output=True,
+                                input=f"begin-base64 644 output\n{body}\n====\n".encode(), timeout=10)
+        assert result.returncode == 1 and result.stderr and not result.stdout, result
+        assert not (work / "output").exists()

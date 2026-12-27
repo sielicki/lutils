@@ -45,6 +45,12 @@ private def decodeUuBody (lines : List String) (base64 : Bool) : IO ByteArray :=
   for line in lines do
     if base64 then
       if line == "====" then
+        -- The shared decoder accepts concatenated Base64 streams. A single
+        -- begin-base64 block permits padding only after its final digit.
+        let mut padded := false
+        for byte in bytes do
+          if byte == 61 then padded := true
+          else if padded then throw (IO.userError "data after base64 padding")
         let result := BaseEncoding.decode .base64 false bytes
         unless result.valid do throw (IO.userError "invalid base64")
         return result.bytes
