@@ -93,6 +93,33 @@ theorem countMode_error (flag : Char) (s : String) (err : HeadTailError) :
   unfold countMode
   cases (flag == 'n') <;> simp
 
+/-- Stop at the first option that may take a value. In particular, everything
+after `n` or `c` belongs to that count, even if it looks like another flag. -/
+private def headTailFlags (opts : HeadTailOpts) : List Char → HeadTailOpts × List Char
+  | [] => (opts, [])
+  | c :: cs =>
+    if c = 'q' then headTailFlags { opts with quiet := true, verbose := false } cs
+    else if c = 'v' then headTailFlags { opts with verbose := true, quiet := false } cs
+    else if c = 'z' then headTailFlags { opts with zeroTerminated := true } cs
+    else (opts, c :: cs)
+
+/-- No cluster of header and delimiter flags can change an earlier count or file list. -/
+theorem headTailFlags_preserve (opts : HeadTailOpts) (chars : List Char) :
+    (headTailFlags opts chars).1.mode = opts.mode ∧ (headTailFlags opts chars).1.files = opts.files := by
+  induction chars generalizing opts with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons c cs ih =>
+    by_cases hq : c = 'q'
+    · subst c
+      exact ih { opts with quiet := true, verbose := false }
+    by_cases hv : c = 'v'
+    · subst c
+      exact ih { opts with verbose := true, quiet := false }
+    by_cases hz : c = 'z'
+    · subst c
+      exact ih { opts with zeroTerminated := true }
+    simp [headTailFlags, hq, hv, hz]
+
 /-- Accumulate files in reverse until the first option terminator. -/
 def parseHeadTail (kind : HeadTailKind) (args : List String) : Except HeadTailError HeadTailOpts :=
   go {} args
@@ -101,31 +128,37 @@ where
     | [] => .ok { opts with files := opts.files.reverse }
     | "--" :: rest => .ok { opts with files := opts.files.reverse ++ rest }
     | a :: rest => do
-      if a == "-q" || a == "--quiet" || a == "--silent" then
-        go { opts with quiet := true, verbose := false } rest
-      else if a == "-v" || a == "--verbose" then
-        go { opts with verbose := true, quiet := false } rest
-      else if a == "-z" || a == "--zero-terminated" then
-        go { opts with zeroTerminated := true } rest
-      else if ["-n", "--lines", "-c", "--bytes"].contains a then
-        let flag := if a == "-n" || a == "--lines" then 'n' else 'c'
-        let value :: more := rest | throw (.missing flag)
-        go { opts with mode := ← countMode flag value } more
-      else if a.startsWith "--lines=" || a.startsWith "-n" then
-        let value := (a.drop (if a.startsWith "-n" then 2 else "--lines=".length)).copy
-        go { opts with mode := ← countMode 'n' value } rest
-      else if a.startsWith "--bytes=" || a.startsWith "-c" then
-        let value := (a.drop (if a.startsWith "-c" then 2 else "--bytes=".length)).copy
-        go { opts with mode := ← countMode 'c' value } rest
-      else if a == "-f" || a == "--follow" then
-        throw .follow
-      else if let some n := (if kind == .head then obsoleteHeadByteCount? a else none) then
-        go { opts with mode := .bytes (.plain n) } rest
-      else if a.startsWith "-" && a != "-" then
-        let some n := (a.drop 1).copy.toNat? | throw (.invalidOption a)
-        go { opts with mode := .lines (.plain n) } rest
-      else
+      if !a.startsWith "-" || a == "-" then
         go { opts with files := a :: opts.files } rest
+      else if a.startsWith "--lines=" then
+        go { opts with mode := ← countMode 'n' (a.drop "--lines=".length).copy } rest
+      else if a.startsWith "--bytes=" then
+        go { opts with mode := ← countMode 'c' (a.drop "--bytes=".length).copy } rest
+      else
+        let flags := match a with
+          | "--quiet" | "--silent" => ['q']
+          | "--verbose" => ['v']
+          | "--zero-terminated" => ['z']
+          | "--lines" => ['n']
+          | "--bytes" => ['c']
+          | "--follow" => ['f']
+          | _ => (a.drop 1).copy.toList
+        let (opts, suffix) := headTailFlags opts flags
+        match suffix with
+        | [] => go opts rest
+        | ['f'] => throw .follow
+        | flag :: value =>
+          if flag == 'n' || flag == 'c' then
+            if value.isEmpty then
+              let raw :: more := rest | throw (.missing flag)
+              go { opts with mode := ← countMode flag raw } more
+            else
+              go { opts with mode := ← countMode flag (String.ofList value) } rest
+          else if let some n := (if kind == .head then obsoleteHeadByteCount? a else none) then
+            go { opts with mode := .bytes (.plain n) } rest
+          else
+            let some n := (a.drop 1).copy.toNat? | throw (.invalidOption a)
+            go { opts with mode := .lines (.plain n) } rest
 
 theorem parseHeadTail_literal (kind : HeadTailKind) (files : List String) :
     parseHeadTail kind ("--" :: files) = .ok { files } := by
@@ -135,6 +168,13 @@ theorem parseHeadTail_literal (kind : HeadTailKind) (files : List String) :
   .ok { mode := .bytes (.plus 1024), files := ["-f"] }
 #guard parseHeadTail .tail ["--lines=-2", "-q", "-v"] =
   .ok { mode := .lines (.negative 2), verbose := true }
+#guard parseHeadTail .head ["file", "-qzvn1", "--", "-zv"] =
+  .ok { mode := .lines (.plain 1), verbose := true, zeroTerminated := true, files := ["file", "-zv"] }
+#guard parseHeadTail .tail ["-vzqc", "+2", "-"] =
+  .ok { mode := .bytes (.plus 2), quiet := true, zeroTerminated := true, files := ["-"] }
+#guard parseHeadTail .head ["-zn1v"] = .error (.invalidCount "lines" "1v")
+#guard parseHeadTail .tail ["-zvn"] = .error (.missing 'n')
+#guard parseHeadTail .tail ["-zX"] = .error (.invalidOption "-zX")
 #guard parseHeadTail .head ["-5b"] = .ok { mode := .bytes (.plain 2560) }
 #guard parseHeadTail .tail ["-5b"] = .error (.invalidOption "-5b")
 #guard parseHeadTail .head ["--bytes="] = .error (.invalidCount "bytes" "")
@@ -312,7 +352,7 @@ def runHeadTail (kind : HeadTailKind) : Applet := fun prog args => do
           let emit ← prepareHeadTail kind opts file
           if showHeaders then
             if !first then putStr "\n"
-            let name := if file == "-" then "standard input" else file
+            let name := if file == "-" then "'standard input'" else file
             putStr s!"==> {name} <==\n"
           first := false
           emit
