@@ -573,6 +573,15 @@ def implemented_cases() -> list[Case]:
     both("echo", "escaped-mode-without-backslash", ["-e", "café", "中🙂"])
     both("echo", "escaped-mode-with-unicode", ["-e", "café\\t中🙂"])
 
+    out.extend([
+        Case("gnu", "realpath", "docker-layer",
+             ("-ms", "--relative-to=.", "layer/../bin/file", ".", "../lib")),
+        Case("gnu", "realpath", "relative-through-link",
+             ("--relative-to", "alias", "dir/file", "dir", "other"),
+             dirs=("dir",), links=(("alias", "dir"),)),
+        Case("gnu", "realpath", "relative-base-boundary",
+             ("-m", "--relative-base=dir", "--relative-to=dir/sub", "dir/peer", "dir2/file")),
+    ])
     both("realpath", "existing-relative", ["tree/../tree/file"],
          files=[("tree/file", b"data")])
     both("realpath", "symlink", ["alias"],
