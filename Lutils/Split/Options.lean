@@ -133,9 +133,11 @@ def parse (args : List String) : Except String Options := do
     if width < needed then throw "suffix length too short for chunk count"
   if width == 0 then width := 2
   if width > 255 || start >= alphabet.base ^ width then throw "invalid suffix length"
-  let names : Names := { stem := (opts.operands.drop 1).headD "x", alphabet, width, autoGrow, start, extra }
-  return { mode, count, names, input := opts.operands.headD "-", separator := separator.getD 10,
-    elide := opts.has "-e" || opts.has "--elide-empty-files" }
+  let stem := (opts.operands.drop 1).headD "x"
+  let names : Names := { stem, alphabet, width, autoGrow, start, extra }
+  let input := opts.operands.headD "-"
+  let elide := opts.has "-e" || opts.has "--elide-empty-files"
+  return { mode, count, names, input, separator := separator.getD 10, elide }
 
 #guard (Names.path {} 649).toOption == some "xyz"
 #guard (Names.path {} 650).toOption == some "xzaaa"
