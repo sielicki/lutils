@@ -72,7 +72,7 @@ Third-party dependencies and upstream test fixtures retain their own licenses.
 
 ## Source layout
 
-Each utility has a folder at `Lutils/UTILITY/Main.lean`. The
+Each implemented utility has a folder at `Lutils/UTILITY/Main.lean`. The
 `Lutils/Shared` modules hold code used across utilities, such as path handling,
 copy and remove operations, and the `head`/`tail` engine. Each utility module
 registers its command name and runner through an `AppletTag` type. Keep imports
@@ -91,8 +91,8 @@ as `+///` in Base64 and `-___` in Base64URL.
 
 ## Supported operations
 
-All tracked commands have an implementation. Many support a subset of
-options or a single mode. The following guides describe the initial scope.
+Many implemented commands support a subset of options or a single mode.
+The following guides describe their current scope.
 
 - [Text, formatting, comparisons and expressions](tests/applets/text.md)
 - [Files, archives and command execution](docs/files.md)
@@ -107,13 +107,18 @@ Some Linux commands provide read-only views or snapshots. For example,
 
 ## Utility status
 
-This single table tracks the current Coreutils applet list, GNU Grep, and
-commands from the nine other [uutils projects](https://uutils.org/#projects)
-targeted for `lutils`: Findutils, Diffutils, Util-linux, Procps, Sed, Tar,
-Acl, Hostname, and Login. Each row is one utility in one project. A command can appear in
-multiple projects. For the larger suites, this is a working list of current
-implementations and published project examples, rather than every command the
-original suite has ever provided.
+This table tracks Coreutils, GNU Grep, nine other
+[uutils projects](https://uutils.org/#projects) and BusyBox. Each row
+represents a command in one project. Shared names use the same lutils
+executable and test results across projects.
+
+The [BusyBox 1.38.0 source](https://github.com/vda-linux/busybox_mirror/tree/1_38_0)
+registers 440 distinct names across build configurations. The list includes
+optional aliases, the `busybox` dispatcher and the `unit` test runner.
+“No” means lutils has no standalone command by that name. For example,
+`grep -E` is available even though `egrep` has no entry point.
+Coverage reflects the existing lutils tests. It does not establish BusyBox
+option parity.
 
 “Yes” means the applet has working command-specific behavior. For example,
 `tar` can create archives, list members and extract nested source trees.
@@ -297,6 +302,446 @@ A basic case may exercise only argument validation. The
 | Login | `newgrp` | Yes | Basic case |
 | Login | `su` | Yes | Basic case |
 | Grep | `grep` | Yes | GNU corpus |
+| BusyBox | `[` | Yes | Basic case |
+| BusyBox | `[[` | No | — |
+| BusyBox | `acpid` | No | — |
+| BusyBox | `add-shell` | No | — |
+| BusyBox | `addgroup` | No | — |
+| BusyBox | `adduser` | No | — |
+| BusyBox | `adjtimex` | No | — |
+| BusyBox | `ar` | No | — |
+| BusyBox | `arch` | Yes | Basic case |
+| BusyBox | `arp` | No | — |
+| BusyBox | `arping` | No | — |
+| BusyBox | `ascii` | No | — |
+| BusyBox | `ash` | No | — |
+| BusyBox | `awk` | No | — |
+| BusyBox | `base32` | Yes | GNU/uutils corpus |
+| BusyBox | `base64` | Yes | GNU/uutils corpus |
+| BusyBox | `basename` | Yes | GNU suite; uutils cases; GNU/uutils corpus; NetBSD cases |
+| BusyBox | `bash` | No | — |
+| BusyBox | `bbconfig` | No | — |
+| BusyBox | `bc` | No | — |
+| BusyBox | `beep` | No | — |
+| BusyBox | `blkdiscard` | No | — |
+| BusyBox | `blkid` | No | — |
+| BusyBox | `blockdev` | Yes | Basic case |
+| BusyBox | `bootchartd` | No | — |
+| BusyBox | `brctl` | No | — |
+| BusyBox | `bunzip2` | No | — |
+| BusyBox | `busybox` | No | — |
+| BusyBox | `bzcat` | No | — |
+| BusyBox | `bzip2` | No | — |
+| BusyBox | `cal` | Yes | Behavior cases |
+| BusyBox | `cat` | Yes | GNU/uutils corpus; NetBSD fixtures |
+| BusyBox | `chat` | No | — |
+| BusyBox | `chattr` | No | — |
+| BusyBox | `chcon` | No | — |
+| BusyBox | `chgrp` | Yes | Basic case |
+| BusyBox | `chmod` | Yes | GNU/uutils corpus |
+| BusyBox | `chown` | Yes | Basic case |
+| BusyBox | `chpasswd` | No | — |
+| BusyBox | `chpst` | No | — |
+| BusyBox | `chroot` | Yes | Basic case |
+| BusyBox | `chrt` | No | — |
+| BusyBox | `chvt` | No | — |
+| BusyBox | `cksum` | Yes | GNU/uutils corpus |
+| BusyBox | `clear` | No | — |
+| BusyBox | `cmp` | Yes | GNU corpus; Behavior cases |
+| BusyBox | `comm` | Yes | GNU/uutils corpus |
+| BusyBox | `conspy` | No | — |
+| BusyBox | `cp` | Yes | GNU/uutils corpus |
+| BusyBox | `cpio` | No | — |
+| BusyBox | `crc32` | No | — |
+| BusyBox | `crond` | No | — |
+| BusyBox | `crontab` | No | — |
+| BusyBox | `cryptpw` | No | — |
+| BusyBox | `cttyhack` | No | — |
+| BusyBox | `cut` | Yes | GNU/uutils corpus |
+| BusyBox | `date` | Yes | GNU/uutils corpus |
+| BusyBox | `dc` | No | — |
+| BusyBox | `dd` | Yes | Basic case |
+| BusyBox | `deallocvt` | No | — |
+| BusyBox | `delgroup` | No | — |
+| BusyBox | `deluser` | No | — |
+| BusyBox | `depmod` | No | — |
+| BusyBox | `devfsd` | No | — |
+| BusyBox | `devmem` | No | — |
+| BusyBox | `df` | Yes | Basic case |
+| BusyBox | `dhcprelay` | No | — |
+| BusyBox | `diff` | Yes | GNU corpus; Behavior cases |
+| BusyBox | `dirname` | Yes | GNU suite; uutils cases; GNU/uutils corpus; NetBSD cases |
+| BusyBox | `dmesg` | Yes | Basic case |
+| BusyBox | `dnsd` | No | — |
+| BusyBox | `dnsdomainname` | No | — |
+| BusyBox | `dos2unix` | No | — |
+| BusyBox | `dpkg` | No | — |
+| BusyBox | `dpkg-deb` | No | — |
+| BusyBox | `du` | Yes | Basic case |
+| BusyBox | `dumpkmap` | No | — |
+| BusyBox | `dumpleases` | No | — |
+| BusyBox | `echo` | Yes | uutils cases; GNU/uutils corpus |
+| BusyBox | `ed` | No | — |
+| BusyBox | `egrep` | No | — |
+| BusyBox | `eject` | No | — |
+| BusyBox | `env` | Yes | Basic case |
+| BusyBox | `envdir` | No | — |
+| BusyBox | `envuidgid` | No | — |
+| BusyBox | `ether-wake` | No | — |
+| BusyBox | `expand` | Yes | GNU/uutils corpus |
+| BusyBox | `expr` | Yes | Basic case |
+| BusyBox | `factor` | Yes | Basic case |
+| BusyBox | `fakeidentd` | No | — |
+| BusyBox | `fallocate` | No | — |
+| BusyBox | `false` | Yes | GNU/uutils corpus |
+| BusyBox | `fatattr` | No | — |
+| BusyBox | `fbset` | No | — |
+| BusyBox | `fbsplash` | No | — |
+| BusyBox | `fdflush` | No | — |
+| BusyBox | `fdformat` | No | — |
+| BusyBox | `fdisk` | Yes | Basic case |
+| BusyBox | `fgconsole` | No | — |
+| BusyBox | `fgrep` | No | — |
+| BusyBox | `find` | Yes | GNU corpus; Behavior cases |
+| BusyBox | `findfs` | No | — |
+| BusyBox | `flash_eraseall` | No | — |
+| BusyBox | `flash_lock` | No | — |
+| BusyBox | `flash_unlock` | No | — |
+| BusyBox | `flashcp` | No | — |
+| BusyBox | `flock` | No | — |
+| BusyBox | `fold` | Yes | Basic case |
+| BusyBox | `free` | Yes | Basic case |
+| BusyBox | `freeramdisk` | No | — |
+| BusyBox | `fsck` | No | — |
+| BusyBox | `fsck.minix` | No | — |
+| BusyBox | `fsfreeze` | Yes | Basic case |
+| BusyBox | `fstrim` | No | — |
+| BusyBox | `fsync` | No | — |
+| BusyBox | `ftpd` | No | — |
+| BusyBox | `ftpget` | No | — |
+| BusyBox | `ftpput` | No | — |
+| BusyBox | `fuser` | No | — |
+| BusyBox | `getenforce` | No | — |
+| BusyBox | `getfattr` | No | — |
+| BusyBox | `getopt` | No | — |
+| BusyBox | `getsebool` | No | — |
+| BusyBox | `getty` | No | — |
+| BusyBox | `grep` | Yes | GNU corpus |
+| BusyBox | `groups` | Yes | Basic case |
+| BusyBox | `gunzip` | No | — |
+| BusyBox | `gzip` | No | — |
+| BusyBox | `halt` | No | — |
+| BusyBox | `hd` | No | — |
+| BusyBox | `hdparm` | No | — |
+| BusyBox | `head` | Yes | GNU suite; GNU/uutils corpus; FreeBSD cases |
+| BusyBox | `hexdump` | Yes | Behavior cases |
+| BusyBox | `hexedit` | No | — |
+| BusyBox | `hostid` | Yes | Basic case |
+| BusyBox | `hostname` | Yes | Behavior cases |
+| BusyBox | `httpd` | No | — |
+| BusyBox | `hush` | No | — |
+| BusyBox | `hwclock` | No | — |
+| BusyBox | `i2cdetect` | No | — |
+| BusyBox | `i2cdump` | No | — |
+| BusyBox | `i2cget` | No | — |
+| BusyBox | `i2cset` | No | — |
+| BusyBox | `i2ctransfer` | No | — |
+| BusyBox | `id` | Yes | Basic case |
+| BusyBox | `ifconfig` | No | — |
+| BusyBox | `ifdown` | No | — |
+| BusyBox | `ifenslave` | No | — |
+| BusyBox | `ifplugd` | No | — |
+| BusyBox | `ifup` | No | — |
+| BusyBox | `inetd` | No | — |
+| BusyBox | `init` | No | — |
+| BusyBox | `inotifyd` | No | — |
+| BusyBox | `insmod` | No | — |
+| BusyBox | `install` | Yes | GNU/uutils corpus |
+| BusyBox | `ionice` | No | — |
+| BusyBox | `iostat` | No | — |
+| BusyBox | `ip` | No | — |
+| BusyBox | `ipaddr` | No | — |
+| BusyBox | `ipcalc` | No | — |
+| BusyBox | `ipcrm` | No | — |
+| BusyBox | `ipcs` | No | — |
+| BusyBox | `iplink` | No | — |
+| BusyBox | `ipneigh` | No | — |
+| BusyBox | `iproute` | No | — |
+| BusyBox | `iprule` | No | — |
+| BusyBox | `iptunnel` | No | — |
+| BusyBox | `kbd_mode` | No | — |
+| BusyBox | `kill` | Yes | Basic case |
+| BusyBox | `killall` | No | — |
+| BusyBox | `killall5` | No | — |
+| BusyBox | `klogd` | No | — |
+| BusyBox | `last` | Yes | Basic case |
+| BusyBox | `less` | No | — |
+| BusyBox | `link` | Yes | GNU/uutils corpus |
+| BusyBox | `linux32` | No | — |
+| BusyBox | `linux64` | No | — |
+| BusyBox | `linuxrc` | No | — |
+| BusyBox | `ln` | Yes | GNU/uutils corpus |
+| BusyBox | `load_policy` | No | — |
+| BusyBox | `loadfont` | No | — |
+| BusyBox | `loadkmap` | No | — |
+| BusyBox | `logger` | No | — |
+| BusyBox | `login` | Yes | Basic case |
+| BusyBox | `logname` | Yes | Basic case |
+| BusyBox | `logread` | No | — |
+| BusyBox | `losetup` | No | — |
+| BusyBox | `lpd` | No | — |
+| BusyBox | `lpq` | No | — |
+| BusyBox | `lpr` | No | — |
+| BusyBox | `ls` | Yes | GNU/uutils corpus |
+| BusyBox | `lsattr` | No | — |
+| BusyBox | `lsblk` | Yes | Basic case |
+| BusyBox | `lsmod` | No | — |
+| BusyBox | `lsof` | No | — |
+| BusyBox | `lspci` | No | — |
+| BusyBox | `lsscsi` | No | — |
+| BusyBox | `lsusb` | No | — |
+| BusyBox | `lzcat` | No | — |
+| BusyBox | `lzma` | No | — |
+| BusyBox | `lzop` | No | — |
+| BusyBox | `lzopcat` | No | — |
+| BusyBox | `makedevs` | No | — |
+| BusyBox | `makemime` | No | — |
+| BusyBox | `man` | No | — |
+| BusyBox | `matchpathcon` | No | — |
+| BusyBox | `md5sum` | Yes | GNU/uutils corpus |
+| BusyBox | `mdev` | No | — |
+| BusyBox | `mesg` | Yes | Basic case |
+| BusyBox | `microcom` | No | — |
+| BusyBox | `mim` | No | — |
+| BusyBox | `minips` | No | — |
+| BusyBox | `mkdir` | Yes | GNU/uutils corpus |
+| BusyBox | `mkdosfs` | No | — |
+| BusyBox | `mke2fs` | No | — |
+| BusyBox | `mkfifo` | Yes | Basic case |
+| BusyBox | `mkfs.ext2` | No | — |
+| BusyBox | `mkfs.minix` | No | — |
+| BusyBox | `mkfs.reiser` | No | — |
+| BusyBox | `mkfs.vfat` | No | — |
+| BusyBox | `mknod` | Yes | Basic case |
+| BusyBox | `mkpasswd` | No | — |
+| BusyBox | `mkswap` | No | — |
+| BusyBox | `mktemp` | Yes | Basic case |
+| BusyBox | `modinfo` | No | — |
+| BusyBox | `modprobe` | No | — |
+| BusyBox | `more` | Yes | Basic case |
+| BusyBox | `mount` | Yes | Basic case |
+| BusyBox | `mountpoint` | Yes | Behavior cases |
+| BusyBox | `mpstat` | No | — |
+| BusyBox | `mt` | No | — |
+| BusyBox | `mv` | Yes | GNU/uutils corpus |
+| BusyBox | `nameif` | No | — |
+| BusyBox | `nanddump` | No | — |
+| BusyBox | `nandwrite` | No | — |
+| BusyBox | `nbd-client` | No | — |
+| BusyBox | `nc` | No | — |
+| BusyBox | `netcat` | No | — |
+| BusyBox | `netstat` | No | — |
+| BusyBox | `nice` | Yes | Basic case |
+| BusyBox | `nl` | Yes | Basic case |
+| BusyBox | `nmeter` | No | — |
+| BusyBox | `nohup` | Yes | Basic case |
+| BusyBox | `nologin` | Yes | Basic case |
+| BusyBox | `nproc` | Yes | Basic case |
+| BusyBox | `nsenter` | No | — |
+| BusyBox | `nslookup` | No | — |
+| BusyBox | `ntpd` | No | — |
+| BusyBox | `nuke` | No | — |
+| BusyBox | `od` | Yes | Basic case |
+| BusyBox | `openvt` | No | — |
+| BusyBox | `partprobe` | No | — |
+| BusyBox | `passwd` | No | — |
+| BusyBox | `paste` | Yes | GNU/uutils corpus |
+| BusyBox | `patch` | No | — |
+| BusyBox | `pgrep` | Yes | Basic case |
+| BusyBox | `pidof` | Yes | Basic case |
+| BusyBox | `ping` | No | — |
+| BusyBox | `ping6` | No | — |
+| BusyBox | `pipe_progress` | No | — |
+| BusyBox | `pivot_root` | No | — |
+| BusyBox | `pkill` | Yes | Basic case |
+| BusyBox | `pmap` | Yes | Basic case |
+| BusyBox | `popmaildir` | No | — |
+| BusyBox | `poweroff` | No | — |
+| BusyBox | `powertop` | No | — |
+| BusyBox | `printenv` | Yes | GNU/uutils corpus |
+| BusyBox | `printf` | Yes | GNU/uutils corpus |
+| BusyBox | `ps` | Yes | Basic case |
+| BusyBox | `pscan` | No | — |
+| BusyBox | `pstree` | No | — |
+| BusyBox | `pwd` | Yes | GNU/uutils corpus |
+| BusyBox | `pwdx` | Yes | Basic case |
+| BusyBox | `raidautorun` | No | — |
+| BusyBox | `rdate` | No | — |
+| BusyBox | `rdev` | No | — |
+| BusyBox | `readahead` | No | — |
+| BusyBox | `readlink` | Yes | Basic case |
+| BusyBox | `readprofile` | No | — |
+| BusyBox | `realpath` | Yes | GNU/uutils corpus |
+| BusyBox | `reboot` | No | — |
+| BusyBox | `reformime` | No | — |
+| BusyBox | `remove-shell` | No | — |
+| BusyBox | `renice` | Yes | Basic case |
+| BusyBox | `reset` | No | — |
+| BusyBox | `resize` | No | — |
+| BusyBox | `restorecon` | No | — |
+| BusyBox | `resume` | No | — |
+| BusyBox | `rev` | Yes | Behavior cases |
+| BusyBox | `rfkill` | No | — |
+| BusyBox | `rm` | Yes | GNU/uutils corpus |
+| BusyBox | `rmdir` | Yes | GNU/uutils corpus |
+| BusyBox | `rmmod` | No | — |
+| BusyBox | `route` | No | — |
+| BusyBox | `rpm` | No | — |
+| BusyBox | `rpm2cpio` | No | — |
+| BusyBox | `rtcwake` | No | — |
+| BusyBox | `run-init` | No | — |
+| BusyBox | `run-parts` | No | — |
+| BusyBox | `runcon` | No | — |
+| BusyBox | `runlevel` | No | — |
+| BusyBox | `runsv` | No | — |
+| BusyBox | `runsvdir` | No | — |
+| BusyBox | `rx` | No | — |
+| BusyBox | `script` | No | — |
+| BusyBox | `scriptreplay` | No | — |
+| BusyBox | `sed` | Yes | GNU corpus; Behavior cases |
+| BusyBox | `seedrng` | No | — |
+| BusyBox | `selinuxenabled` | No | — |
+| BusyBox | `sendmail` | No | — |
+| BusyBox | `seq` | Yes | GNU suite; uutils cases; GNU/uutils corpus; FreeBSD case |
+| BusyBox | `sestatus` | No | — |
+| BusyBox | `setarch` | No | — |
+| BusyBox | `setconsole` | No | — |
+| BusyBox | `setenforce` | No | — |
+| BusyBox | `setfattr` | No | — |
+| BusyBox | `setfiles` | No | — |
+| BusyBox | `setfont` | No | — |
+| BusyBox | `setkeycodes` | No | — |
+| BusyBox | `setlogcons` | No | — |
+| BusyBox | `setpriv` | No | — |
+| BusyBox | `setsebool` | No | — |
+| BusyBox | `setserial` | No | — |
+| BusyBox | `setsid` | Yes | Basic case |
+| BusyBox | `setuidgid` | No | — |
+| BusyBox | `sh` | No | — |
+| BusyBox | `sha1sum` | Yes | GNU/uutils corpus |
+| BusyBox | `sha256sum` | Yes | GNU/uutils corpus |
+| BusyBox | `sha384sum` | Yes | GNU/uutils corpus |
+| BusyBox | `sha3sum` | No | — |
+| BusyBox | `sha512sum` | Yes | GNU/uutils corpus |
+| BusyBox | `showkey` | No | — |
+| BusyBox | `shred` | Yes | Basic case |
+| BusyBox | `shuf` | Yes | Basic case |
+| BusyBox | `slattach` | No | — |
+| BusyBox | `sleep` | Yes | GNU/uutils corpus; Behavior cases |
+| BusyBox | `smemcap` | No | — |
+| BusyBox | `softlimit` | No | — |
+| BusyBox | `sort` | Yes | GNU/uutils corpus |
+| BusyBox | `split` | Yes | Basic case |
+| BusyBox | `ssl_client` | No | — |
+| BusyBox | `ssl_server` | No | — |
+| BusyBox | `start-stop-daemon` | No | — |
+| BusyBox | `stat` | Yes | GNU/uutils corpus |
+| BusyBox | `strings` | No | — |
+| BusyBox | `stty` | Yes | Basic case |
+| BusyBox | `su` | Yes | Basic case |
+| BusyBox | `sulogin` | No | — |
+| BusyBox | `sum` | Yes | GNU/uutils corpus |
+| BusyBox | `sv` | No | — |
+| BusyBox | `svc` | No | — |
+| BusyBox | `svlogd` | No | — |
+| BusyBox | `svok` | No | — |
+| BusyBox | `swapoff` | No | — |
+| BusyBox | `swapon` | No | — |
+| BusyBox | `switch_root` | No | — |
+| BusyBox | `sync` | Yes | Basic case |
+| BusyBox | `sysctl` | Yes | Behavior cases |
+| BusyBox | `syslogd` | No | — |
+| BusyBox | `tac` | Yes | GNU/uutils corpus |
+| BusyBox | `tail` | Yes | GNU/uutils corpus; FreeBSD cases |
+| BusyBox | `tar` | Yes | Behavior cases |
+| BusyBox | `taskset` | No | — |
+| BusyBox | `tc` | No | — |
+| BusyBox | `tcpsvd` | No | — |
+| BusyBox | `tee` | Yes | GNU/uutils corpus |
+| BusyBox | `telnet` | No | — |
+| BusyBox | `telnetd` | No | — |
+| BusyBox | `test` | Yes | Basic case |
+| BusyBox | `tftp` | No | — |
+| BusyBox | `tftpd` | No | — |
+| BusyBox | `time` | No | — |
+| BusyBox | `timeout` | Yes | Behavior cases |
+| BusyBox | `top` | Yes | Basic case |
+| BusyBox | `touch` | Yes | GNU/uutils corpus |
+| BusyBox | `tr` | Yes | GNU/uutils corpus |
+| BusyBox | `traceroute` | No | — |
+| BusyBox | `traceroute6` | No | — |
+| BusyBox | `tree` | No | — |
+| BusyBox | `true` | Yes | GNU/uutils corpus |
+| BusyBox | `truncate` | Yes | Basic case |
+| BusyBox | `ts` | No | — |
+| BusyBox | `tsort` | Yes | Basic case |
+| BusyBox | `tty` | Yes | Basic case |
+| BusyBox | `ttysize` | No | — |
+| BusyBox | `tunctl` | No | — |
+| BusyBox | `tune2fs` | No | — |
+| BusyBox | `ubiattach` | No | — |
+| BusyBox | `ubidetach` | No | — |
+| BusyBox | `ubimkvol` | No | — |
+| BusyBox | `ubirename` | No | — |
+| BusyBox | `ubirmvol` | No | — |
+| BusyBox | `ubirsvol` | No | — |
+| BusyBox | `ubiupdatevol` | No | — |
+| BusyBox | `udhcpc` | No | — |
+| BusyBox | `udhcpc6` | No | — |
+| BusyBox | `udhcpd` | No | — |
+| BusyBox | `udpsvd` | No | — |
+| BusyBox | `uevent` | No | — |
+| BusyBox | `umount` | Yes | Basic case |
+| BusyBox | `uname` | Yes | Basic case |
+| BusyBox | `uncompress` | No | — |
+| BusyBox | `unexpand` | Yes | GNU/uutils corpus |
+| BusyBox | `uniq` | Yes | GNU/uutils corpus |
+| BusyBox | `unit` | No | — |
+| BusyBox | `unix2dos` | No | — |
+| BusyBox | `unlink` | Yes | GNU/uutils corpus |
+| BusyBox | `unlzma` | No | — |
+| BusyBox | `unlzop` | No | — |
+| BusyBox | `unshare` | No | — |
+| BusyBox | `unxz` | No | — |
+| BusyBox | `unzip` | No | — |
+| BusyBox | `uptime` | Yes | Basic case |
+| BusyBox | `users` | Yes | Basic case |
+| BusyBox | `usleep` | No | — |
+| BusyBox | `uudecode` | No | — |
+| BusyBox | `uuencode` | No | — |
+| BusyBox | `uuidgen` | Yes | Basic case |
+| BusyBox | `vconfig` | No | — |
+| BusyBox | `vi` | No | — |
+| BusyBox | `vlock` | No | — |
+| BusyBox | `vmstat` | Yes | Basic case |
+| BusyBox | `volname` | No | — |
+| BusyBox | `w` | Yes | Basic case |
+| BusyBox | `wall` | No | — |
+| BusyBox | `watch` | Yes | Basic case |
+| BusyBox | `watchdog` | No | — |
+| BusyBox | `wc` | Yes | GNU/uutils corpus |
+| BusyBox | `wget` | No | — |
+| BusyBox | `which` | No | — |
+| BusyBox | `who` | Yes | Basic case |
+| BusyBox | `whoami` | Yes | Basic case |
+| BusyBox | `whois` | No | — |
+| BusyBox | `xargs` | Yes | GNU corpus; Behavior cases |
+| BusyBox | `xxd` | No | — |
+| BusyBox | `xz` | No | — |
+| BusyBox | `xzcat` | No | — |
+| BusyBox | `yes` | Yes | GNU/uutils corpus |
+| BusyBox | `zcat` | No | — |
+| BusyBox | `zcip` | No | — |
 
 `grep` currently supports streaming fixed-string search and a byte-oriented
 BRE/ERE subset (anchors, dot, brackets, repetition, and top-level alternation),

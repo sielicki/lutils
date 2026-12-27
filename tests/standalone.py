@@ -8,11 +8,11 @@ import subprocess
 import sys
 import tempfile
 
-from corpus import tracked_utilities
+from corpus import implemented_utilities
 
 
 directory = Path("bazel-bin/bin").resolve()
-commands = tracked_utilities()
+commands = implemented_utilities()
 inodes = set()
 for name in sorted(commands):
     path = directory / name
