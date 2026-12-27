@@ -2,6 +2,7 @@
 /- Streaming, byte-preserving line selection. -/
 import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Path
+import Lutils.Shared.PipeReader
 import Lutils.Grep.Perl
 import Lutils.Grep.Regex
 
@@ -405,10 +406,19 @@ where
         go [] (ByteArray.mk current.reverse.toArray :: branches) false false rest
       else go (byte :: current) branches inClass false rest
 
-private def grepOpen (path : String) (terminator : UInt8) : IO DelimitedReader := do
-  let handle ← if path == "-" then IO.getStdin
-    else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
-  return { handle := handle, terminator := terminator }
+/-- Buffered reads can wait for a full block on an open pipe. In modes that
+flush per record or stop early, read available stdin bytes or one FIFO byte. -/
+private def grepOpen (path : String) (terminator : UInt8) (shortReads : Bool) :
+    IO DelimitedReader := do
+  if path == "-" then
+    let stdin ← IO.getStdin
+    let handle := if shortReads then { stdin with read := fun _ => readPipeChunk } else stdin
+    return { handle, terminator }
+  let file : System.FilePath := path
+  let handle := IO.FS.Stream.ofHandle (← IO.FS.Handle.mk file .read)
+  if shortReads then
+    if (← file.metadata).type != .file then return { handle, terminator, chunkSize := 1 }
+  return { handle, terminator }
 
 private def grepPrefix (opts : GrepOptions) (path : String) (showName : Bool)
     (lineNumber byteOffset : Nat) (sep : UInt8 := 58) : ByteArray := Id.run do
@@ -580,7 +590,8 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName pri
     if let [pattern] := opts.patterns then
       if !pattern.bytes.isEmpty then
         return ← grepProcessLiteral path pattern.bytes terminator
-  let mut reader ← grepOpen path terminator
+  let stopOnHit := opts.quiet || opts.filesWithMatches || opts.filesWithoutMatch
+  let mut reader ← grepOpen path terminator (opts.lineBuffered || opts.maxCount.isSome || stopOnHit)
   let output ← IO.getStdout
   let emit (buffer : ByteArray) (line : GrepLine) (selected : Bool) : IO ByteArray := do
     let prefixAt (start : Nat) := grepPrefix opts label showName line.number (line.offset + start)
@@ -591,7 +602,7 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName pri
       if opts.lineBuffered then output.flush
       return .empty
     return bytes
-  let printLines := !opts.count && !opts.quiet && !opts.filesWithMatches && !opts.filesWithoutMatch
+  let printLines := !opts.count && !stopOnHit
   let leading := opts.leading
   let mut pending : GrepPending := {}
   let mut trailing := 0
@@ -612,7 +623,7 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName pri
     let line : GrepLine := ⟨lineNumber, byteOffset, record.bytes⟩
     if keep then
       selected := selected + 1
-      if opts.quiet || opts.filesWithMatches || opts.filesWithoutMatch then break
+      if stopOnHit then break
       if printLines then
         let gap := if lastPrinted == 0 then priorFile else lastPrinted + pending.size + 1 < lineNumber
         if opts.hasContext && gap then
