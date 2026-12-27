@@ -1,23 +1,17 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Usage: skill [-SIGNAL] -p PID | skill -l | skill --list -/
 import Lutils.Shared.Posix
+import Lutils.Shared.Signals
 
 namespace Lutils
 
 open Posix
 
-/-- Standard Linux signals in number order, excluding signal zero. -/
-private def skillSignalNames : List String :=
-  ["HUP", "INT", "QUIT", "ILL", "TRAP", "ABRT", "BUS", "FPE",
-   "KILL", "USR1", "SEGV", "USR2", "PIPE", "ALRM", "TERM", "STKFLT",
-   "CHLD", "CONT", "STOP", "TSTP", "TTIN", "TTOU", "URG", "XCPU",
-   "XFSZ", "VTALRM", "PROF", "WINCH", "POLL", "PWR", "SYS"]
-
 def runSkill : Applet := command "skill [-SIGNAL] -p PID | skill -l | skill --list" fun args => do
   match args with
   | ["-l"] | ["--list"] =>
-      IO.println (" ".intercalate (skillSignalNames.take 16))
-      IO.println (" ".intercalate (skillSignalNames.drop 16))
+      IO.println (" ".intercalate (Signals.skillNames.take 16))
+      IO.println (" ".intercalate (Signals.skillNames.drop 16))
   | [flag, "-p", pid] =>
       unless flag.startsWith "-" do invalid "expected -SIGNAL"
       let sig ← signalNumber (flag.drop 1).toString
