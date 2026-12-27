@@ -3,6 +3,7 @@ import Lutils.Shared.UnixTime
 import Lutils.Shared.Substitution
 import Lutils.Shared.Compression
 import Lutils.Tar.Selection
+import Lutils.Tar.Path
 
 namespace Lutils.Tar
 
@@ -32,6 +33,7 @@ structure Options where
   inputs : List (MatchMode × MemberInput) := []
   matching : MatchMode := {}
   strip : Nat := 0
+  top : Option MemberPath := none
   extractOnly : Bool := false
   showTransformed : Bool := false
   transforms : List Transform := []
@@ -232,6 +234,11 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
       let some count := raw.copy.toNat? | throw "invalid number of components"
       opts := {opts with strip := count, extractOnly := true}
       continue
+    if option.startsWith "--one-top-level=" then
+      let some dir ← memberPath (option.drop "--one-top-level=".length).copy |
+        throw "expected a top-level directory"
+      opts := {opts with top := some dir, extractOnly := true}
+      continue
     if option.startsWith "--exclude=" then
       opts := opts.addInput (.pattern (option.drop "--exclude=".length).copy)
       continue
@@ -259,6 +266,7 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
     rest := remaining
   if opts.action == ' ' then throw "expected -c, -x or -t"
   if opts.extractOnly && opts.action != 'x' then throw "expected extraction mode"
+  if opts.top.isSome && opts.stdout then throw "expected filesystem extraction"
   if opts.action == 'c' && opts.inputs.any (fun
       | (mode, .name _) => !mode.recursive || mode.anchored.isSome
       | _ => true) then throw "unsupported member selection in creation mode"
@@ -292,6 +300,7 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
     | _ => false
   | _ => false
 #guard (parse ["-x", "--strip=-1"]).toOption.isNone
+#guard (parse ["-x", "--one-top-level=../out"]).toOption.isNone
 #guard (parse ["-t", "-T"]).toOption.isNone
 #guard (parse ["-c", "--exclude=x", "dir"]).toOption.isNone
 

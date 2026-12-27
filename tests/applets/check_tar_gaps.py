@@ -157,10 +157,41 @@ with tempfile.TemporaryDirectory() as tmp:
         extract(applet, dest, "-", "--strip=1", "--exclude=omit", data=buf.getvalue(), status=1)
         assert (dest / "item").is_file() and not os.path.lexists(dest / "link")
 
+    # Dot aliases share a normalized archive name but can land at different
+    # paths. Hard links must refer to the exact destination after stripping.
+    dots = root / "dots"
+    dots.mkdir()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as out:
+        for name, value in [("pkg/item", b"first"), ("./pkg/item", b"second")]:
+            item = tarfile.TarInfo(name)
+            item.size = len(value)
+            out.addfile(item, io.BytesIO(value))
+        link = tarfile.TarInfo("pkg/hard")
+        link.type, link.linkname = tarfile.LNKTYPE, "pkg/item"
+        out.addfile(link)
+    extract(applet, dots, "-", "--strip=1", data=buf.getvalue())
+    assert (dots / "hard").samefile(dots / "item")
+    assert (dots / "hard").read_bytes() == b"first"
+    assert (dots / "pkg/item").read_bytes() == b"second"
+
+    # A top-level directory must not be a symlink or be traversed by a link.
+    extract(applet, work, "-", "--one-top-level=alias", data=archive("escaped"), status=1)
+    assert not (outside / "escaped").exists()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as out:
+        out.addfile(tarfile.TarInfo("out/item"))
+        link = tarfile.TarInfo("bad")
+        link.type, link.linkname = tarfile.SYMTYPE, "../out/item"
+        out.addfile(link)
+    extract(applet, work, "-", "--one-top-level=out", data=buf.getvalue(), status=1)
+    assert (work / "out/item").exists() and not os.path.lexists(work / "out/bad")
+
     # File lists are data, never an alternative way to direct filesystem access.
-    (work / "members").write_bytes(b"-C ../outside\n")
-    extract(applet, work, "-", "-Tmembers", data=archive("escaped"), status=1)
-    assert not (outside / "escaped").exists() and not (work / "escaped").exists()
+    for contents in [b"-C ../outside\n", b"", b" \n"]:
+        (work / "members").write_bytes(contents)
+        extract(applet, work, "-", "-Tmembers", data=archive("escaped"), status=1)
+        assert not (outside / "escaped").exists() and not (work / "escaped").exists()
 
     # Normalize descriptor lookups and hard-link sources, preserving symlink text.
     buf = io.BytesIO()
