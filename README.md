@@ -386,7 +386,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `dumpleases` | No | — |
 | BusyBox | `echo` | Yes | uutils cases; GNU/uutils corpus |
 | BusyBox | `ed` | No | — |
-| BusyBox | `egrep` | No | — |
+| BusyBox | `egrep` | Yes | Behavior cases |
 | BusyBox | `eject` | No | — |
 | BusyBox | `env` | Yes | Basic case |
 | BusyBox | `envdir` | No | — |
