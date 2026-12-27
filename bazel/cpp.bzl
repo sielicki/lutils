@@ -2,6 +2,7 @@
 """Compile native adapters as PIC objects using Bazel's target C++ toolchain."""
 
 load("@host_cxx//:platform.bzl", "CXX_STANDARD")
+load("@lean_index//:platform.bzl", "DARWIN")
 load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "CC_TOOLCHAIN_TYPE", "find_cc_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
@@ -38,9 +39,12 @@ def _compile(ctx, cc, features, headers, sdk_headers):
             "-ffunction-sections",
             "-fdata-sections",
         ],
-        disallow_nopic_outputs = True,
+        # Apple Clang emits position-independent code by default and does
+        # not advertise a separate PIC action. Select just one variant.
+        disallow_pic_outputs = DARWIN,
+        disallow_nopic_outputs = not DARWIN,
     )
-    return outputs.pic_objects
+    return outputs.objects if DARWIN else outputs.pic_objects
 
 def _native(ctx):
     cc, features = _compiler(ctx)
