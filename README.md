@@ -497,7 +497,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `lpq` | No | — |
 | BusyBox | `lpr` | No | — |
 | BusyBox | `ls` | Yes | GNU/uutils corpus |
-| BusyBox | `lsattr` | No | — |
+| BusyBox | `lsattr` | Yes | Behavior cases |
 | BusyBox | `lsblk` | Yes | Basic case |
 | BusyBox | `lsmod` | Yes | Behavior cases |
 | BusyBox | `lsof` | Yes | Behavior cases |
