@@ -3,6 +3,8 @@ import Lutils.Shared.Linux
 
 namespace Lutils
 
+namespace Findfs
+
 -- udev escapes unsafe bytes in the by-label directory, e.g. a space is \x20.
 private def diskLabel (value : String) : String := Id.run do
   let mut result := ""
@@ -14,24 +16,75 @@ private def diskLabel (value : String) : String := Id.run do
       result := result ++ "\\x" ++ hexEncode (ByteArray.mk #[b])
   return result
 
-private def diskAlias (uuid : Bool) (value : String) : IO (Option String) := do
-  let folder := if uuid then "/dev/disk/by-uuid" else "/dev/disk/by-label"
-  let .ok names ← (Linux.entries folder).toBaseIO | return none
-  let key := if uuid then value.toLower else diskLabel value
-  for name in names do
-    if (if uuid then name.toLower else name) == key then
-      let .ok path ← (IO.FS.realPath (folder ++ "/" ++ name)).toBaseIO | continue
-      return some path.toString
-  return none
+inductive Alias where
+  | uuid (key : String)
+  | label (key : String)
+  deriving BEq
+
+inductive Query where
+  | device (path : String)
+  | lookup (key : Alias)
+  deriving BEq
+
+def parse? (args : List String) : Option Query := do
+  let [spec] := args | none
+  if spec.startsWith "/dev/" then return .device spec
+  if spec.startsWith "UUID=" then return .lookup (.uuid (spec.drop 5).copy.toLower)
+  if spec.startsWith "LABEL=" then return .lookup (.label (diskLabel (spec.drop 6).copy))
+  none
+
+def Alias.folder : Alias → String
+  | .uuid _ => "/dev/disk/by-uuid"
+  | .label _ => "/dev/disk/by-label"
+
+/-- Compare normalized keys, but resolve the directory entry with its original spelling. -/
+def Alias.candidate? (key : Alias) (name : String) : Option String :=
+  let found := match key with
+    | .uuid uuid => name.toLower == uuid
+    | .label label => name == label
+  if found then some (key.folder ++ "/" ++ name) else none
+
+@[inline] def Alias.search [Monad m] (key : Alias) (names : List String)
+    (resolve : String → m (Option String)) : m (Option String) :=
+  names.findSomeM? fun name =>
+    match key.candidate? name with
+    | some path => resolve path
+    | none => pure none
+
+/-- The streaming search tries just the matching paths in order, stopping at the
+first successful resolution, without constructing the list of candidates. -/
+theorem Alias.search_eq_filterMap [Monad m] [LawfulMonad m] (key : Alias) (names : List String)
+    (resolve : String → m (Option String)) :
+    key.search names resolve = (names.filterMap key.candidate?).findSomeM? resolve := by
+  unfold search
+  induction names with
+  | nil => rfl
+  | cons name names ih =>
+    cases h : key.candidate? name <;> simp [List.findSomeM?, h, ih]
+
+#guard parse? ["/dev/unchecked"] == some (.device "/dev/unchecked")
+#guard parse? ["UUID=Aa-BB"] == some (.lookup (.uuid "aa-bb"))
+#guard parse? ["LABEL=My/Disk 1"] == some (.lookup (.label "My\\x2fDisk\\x201"))
+#guard (parse? ["UUID=aa", "LABEL=bb"]).isNone
+#guard (parse? ["uuid=aa"]).isNone
+#guard ["other", "Ab", "aB"].filterMap (Alias.uuid "ab").candidate? ==
+  ["/dev/disk/by-uuid/Ab", "/dev/disk/by-uuid/aB"]
+#guard (Alias.label "Disk").candidate? "disk" == none
+
+end Findfs
+
+private def diskAlias (key : Findfs.Alias) : IO (Option String) := do
+  let .ok names ← (Linux.entries key.folder).toBaseIO | return none
+  key.search names fun candidate => do
+    let .ok path ← (IO.FS.realPath candidate).toBaseIO | return none
+    return some path.toString
 
 def runFindfs : Applet := Linux.linuxApplet "findfs LABEL=label|UUID=uuid|/dev/DEVICE" fun args => do
-  let [spec] := args | Linux.usageError
-  if spec.startsWith "/dev/" then
-    IO.println spec
-    return exitOk
-  let uuid := spec.startsWith "UUID="
-  unless uuid || spec.startsWith "LABEL=" do Linux.usageError
-  let some path ← diskAlias uuid (spec.drop (if uuid then 5 else 6)).copy | return exitFail
+  let some query := Findfs.parse? args | Linux.usageError
+  let result ← match query with
+    | .device path => pure (some path)
+    | .lookup key => diskAlias key
+  let some path := result | return exitFail
   IO.println path
   return exitOk
 
