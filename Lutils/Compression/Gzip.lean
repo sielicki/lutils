@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Batteries.Data.Except
 import Lutils.Compression.Inflate
 import Lutils.Shared.LegacySum
 import Lutils.Shared.RoundUp

@@ -41,7 +41,7 @@ def command (codec : Compression) (action : Action) : Applet :=
     throw (IO.userError "use -c to write named inputs to stdout")
   for path in operands do
     let bytes ← readOperandBytes path
-    -- LZMA-alone has no magic. Require native filter recognition for this format.
+    -- LZMA-alone has no magic. Its decoder checks the properties and dictionary size.
     if !encode && codec != .lzma && detect bytes != codec then
       throw (IO.userError s!"{path}: invalid compressed input")
     let output ← codec.apply bytes encode

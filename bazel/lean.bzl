@@ -178,7 +178,6 @@ def lutils_binaries(modules, libraries, applets):
         )
         bindings[module] = ":" + target
 
-    _native_objects(name = "filter_objects", srcs = ["native/tar_filter.cpp"], system = True)
     _native_objects(
         name = "tar_objects",
         srcs = ["native/tar_attributes.cpp", "native/tar_extract.cpp"],
@@ -212,8 +211,6 @@ def lutils_binaries(modules, libraries, applets):
         objects = [":posix_objects"] if posix else []
         if name in bindings:
             objects.append(bindings[name])
-        if name == "Lutils.Shared.Compression":
-            objects.append(":filter_objects")
         if name == "Lutils.Tar.Main":
             objects.append(":tar_objects")
         if name == "UnicodeBasic":
