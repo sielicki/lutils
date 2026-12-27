@@ -70,9 +70,9 @@ private def consume (source : Array String) (h : Hunk) (row : String) : Except S
   unless [' ', '-', '+'].contains kind do throw "invalid hunk marker"
   let pos : Position := ⟨h.pos.src + (if kind == '+' then 0 else 1),
                          h.pos.dst + (if kind == '-' then 0 else 1)⟩
-  if pos.src > h.stop.src || pos.dst > h.stop.dst then throw "hunk exceeds declared range"
-  if kind != '+' && source[h.pos.src]? != some (row.drop 1).copy then
+  if pos.src > h.stop.src || (kind != '+' && source[h.pos.src]? != some (row.drop 1).copy) then
     throw "source does not match hunk"
+  if pos.dst > h.stop.dst then throw "extra result line"
   let changed := h.changed || kind != ' '
   if pos != h.stop then return .body { h with pos, changed }
   unless changed do throw "empty change"
@@ -96,5 +96,12 @@ def checkHunks (source : Array String) (rows : List String) : Except String Unit
 #guard (checkHunks #["a"] ["@@ -1 +1 @@", "-a"]).toOption.isNone
 #guard (checkHunks #["a"] ["@@ -1 +1 @@", " a"]).toOption.isNone
 #guard (checkHunks #["a"] ["@@ -0,0 +1 @@", "+new", "@@ -1 +1 @@", "-a", "+b"]).toOption.isNone
+
+#guard match checkHunks #["a", "b"] ["@@ -1 +1 @@", "-a", "-b"] with
+  | .error msg => msg == "source does not match hunk"
+  | .ok _ => false
+#guard match checkHunks #["a"] ["@@ -1 +1 @@", "+x", "+y"] with
+  | .error msg => msg == "extra result line"
+  | .ok _ => false
 
 end Lutils.Patch

@@ -39,7 +39,8 @@ structure Plan where
   creating : Bool
   hunks : List String
 
-def plan (opts : Options) (rows : List String) : Except String Plan := do
+def plan (opts : Options) (bytes : ByteArray) : Except String Plan := do
+  let rows ← lines bytes
   let oldHeader :: newHeader :: hunks := rows | throw "missing file headers"
   unless oldHeader.startsWith "--- " && newHeader.startsWith "+++ " do throw "expected unified diff"
   let fileName := fun (s : String) => ((s.drop 4).copy.splitOn "\t").headD ""
@@ -73,8 +74,8 @@ end Patch
 
 def runPatch : Applet := TextApplet.run "patch --dry-run [-p N] [-i DIFF] [FILE [DIFF]]" fun args => do
   let opts ← IO.ofExcept (Patch.options args)
-  let rows ← IO.ofExcept (Patch.lines (← readOperandBytes opts.diff))
-  let job ← IO.ofExcept (Patch.plan opts rows)
+  let bytes ← readOperandBytes opts.diff
+  let job ← IO.ofExcept (Patch.plan opts bytes)
   let source ← Patch.readSource job
   IO.ofExcept (Patch.checkHunks source job.hunks)
   IO.println ((if job.creating then "creating " else "patching file ") ++ job.target)
