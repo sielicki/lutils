@@ -22,7 +22,13 @@ target posix pkg : System.FilePath := do
     #["-I", (← getLeanIncludeDir).toString] #["-O2", "-fPIC"] "cc"
     (extraDepTrace := getLeanTrace)
 
+target tarNative pkg : System.FilePath := do
+  let src ← inputTextFile (pkg.dir / "native" / "tar.c")
+  buildO (pkg.buildDir / "native" / "tar.o") src
+    #["-I", (← getLeanIncludeDir).toString] #["-O2", "-fPIC"] "cc"
+    (extraDepTrace := getLeanTrace)
+
 @[default_target]
 lean_exe lutils where
   root := `Main
-  moreLinkObjs := #[posix]
+  moreLinkObjs := #[posix, tarNative]

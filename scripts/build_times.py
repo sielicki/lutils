@@ -40,6 +40,11 @@ def main():
     names = output(multicall, "--list").splitlines()
     assert sorted(names) == sorted(p.name for p in directory.iterdir()
                                    if p.is_file() and os.access(p, os.X_OK))
+    # Creating an archive calls the native tar functions in both link graphs.
+    for cmd in ([directory / "tar"], [multicall, "tar"]):
+        data = subprocess.check_output([*cmd, "-cf", "-", "lean-toolchain"], timeout=10)
+        contents = subprocess.check_output([*cmd, "-xOf", "-", "lean-toolchain"], input=data, timeout=10)
+        assert contents == Path("lean-toolchain").read_bytes(), cmd
     sizes = sum((directory / n).stat().st_size for n in names), multicall.stat().st_size
     rows.append(("No changes (median of 3)", median(measure(BAZEL) for _ in range(3)),
                  median(measure(LAKE) for _ in range(3))))
