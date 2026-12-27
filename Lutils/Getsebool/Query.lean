@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
 import Lutils.Shared.Cli
+import Lutils.Shared.ProofGuard
 
 namespace Lutils.Getsebool
 
@@ -35,6 +36,23 @@ def parseQuery (args : List String) : Except String Query := do
   else if h : validNames opts.operands then
     return ⟨root, .named opts.operands h⟩
   throw "invalid arguments (see --help)"
+
+/-- After the terminator every operand is a literal name, even "-a" or
+"--sysroot=...". No suffix can switch to enumeration or redirect the root.
+The same path checks still apply to every element. -/
+theorem parseQuery_after_terminator (names : List String) :
+    parseQuery ("--" :: names) =
+      if valid : validNames names then
+        .ok ⟨System.FilePath.mk "/", .named names valid⟩
+      else .error "invalid arguments (see --help)" := by
+  unfold parseQuery
+  rw [TextApplet.parseArgs_after_terminator]
+  rfl
+
+#guard (parseQuery ["--", ".."]).toOption.isNone
+#guard match parseQuery ["--", "--sysroot=tree", "-a"] with
+  | .ok ⟨root, .named names _⟩ => root.toString == "/" && names == ["--sysroot=tree", "-a"]
+  | _ => false
 
 #guard match parseQuery ["--sysroot=root", "-a"] with
   | .ok q@{ selection := .all, .. } =>
@@ -102,5 +120,7 @@ theorem renderState_iff (name raw line : String) :
 #guard renderState "a" "1 01" = .error "invalid SELinux boolean value"
 #guard renderState "a" "2 0" = .error "invalid SELinux boolean value"
 #guard renderState "a" "1  0" = .error "invalid boolean state for a"
+
+#guard_proofs validNames_iff, parseQuery_after_terminator, parseBit_iff, renderState_iff
 
 end Lutils.Getsebool
