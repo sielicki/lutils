@@ -16,8 +16,14 @@ def runSha3sum : Applet := fun prog args => do
       rest := tail
     | arg :: tail =>
       if arg.startsWith "-a" then bits := (arg.drop 2).toString
-      else if arg == "-s" then inputs := inputs.push "--status"
-      else if arg != "-b" && arg != "-t" then inputs := inputs.push arg
+      else if arg.startsWith "-" && arg != "-" && arg.toList.tail.all (fun c => "scwbt".contains c) then
+        for c in arg.toList.tail do
+          match c with
+          | 's' => inputs := inputs.push "--status"
+          | 'c' => inputs := inputs.push "-c"
+          | 'w' => inputs := inputs.push "-w"
+          | _ => pure () -- BusyBox ignores text and binary indicators.
+      else inputs := inputs.push arg
       rest := tail
     | [] => break
   let choice : Option Sha3.Width := match bits with
