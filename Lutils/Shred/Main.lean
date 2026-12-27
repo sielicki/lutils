@@ -14,7 +14,7 @@ private def overwritePass (fd : UInt32) (initialSize : UInt64) (size : Nat) (zer
     IO Unit := go 0
 where
   go (offset : Nat) : IO Unit :=
-    if h : offset < size then do
+    if _more : offset < size then do
       let count := Shred.chunkSize size offset
       let bytes ← if zero then pure (ByteArray.mk (Array.replicate count 0))
         else IO.getRandomBytes count.toUSize
@@ -24,7 +24,7 @@ where
     else syncTarget fd
   termination_by size - offset
   decreasing_by
-    have := Shred.chunk_bounds size offset h
+    have := Shred.chunk_bounds size offset _more
     omega
 
 /-- Overwrite one single-link regular file in place. Round the length up to a full
