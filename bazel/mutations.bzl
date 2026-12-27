@@ -42,7 +42,7 @@ _mutation_test = rule(
     },
 )
 
-def encoding_mutations(modules, applets):
+def encoding_mutations(modules, applets, bindings):
     """Reuse each command's exact test inputs and require every variant to be caught."""
     tests = []
     for command in ["basenc", "base32", "base64"]:
@@ -54,6 +54,7 @@ def encoding_mutations(modules, applets):
                 name = name,
                 modules = modules,
                 applets = applets,
+                bindings = bindings,
                 command = command,
                 module = "Lutils.Shared.BaseCommand",
                 before = before,

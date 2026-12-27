@@ -8,7 +8,15 @@ helper=Lutils/True/BuildProbe.lean
 test ! -e "$helper" && test ! -L "$helper" || exit 1
 scratch="$(mktemp -d)"
 cp "$source_file" "$scratch/original"
-trap 'cp "$scratch/original" "$source_file"; rm -f "$helper"; rm -rf "$scratch"' EXIT
+binding=native/shred.cpp
+cp "$binding" "$scratch/binding"
+cleanup() {
+  cp "$scratch/original" "$source_file"
+  cp "$scratch/binding" "$binding"
+  rm -f "$helper"
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
 
 bazel build //:applets --execution_log_json_file="$scratch/noop.json"
 jq -es 'all(.[]; (.mnemonic | startswith("Lean") | not))' "$scratch/noop.json"
@@ -70,3 +78,15 @@ if grep -Fx '//:Lutils.True.BuildProbe' "$scratch/targets"; then
   echo 'Deleted module still in the index' >&2
   exit 1
 fi
+
+# Editing one native binding should compile that object and relink one
+# executable, even when building every applet.
+sed -i 's/requires a regular file/build graph probe requires a regular file/' "$binding"
+bazel build //:applets --execution_log_json_file="$scratch/native.json"
+jq -es '
+  map(select(.mnemonic | startswith("Lean"))) |
+  map([.mnemonic, (.targetLabel | split("//:") | last)]) | sort ==
+  [["LeanLink", "shred"], ["LeanObject", "native_shred"]]
+' "$scratch/native.json"
+cp "$scratch/binding" "$binding"
+bazel build //:shred

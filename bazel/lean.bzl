@@ -3,6 +3,7 @@
 
 load("@host_cxx//:platform.bzl", "CXX_STANDARD")
 load("@lean_index//:platform.bzl", "DARWIN")
+load(":native.bzl", "native_bindings")
 
 LeanInfo = provider(fields = ["imports", "objects"])
 
@@ -38,17 +39,17 @@ def _object(ctx, src, stem, headers = []):
     return obj
 
 def _native(ctx):
-    objects = [_object(ctx, src, "native/" + src.basename, ctx.files.headers)
-               for src in ctx.files.srcs]
+    src = ctx.file.src
+    obj = _object(ctx, src, src.short_path, ctx.files.headers)
     return [
-        DefaultInfo(files = depset(objects)),
-        OutputGroupInfo(c_sources = depset(ctx.files.srcs + ctx.files.headers)),
+        DefaultInfo(files = depset([obj])),
+        OutputGroupInfo(c_sources = depset([src] + ctx.files.headers)),
     ]
 
-_native_objects = rule(
+_native_object = rule(
     implementation = _native,
     attrs = dict(_TOOLS, **{
-        "srcs": attr.label_list(allow_files = [".cpp"]),
+        "src": attr.label(allow_single_file = [".cpp"], mandatory = True),
         "headers": attr.label_list(allow_files = [".hpp"]),
     }),
 )
@@ -175,7 +176,7 @@ def main (args : List String) : IO UInt32 :=
     objects = depset([main], transitive = [dep.objects])
     flags = ["-Wl,-dead_strip"] if DARWIN else ["-Wl,--gc-sections", "-Wl,-s"]
     _run(ctx, ctx.file._leanc, "LeanLink", ["-o", exe.path] + flags +
-         [obj.path for obj in objects.to_list()], depset(ctx.files.runtime, transitive = [objects]), [exe])
+         [obj.path for obj in objects.to_list()], objects, [exe])
     result = [DefaultInfo(executable = exe, runfiles = ctx.runfiles(files = ctx.files.runtime))]
     if not ctx.attr.variant:
         result.append(_c_sources(ctx, c, ctx.attr.module[OutputGroupInfo].c_sources, dep.imports))
@@ -203,59 +204,14 @@ def applet_target(command):
 
 def lutils_binaries(modules, libraries, applets):
     """Generate public command targets and private, shared module targets."""
-    bindings = {}
-    for src in native.glob(["native/commands/*.cpp"]):
-        stem = src.removeprefix("native/commands/").removesuffix(".cpp")
-        module = "Lutils." + stem + ".Main"
-        if module not in modules:
-            fail("No matching Lean module for " + src)
-        target = "native_" + stem
-        _native_objects(
-            name = target,
-            srcs = [src],
-            headers = ["native/fd.hpp", "native/ffi.hpp"],
-        )
-        bindings[module] = ":" + target
-
-    _native_objects(
-        name = "pipe_objects",
-        srcs = ["native/pipe_reader.cpp"],
-        headers = ["native/fd.hpp", "native/ffi.hpp"],
-    )
-    _native_objects(
-        name = "tar_objects",
-        srcs = ["native/tar_attributes.cpp", "native/tar_extract.cpp"],
-        headers = ["native/fd.hpp", "native/tar_extract.hpp"],
-    )
-    _native_objects(
-        name = "posix_objects",
-        srcs = [
-            "native/accounts.cpp",
-            "native/copy.cpp",
-            "native/devices.cpp",
-            "native/filesystem.cpp",
-            "native/find.cpp",
-            "native/process.cpp",
-            "native/shred.cpp",
-            "native/timestamps.cpp",
-            "native/xattr.cpp",
-        ],
-        headers = ["native/posix.hpp", "native/fd.hpp", "native/ffi.hpp"],
-    )
-    for name, (imports, split, posix) in (modules | libraries).items():
+    bindings = native_bindings(modules, _native_object)
+    for name, (imports, split, _) in (modules | libraries).items():
         prefix = "" if name in modules else "@lean_packages//:" + name.split(".")[0] + "/"
-        objects = [":posix_objects"] if posix else []
-        if name in bindings:
-            objects.append(bindings[name])
-        if name == "Lutils.Shared.PipeReader":
-            objects.append(":pipe_objects")
-        if name in ("Lutils.Tar.Main", "Lutils.Unzip.Main"):
-            objects.append(":tar_objects")
         _lean_module(
             name = name,
             src = prefix + name.replace(".", "/") + ".lean",
             deps = [":" + dep for dep in imports],
-            native_objects = objects,
+            native_objects = bindings.get(name, []),
             split = split,
         )
 
@@ -288,6 +244,7 @@ def lutils_binaries(modules, libraries, applets):
     )
     native.filegroup(name = "lean_imports", srcs = commands + [":stdbuf_hook"], output_group = "lean_imports")
     native.filegroup(name = "command_sources", srcs = commands + [":stdbuf_hook"], output_group = "c_sources")
+    return bindings
 
 def _mutant_src_impl(ctx):
     out = ctx.actions.declare_file("mutants/" + ctx.label.name + ".lean")
@@ -306,14 +263,14 @@ _mutant_src = rule(
     },
 )
 
-def lean_mutant(name, modules, applets, command, module, before, after):
+def lean_mutant(name, modules, applets, bindings, command, module, before, after):
     """Recompile an applet and one direct import under unique test-only module names."""
     root, tag = applets[command]
     if module not in modules[root][0] or not before or before == after:
         fail("Expected one edit in a direct dependency of " + root)
     prefix = "Mutants." + name + "."
     for original in [module, root]:
-        imports, split, posix = modules[original]
+        imports, split, _ = modules[original]
         target = prefix + original
         changes = {before: after} if original == module else {
             "import " + module: "import " + prefix + module,
@@ -328,7 +285,7 @@ def lean_mutant(name, modules, applets, command, module, before, after):
             name = target,
             src = ":" + target + "_source",
             deps = [":" + (prefix + dep if dep == module else dep) for dep in imports],
-            native_objects = [":posix_objects"] if posix else [],
+            native_objects = bindings.get(original, []),
             split = split,
             testonly = True,
         )

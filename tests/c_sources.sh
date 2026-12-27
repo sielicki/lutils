@@ -23,8 +23,11 @@ case "$mode" in
             for applet in pipe_progress awk grep sed cp dd; do
                 grep -Fxq 'native/pipe_reader.cpp.o' "commands/$applet.rsp"
             done
-            if grep -Fq -e 'native/commands/' -e 'native/pipe_reader.cpp.o' commands/cat.rsp; then
-                echo "command-specific binding leaked into cat" >&2
+            # The exported command graph must mirror the native links.
+            test "$(grep '^native/' commands/cat.rsp)" = native/filesystem.cpp.o
+            grep -Fxq 'native/tar_extract.cpp.o' commands/unzip.rsp
+            if grep -Fq 'native/tar_attributes.cpp.o' commands/unzip.rsp; then
+                echo "tar creation binding leaked into unzip" >&2
                 exit 1
             fi
         fi
