@@ -47,7 +47,7 @@ def lutils_packages():
     )
     pkg_files(
         name = "package_commands",
-        srcs = [":applets"],
+        srcs = [":applet_executables"],
         prefix = _BINDIR,
         attributes = attrs,
     )
@@ -130,7 +130,7 @@ def lutils_packages():
     sh_test(
         name = "packages_test",
         srcs = ["tests/packages.sh"],
-        args = ["$(rootpath :deb)", "$(rootpath :rpm)", "$(rootpath :stdbuf_hook)", "$(rootpaths :applets)"],
-        data = _LICENSES + [":deb", ":rpm", ":stdbuf_hook", ":applets"],
+        args = ["$(rootpath :deb)", "$(rootpath :rpm)", "$(rootpath :stdbuf_hook)", "$(rootpaths :applet_executables)"],
+        data = _LICENSES + [":deb", ":rpm", ":stdbuf_hook", ":applet_executables"],
         tags = ["manual", "external", "no-remote-exec"],
     )
