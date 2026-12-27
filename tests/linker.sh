@@ -17,7 +17,7 @@ done
 # The linker changes the two final actions, never the shared objects.
 bazel build "${targets[@]}" --execution_log_json_file="$scratch/auto.json"
 jq -es '
-  map(select(.mnemonic | startswith("Lean")) | .mnemonic) | sort ==
+  map(select(.mnemonic | test("^(Lean|Cpp|StdbufLink)")) | .mnemonic) | sort ==
   ["LeanLink", "LeanLink"]
 ' "$scratch/auto.json"
 for name in true cat; do
@@ -28,4 +28,4 @@ printf 'linked\n' | bazel-bin/bin/cat | grep -Fx linked
 
 # Explicit selection of the same executable should hit the action cache.
 bazel build --repo_env=LUTILS_LINKER=mold "${targets[@]}" --execution_log_json_file="$scratch/reuse.json"
-jq -es 'all(.[]; .mnemonic | startswith("Lean") | not)' "$scratch/reuse.json"
+jq -es 'all(.[]; .mnemonic | test("^(Lean|Cpp|StdbufLink)") | not)' "$scratch/reuse.json"

@@ -11,6 +11,7 @@ on:
       - '.bazelrc'
       - 'MODULE.bazel'
       - 'bazel/BUILD.bazel'
+      - 'bazel/cpp.bzl'
       - 'bazel/lean.bzl'
       - 'bazel/repositories.bzl'
       - 'bazel/toolchain.bzl'
