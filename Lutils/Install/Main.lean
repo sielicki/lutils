@@ -46,6 +46,16 @@ private def installDirectory (path : FilePath) (mode : UInt32) (verbose : Bool) 
     installDirMode dir.toString mode false
     if verbose then IO.println s!"install: creating directory '{dir}'"
 
+private def installOne (prog : String) (mode : UInt32) (preserve verbose : Bool)
+    (src path : FilePath) : IO UInt32 := do
+  try
+    copyInstallNew src.toString path.toString mode preserve
+    if verbose then IO.println s!"'{src}' -> '{path}'"
+    return exitOk
+  catch e =>
+    reportFileError prog path e
+    return exitFail
+
 def runInstall : Applet := fun prog args => do
   let usage := "install [-DptT] [-m MODE] SOURCE... DEST | install -d [-m MODE] DIR..."
   if let some code ← handleMetaFlags prog usage args then return code
@@ -75,14 +85,7 @@ def runInstall : Applet := fun prog args => do
         let dest : FilePath := opts.operands.getLast?.getD ""
         if let some parent := dest.parent then IO.FS.createDirAll parent
     let dest : DestinationArgs := ⟨[], opts.operands, target, exact⟩
-    dest.forSources prog fun src path => do
-      try
-        copyInstallNew src.toString path.toString mode preserve
-        if verbose then IO.println s!"'{src}' -> '{path}'"
-        return exitOk
-      catch e =>
-        reportFileError prog path e
-        return exitFail
+    dest.forSources prog (installOne prog mode preserve verbose)
   catch e =>
     reportError prog (describeError e)
     return exitFail
