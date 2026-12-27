@@ -48,6 +48,25 @@ def family_cases() -> list[Case]:
         files=[("a.txt", b"x")], links=[("alias", "a.txt")])
     add("find", "delete-matches", [".", "-name", "*.tmp", "-delete"],
         files=tree, dirs=["sub"])
+    add("find", "bootstrap-shared-library", ["libs", "-name", "*.so*", "-exec",
+        "printf", "<%s>\\n", "{}", ";"],
+        files=[("libs/a b.so.1", b""), ("libs/ignored.a", b"")])
+    add("find", "exec-test-short-circuit", [".", "-type", "f", "-exec", "test",
+        "-s", "{}", ";", "-exec", "printf", "[%s]", "{}", ";"],
+        files=[("nonempty", b"x"), ("empty", b"")])
+    add("find", "exec-plus-multiple-roots", ["a.txt", "sub/c.txt", "-exec",
+        "printf", "%s and %s\\n", "{}", "+"], files=tree)
+    add("find", "exec-plus-failure", ["a.txt", "-exec", "false", "{}", "+"], files=tree)
+    add("find", "prune-or", [".", "-name", "sub", "-prune", "-o", "-type",
+        "f", "-iname", "*.[Tt]XT", "-print0"], files=tree)
+    add("find", "cargo-regex", [".", "-type", "f", "!", "(", "-regex",
+        r".*\.\(so.[0-9.]+\|so\|a\|dylib\)", ")", "-print0"],
+        files=[("tool", b""), ("tool.so.1", b""), ("tool.a", b"")])
+    add("find", "relative-links", ["sub", "-type", "l", "-printf", r"%H\0%p\0%P\0"],
+        files=tree, links=[("sub/link", "../a.txt")])
+    add("find", "delete-broken-symlink", [".", "-xtype", "l", "-delete"],
+        files=tree, links=[("good", "a.txt"), ("broken", "missing")])
+    add("find", "delete-bottom-up", ["sub", "-delete"], files=tree)
 
     # Xargs: token grouping, NUL separators, replacement, and empty input.
     add("xargs", "groups-of-two", ["-n", "2", "printf", "<%s,%s>\\n"],
@@ -57,6 +76,17 @@ def family_cases() -> list[Case]:
     add("xargs", "replacement", ["-I", "{}", "printf", "<%s>\\n", "{}"],
         stdin=b"first item\nsecond\n")
     add("xargs", "no-run-if-empty", ["-r", "printf", "unexpected"], stdin=b"")
+    add("xargs", "strip-hook", ["-r", "-0", "-n1", "-P", "2", "--", "touch"],
+        stdin=b"lib a.so\0lib\nb.so\0")
+    add("xargs", "relative-link-hook", ["-0rn2", "-P2", "sh", "-c",
+        'printf "%s" "$2" > "$1"', "sh"], stdin=b"one\0one file\0two\0two files\0")
+    add("xargs", "attached-replacement", ["-0", "-I@", "printf", "<@>\\n"],
+        stdin=b"a b\0c\nd\0")
+    add("xargs", "long-options", ["--max-procs=1", "--replace={}", "printf", "[{}]"],
+        stdin=b"first item\nsecond\n")
+    add("xargs", "parallel-failure", ["-P2", "-n1", "test", "-z"],
+        stdin=b"first second")
+    add("xargs", "cluster-empty", ["-0r", "-n", "64", "-P", "2", "touch", "ran"])
 
     left = (("left", b"one\ntwo\nthree\n"),
             ("right", b"one\nTWO\nthree\n"))

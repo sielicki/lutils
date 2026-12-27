@@ -99,6 +99,37 @@ Result lu_sed_find(Arg regex, Arg line, size_t start) {
     return lean_io_result_mk_ok(bounds);
 }
 
+#include <fnmatch.h>
+
+Result lu_find_glob(Arg pattern, Arg path, uint8_t insensitive) {
+    int flags = insensitive ? FNM_CASEFOLD : 0;
+    int rc = fnmatch(lean_string_cstr(pattern), lean_string_cstr(path), flags);
+    if (rc && rc != FNM_NOMATCH) return failure("glob match failed");
+    return lean_io_result_mk_ok(lean_box(!rc));
+}
+
+Result lu_find_compile(Arg pattern, uint8_t insensitive) {
+    regex_t *re = malloc(sizeof *re);
+    if (!re) return failure("out of memory");
+    int rc = regcomp(re, lean_string_cstr(pattern), REG_EXTENDED | (insensitive ? REG_ICASE : 0));
+    if (rc) {
+        char message[256];
+        regerror(rc, re, message, sizeof message);
+        free(re);
+        return failure(message);
+    }
+    return lean_io_result_mk_ok(lean_alloc_external(&sed_regex_class, re));
+}
+
+Result lu_find_match(Arg regex, Arg path) {
+    regmatch_t match;
+    int rc = regexec(lean_get_external_data(regex), lean_string_cstr(path), 1, &match, 0);
+    if (rc && rc != REG_NOMATCH) return failure("regex match failed");
+    // find's -regex matches the entire path, including the starting point.
+    int ok = !rc && match.rm_so == 0 && (size_t)match.rm_eo == lean_string_size(path) - 1;
+    return lean_io_result_mk_ok(lean_box(ok));
+}
+
 #include <sys/stat.h>
 
 // Publish edits by rename, so other links keep pointing to the old file.
@@ -180,6 +211,24 @@ Result lu_identity(Arg field) {
 }
 
 #include <stdint.h>
+
+Result lu_find_access(Arg path, uint8_t mode) {
+    return lean_io_result_mk_ok(lean_box(access(lean_string_cstr(path), mode) == 0));
+}
+
+// Supplement Lean's FS.Metadata with the POSIX fields needed by -perm
+// and -printf. The caller selects lstat for physical and dangling links.
+Result lu_find_field(Arg path, uint8_t follow, uint8_t field) {
+    struct stat st;
+    const char *name = lean_string_cstr(path);
+    if (follow ? stat(name, &st) : lstat(name, &st)) return sys_error();
+    char buf[32];
+    if (field == 'D') snprintf(buf, sizeof buf, "%llu", (unsigned long long)st.st_dev);
+    else if (field == 'i') snprintf(buf, sizeof buf, "%llu", (unsigned long long)st.st_ino);
+    else if (field == 'm') snprintf(buf, sizeof buf, "%o", (unsigned)(st.st_mode & 07777));
+    else return number(st.st_mode & 07777);
+    return text(buf);
+}
 
 static int numeric_id(const char *s, unsigned *value) {
     if (!*s) return 0;
@@ -316,6 +365,137 @@ Result lu_groups(void) {
     free(buf);
     free(ids);
     return r;
+}
+
+// Preserve the pre-read stat snapshot, including nanoseconds and access time.
+static void cp_stat_foreach(void *data, Arg visit) {} // No Lean references.
+static lean_external_class cp_stat_class = {free, cp_stat_foreach};
+
+static Result cp_stat_result(struct stat *st) {
+    struct stat *snapshot = malloc(sizeof *snapshot);
+    if (!snapshot) return failure("out of memory");
+    *snapshot = *st;
+    return lean_io_result_mk_ok(lean_alloc_external(&cp_stat_class, snapshot));
+}
+
+Result lu_cp_stat_path(Arg path, uint8_t follow) {
+    struct stat st;
+    const char *name = lean_string_cstr(path);
+    if (follow ? stat(name, &st) : lstat(name, &st)) return sys_error();
+    return cp_stat_result(&st);
+}
+
+Result lu_cp_stat_handle(Arg input) {
+    struct stat st;
+    if (fstat(fileno(lean_get_external_data(input)), &st)) return sys_error();
+    return cp_stat_result(&st);
+}
+
+Result lu_cp_key(Arg source) {
+    const struct stat *st = lean_get_external_data(source);
+    if (st->st_nlink < 2) return text("");
+    char key[48];
+    snprintf(key, sizeof key, "%ju:%ju", (uintmax_t)st->st_dev, (uintmax_t)st->st_ino);
+    return text(key);
+}
+
+// IO.FS.Handle wraps a FILE *. Reuse the input handle's runtime class so
+// the output gets the same finalizer. Keep incomplete files private.
+Result lu_cp_create(Arg input, Arg path) {
+    int fd = open(lean_string_cstr(path), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return errno == EEXIST ? lean_io_result_mk_ok(lean_box(0)) : sys_error();
+    FILE *output = fdopen(fd, "wb");
+    if (!output) {
+        Result error = sys_error();
+        close(fd);
+        return error;
+    }
+    lean_object *some = lean_alloc_ctor(1, 1, 0);
+    lean_ctor_set(some, 0, lean_alloc_external(lean_get_external_class(input), output));
+    return lean_io_result_mk_ok(some);
+}
+
+static void cp_times(const struct stat *st, struct timespec times[2]) {
+#ifdef __APPLE__
+    times[0] = st->st_atimespec;
+    times[1] = st->st_mtimespec;
+#else
+    times[0] = st->st_atim;
+    times[1] = st->st_mtim;
+#endif
+}
+
+static Result cp_finish_fd(int fd, const struct stat *src, uint8_t created,
+                           uint8_t mode, uint8_t owner, uint8_t timestamps) {
+    struct stat dst;
+    if (fstat(fd, &dst)) return sys_error();
+    if (!S_ISREG(dst.st_mode) && !S_ISDIR(dst.st_mode)) return done();
+    if (owner && (src->st_uid != dst.st_uid || src->st_gid != dst.st_gid)) {
+        if (fchown(fd, src->st_uid, src->st_gid) && errno != EPERM) return sys_error();
+        if (fstat(fd, &dst)) return sys_error();
+    }
+    if (mode || created) {
+        mode_t permissions = src->st_mode & 07777;
+        if (!mode) {
+            mode_t mask = umask(0777);
+            umask(mask);
+            permissions &= 0777 & ~mask;
+        }
+        // Never restore set-ID bits for a different owning user or group.
+        if (src->st_uid != dst.st_uid || src->st_gid != dst.st_gid)
+            permissions &= ~(S_ISUID | S_ISGID);
+        if (fchmod(fd, permissions)) return sys_error();
+    }
+    if (timestamps) {
+        struct timespec times[2];
+        cp_times(src, times);
+        if (futimens(fd, times)) return sys_error();
+    }
+    return done();
+}
+
+Result lu_cp_finish_file(Arg source, Arg output, uint8_t created,
+                         uint8_t mode, uint8_t owner, uint8_t timestamps) {
+    return cp_finish_fd(fileno(lean_get_external_data(output)), lean_get_external_data(source),
+                        created, mode, owner, timestamps);
+}
+
+Result lu_cp_finish_dir(Arg source, Arg path, uint8_t created,
+                        uint8_t mode, uint8_t owner, uint8_t timestamps) {
+    if (!created && !mode && !owner && !timestamps) return done();
+    int fd = open(lean_string_cstr(path), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return sys_error();
+    Result result = cp_finish_fd(fd, lean_get_external_data(source),
+                                 created, mode, owner, timestamps);
+    close(fd);
+    return result;
+}
+
+Result lu_cp_finish_link(Arg source, Arg path, uint8_t owner, uint8_t timestamps) {
+    const struct stat *src = lean_get_external_data(source);
+    const char *name = lean_string_cstr(path);
+    if (owner && lchown(name, src->st_uid, src->st_gid) && errno != EPERM) return sys_error();
+    if (timestamps) {
+        struct timespec times[2];
+        cp_times(src, times);
+        if (utimensat(AT_FDCWD, name, times, AT_SYMLINK_NOFOLLOW)) return sys_error();
+    }
+    return done();
+}
+
+#ifdef __linux__
+#include <linux/fs.h>
+#include <sys/ioctl.h>
+#endif
+
+Result lu_cp_clone(Arg input, Arg output) {
+#ifdef FICLONE
+    if (!ioctl(fileno(lean_get_external_data(output)), FICLONE,
+               fileno(lean_get_external_data(input))))
+        return lean_io_result_mk_ok(lean_box(1));
+#endif
+    return lean_io_result_mk_ok(lean_box(0));
 }
 
 // Linux reports st_blocks in 512-byte units, including for symlinks.
@@ -510,6 +690,92 @@ Result lu_mktemp_exclusive(Arg path, uint8_t directory) {
         }
     }
     return errno == EEXIST ? lean_io_result_mk_ok(lean_box(0)) : sys_error();
+}
+
+#include <time.h>
+#include <ctype.h>
+
+// Parse an optional fractional part, right-padding to nanoseconds.
+static int parse_fraction(const char **tail, long *ns) {
+    *ns = 0;
+    const char *p = *tail;
+    if (*p != '.') return 1;
+    p++;
+    if (!isdigit((unsigned char)*p)) return 0;
+    for (long unit = 100000000; unit; unit /= 10) {
+        if (!isdigit((unsigned char)*p)) break;
+        *ns += (*p++ - '0') * unit;
+    }
+    *tail = p;
+    return 1;
+}
+
+// Accept Unix seconds and the ISO / stat spellings used in reproducible builds.
+static int parse_timestamp(const char *s, struct timespec *out) {
+    if (!strcmp(s, "now")) return clock_gettime(CLOCK_REALTIME, out) == 0;
+    if (s[0] == '@') {
+        // Accumulate negatively so the minimum signed value is representable.
+        // Avoid host libc's C23 strtoll symbol, absent from the Lean sysroot.
+        const char *p = s + 1;
+        if (*p == '-' || *p == '+') p++;
+        if (!isdigit((unsigned char)*p)) return 0;
+        long long sec = 0;
+        while (isdigit((unsigned char)*p)) {
+            int digit = *p++ - '0';
+            if (sec < (LLONG_MIN + digit) / 10) return 0;
+            sec = sec * 10 - digit;
+        }
+        if (s[1] != '-') {
+            if (sec == LLONG_MIN) return 0;
+            sec = -sec;
+        }
+        if (!parse_fraction(&p, &out->tv_nsec) || *p) return 0;
+        if (s[1] == '-' && out->tv_nsec) {
+            if (sec == LLONG_MIN) return 0;
+            sec--;
+            out->tv_nsec = 1000000000 - out->tv_nsec;
+        }
+        out->tv_sec = sec;
+        return out->tv_sec == sec;
+    }
+    struct tm tm = {0};
+    const char *p = strptime(s, "%Y-%m-%d", &tm);
+    if (!p) return 0;
+    if (*p == 'T' || *p == ' ') {
+        p = strptime(p + 1, "%H:%M:%S", &tm);
+        if (!p || tm.tm_sec > 59) return 0;
+    }
+    if (!parse_fraction(&p, &out->tv_nsec)) return 0;
+    while (*p == ' ') p++;
+    int offset = 0;
+    if (*p == 'Z') p++;
+    else if (*p == '-' || *p == '+') {
+        int sign = *p++ == '-' ? -1 : 1;
+        if (!isdigit((unsigned char)p[0]) || !isdigit((unsigned char)p[1])) return 0;
+        int hours = 10 * (p[0] - '0') + p[1] - '0';
+        p += 2;
+        if (*p == ':') p++;
+        if (!isdigit((unsigned char)p[0]) || !isdigit((unsigned char)p[1])) return 0;
+        int minutes = 10 * (p[0] - '0') + p[1] - '0';
+        if (hours > 23 || minutes > 59) return 0;
+        p += 2;
+        offset = sign * (hours * 3600 + minutes * 60);
+    }
+    if (*p) return 0;
+    int day = tm.tm_mday;
+    errno = 0;
+    time_t seconds = timegm(&tm);
+    if (errno || day != tm.tm_mday) return 0;
+    out->tv_sec = seconds - offset;
+    return 1;
+}
+
+Result lu_date_parts(Arg value) {
+    struct timespec ts;
+    if (!parse_timestamp(lean_string_cstr(value), &ts)) return failure("invalid timestamp");
+    char buf[48];
+    snprintf(buf, sizeof buf, "%lld %09ld", (long long)ts.tv_sec, ts.tv_nsec);
+    return text(buf);
 }
 
 Result lu_touch(Arg path, uint8_t no_create, uint8_t access, uint8_t modify) {

@@ -2,6 +2,7 @@
 import Lutils.Shared.Common
 import Lutils.Shared.Path
 import Lutils.Shared.Remove
+import Std.Data.HashMap
 
 namespace Lutils
 
@@ -74,16 +75,89 @@ private inductive CopyTarget where
 @[extern "lu_copy_target"] private opaque inspectCopyTarget
     (input output : @& IO.FS.Handle) (update : Bool) : IO CopyTarget
 
+/-- The hard-link table spans all operands in a single cp invocation. -/
+structure CopyAttributes where
+  mode : Bool := false
+  owner : Bool := false
+  timestamps : Bool := false
+  hardLinks : Option (IO.Ref (Std.HashMap String FilePath)) := none
+  cloneAuto : Bool := false
+
+private opaque CopyStatImpl : NonemptyType.{0}
+private def CopyStat := CopyStatImpl.type
+private instance : Nonempty CopyStat := CopyStatImpl.property
+
+@[extern "lu_cp_stat_path"] private opaque copyStatPath (path : @& String)
+    (follow : Bool) : IO CopyStat
+@[extern "lu_cp_stat_handle"] private opaque copyStatHandle
+    (input : @& IO.FS.Handle) : IO CopyStat
+@[extern "lu_cp_key"] private opaque copyKey (source : @& CopyStat) : IO String
+@[extern "lu_cp_create"] private opaque createCopyFile
+    (input : @& IO.FS.Handle) (path : @& String) : IO (Option IO.FS.Handle)
+@[extern "lu_cp_clone"] private opaque tryCopyClone (input output : @& IO.FS.Handle) : IO Bool
+@[extern "lu_cp_finish_file"] private opaque finishCopyFile (source : @& CopyStat)
+    (output : @& IO.FS.Handle) (created mode owner timestamps : Bool) : IO Unit
+@[extern "lu_cp_finish_dir"] private opaque finishCopyDir (source : @& CopyStat)
+    (path : @& String) (created mode owner timestamps : Bool) : IO Unit
+@[extern "lu_cp_finish_link"] private opaque finishCopyLink (source : @& CopyStat)
+    (path : @& String) (owner timestamps : Bool) : IO Unit
+@[extern "lu_mkdir_mode"] private opaque createCopyDir (path : @& String)
+    (mode : UInt32) (parents : Bool) : IO Unit
+
+@[extern "lu_readlink"] private opaque copyLinkBytes (path : @& String) : IO ByteArray
+@[extern "lu_cp_symlink"] private opaque createCopyLink
+    (target : @& ByteArray) (path : @& String) : IO Bool
+@[extern "lu_mv_same_file"] private opaque sameLinkEntry
+    (src dst : @& String) (followSource : Bool) : IO Bool
+
+private def copyLinkEntry (prog : String) (src dst : FilePath) (source : IO.FS.Metadata)
+    (policy : CopyPolicy) (update : Bool) (create : FilePath → IO Bool) : IO UInt32 := do
+  if ← create dst then return exitOk
+  if policy == .noClobber then return exitOk
+  let dest ← dst.symlinkMetadata
+  -- Never replace the source entry or its regular-file referent.
+  if ← sameLinkEntry src.toString dst.toString (source.type == .file || dest.type != .symlink) then
+    reportError prog s!"'{src}' and '{dst}' are the same file"
+    return exitFail
+  if update && compare source.modified dest.modified != .gt then return exitOk
+  if !(← confirmIf (policy == .interactive) s!"{prog}: overwrite '{dst}'? ") then
+    return exitFail
+  -- Stage the replacement beside dst. Never unlink dst or write through it.
+  let suffix := hexEncode (← IO.getRandomBytes 16)
+  let tmp := dst.parent.getD "." / s!".lutils-cp-{suffix}"
+  unless ← create tmp do throw (IO.userError "File exists")
+  try
+    IO.FS.rename tmp dst
+  catch e =>
+    IO.FS.removeFile tmp
+    throw e
+  return exitOk
+
+/-- Link only to previously copied destinations, never to a source inode. -/
+private def linkToPrior (prior dst : FilePath) : IO Bool := do
+  try
+    IO.FS.hardLink prior dst
+    return true
+  catch e =>
+    if let .alreadyExists .. := e then
+      return ← sameLinkEntry prior.toString dst.toString false
+    throw e
+
 /-- Create new files exclusively. On a collision, open without truncating and
 check the handles we will actually use, including for recursive copies. -/
-def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
-    (update : Bool := false) : IO UInt32 := do
+private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
+    (update : Bool) (attrs : CopyAttributes) : IO UInt32 := do
   let input ← IO.FS.Handle.mk src .read
-  let opened ← (IO.FS.Handle.mk dst .writeNew).toBaseIO
-  let output ← match opened, policy with
-    | .ok handle, _ => pure handle
-    | .error (.alreadyExists ..), .noClobber => return exitOk
-    | .error (.alreadyExists ..), _ =>
+  let source ← copyStatHandle input
+  let key ← if attrs.hardLinks.isSome then copyKey source else pure ""
+  if let some table := attrs.hardLinks then
+    if let some prior := (← table.get)[key]? then
+      return ← copyLinkEntry prog src dst (← src.metadata) policy update (linkToPrior prior)
+  let opened ← createCopyFile input dst.toString
+  let output ← match opened with
+    | some handle => pure handle
+    | none =>
+        if policy == .noClobber then return exitOk
         -- Do not create a dangling link's referent when opening in append mode.
         discard dst.metadata
         let handle ← IO.FS.Handle.mk dst .append
@@ -98,51 +172,24 @@ def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
           handle.rewind
           handle.truncate
         pure handle
-    | .error e, _ => throw e
-  let mut reading := true
-  while reading do
-    let chunk ← input.read 65536
-    if chunk.isEmpty then
-      reading := false
-    else
+  let cloned ← if attrs.cloneAuto && opened.isSome then tryCopyClone input output else pure false
+  unless cloned do
+    repeat
+      let chunk ← input.read 65536
+      if chunk.isEmpty then break
       output.write chunk
-  output.flush
-  return exitOk
-
-@[extern "lu_readlink"] private opaque copyLinkBytes (path : @& String) : IO ByteArray
-@[extern "lu_cp_symlink"] private opaque createCopyLink
-    (target : @& ByteArray) (path : @& String) : IO Bool
-@[extern "lu_mv_same_file"] private opaque sameLinkEntry
-    (src dst : @& String) (followSource : Bool) : IO Bool
-
-private def copySymlink (prog : String) (src dst : FilePath) (source : IO.FS.Metadata)
-    (policy : CopyPolicy) (update : Bool) : IO UInt32 := do
-  let target := (← copyLinkBytes src.toString).push 0
-  if ← createCopyLink target dst.toString then return exitOk
-  if policy == .noClobber then return exitOk
-  let dest ← dst.symlinkMetadata
-  -- Never replace the source entry or its regular-file referent.
-  if ← sameLinkEntry src.toString dst.toString (dest.type != .symlink) then
-    reportError prog s!"'{src}' and '{dst}' are the same file"
-    return exitFail
-  if update && compare source.modified dest.modified != .gt then return exitOk
-  if !(← confirmIf (policy == .interactive) s!"{prog}: overwrite '{dst}'? ") then
-    return exitFail
-  -- Stage the replacement beside dst. Never unlink dst or write through it.
-  let suffix := hexEncode (← IO.getRandomBytes 16)
-  let tmp := dst.parent.getD "." / s!".lutils-cp-{suffix}"
-  unless ← createCopyLink target tmp.toString do throw (IO.userError "File exists")
-  try
-    IO.FS.rename tmp dst
-  catch e =>
-    IO.FS.removeFile tmp
-    throw e
+    output.flush
+  finishCopyFile source output opened.isSome attrs.mode attrs.owner attrs.timestamps
+  if !key.isEmpty then
+    if let some table := attrs.hardLinks then
+      let dest ← IO.FS.realPath dst
+      table.modify (·.insert key dest)
   return exitOk
 
 partial def copyRecursive (prog : String) (src dst : FilePath)
     (policy : CopyPolicy := .overwrite) (update : Bool := false)
     (links : CopyLinks := .reject) (recursive : Bool := true)
-    (ancestors : List FilePath := []) : IO UInt32 := do
+    (attrs : CopyAttributes := {}) (ancestors : List FilePath := []) : IO UInt32 := do
   let stat := if links == .follow then src.metadata else src.symlinkMetadata
   match ← stat.toBaseIO with
   | .error e =>
@@ -151,7 +198,12 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
   | .ok md =>
       try
         if md.type == .symlink && links == .preserve then
-          return ← copySymlink prog src dst md policy update
+          let source ← copyStatPath src.toString false
+          let target := (← copyLinkBytes src.toString).push 0
+          return ← copyLinkEntry prog src dst md policy update fun path => do
+            unless ← createCopyLink target path.toString do return false
+            finishCopyLink source path.toString attrs.owner attrs.timestamps
+            return true
         if md.type == .dir && !recursive then
           reportError prog s!"-r not specified; omitting directory '{src}'"
           return exitFail
@@ -175,20 +227,27 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
         if md.type == .dir then
           -- The user's directory operand was handled by the caller. A link at
           -- the computed entry must not redirect a recursive merge elsewhere.
-          if links != .reject then
-            if let .ok dest ← dst.symlinkMetadata.toBaseIO then
-              if dest.type == .symlink then
-                reportError prog s!"cannot overwrite non-directory '{dst}' with directory '{src}'"
-                return exitFail
-          IO.FS.createDirAll dst
+          let source ← copyStatPath src.toString (links == .follow)
+          let created ← match ← dst.symlinkMetadata.toBaseIO with
+            | .ok dest =>
+                if dest.type != .dir then
+                  reportError prog s!"cannot overwrite non-directory '{dst}' with directory '{src}'"
+                  return exitFail
+                pure false
+            | .error (.noFileOrDirectory ..) =>
+                createCopyDir dst.toString 0o700 false
+                pure true
+            | .error e => throw e
           let mut status := exitOk
           for entry in ← src.readDir do
             let code ← copyRecursive prog entry.path (dst / entry.fileName)
-              policy update links recursive parents
+              policy update links recursive attrs parents
             if code != exitOk then status := exitFail
+          -- Delay restoring read-only modes and timestamps until all children exist.
+          finishCopyDir source dst.toString created attrs.mode attrs.owner attrs.timestamps
           return status
         else if md.type == .file then
-          copyFile prog src dst policy update
+          copyFile prog src dst policy update attrs
         else
           reportError prog s!"cannot copy special file '{src}'"
           return exitFail

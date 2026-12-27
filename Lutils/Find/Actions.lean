@@ -1,0 +1,136 @@
+import Lutils.Find.Predicates
+
+namespace Lutils.Find
+
+open System (FilePath)
+
+private def directive (e : Entry) (c : Char) : IO String := do
+  let name := e.path.toString
+  match c with
+  | '%' => return "%"
+  | 'p' => return name
+  | 'P' => return ((name.drop e.root.length).dropWhile '/').copy
+  | 'H' => return e.root
+  | 'f' => return baseNameOf name
+  | 'h' => return (e.path.parent.getD ".").toString
+  | 's' => return toString e.md.byteSize
+  | 'n' => return toString e.md.numLinks
+  | 'd' => return toString e.depth
+  | 'T' =>
+    let ns := toString e.md.modified.nsec
+    return toString e.md.modified.sec ++ "." ++ String.ofList (List.replicate (9 - ns.length) '0') ++ ns ++ "0"
+  | _ => e.field c
+
+/-- Validate the format before visiting any paths or starting a child. -/
+def formatTest (fmt : String) : IO Test := do
+  let mut parts : Array (String × Char) := #[]
+  let mut literal := ""
+  let mut rest := fmt.toList
+  while !rest.isEmpty do
+    match rest with
+    | '%' :: 'T' :: '@' :: more =>
+      parts := parts.push (literal, 'T')
+      literal := ""
+      rest := more
+    | '%' :: c :: more =>
+      unless "%pPHfhsndiDm".toList.contains c do
+        throw (IO.userError s!"unsupported find format %{c}")
+      parts := parts.push (literal, c)
+      literal := ""
+      rest := more
+    | '\\' :: c :: more =>
+      let value ← match c with
+        | '0' => pure '\x00'
+        | 'n' => pure '\n'
+        | 'r' => pure '\r'
+        | 't' => pure '\t'
+        | '\\' => pure '\\'
+        | _ => throw (IO.userError "unsupported escape in find format")
+      literal := literal.push value
+      rest := more
+    | ['%'] | ['\\'] => throw (IO.userError "incomplete find format")
+    | c :: more =>
+      literal := literal.push c
+      rest := more
+    | [] => break
+  return fun e => do
+    let mut output := ""
+    for (s, c) in parts do
+      output := output ++ s ++ (← directive e c)
+    putStr (output ++ literal)
+    return true
+
+def printTest (term : String) : Test := fun e => do
+  putStr (e.path.toString ++ term)
+  return true
+
+def deleteTest : Test := fun e => do
+  let name := stripTrailingSlashes e.path.toString
+  if name == "." then return true
+  if (← e.path.symlinkMetadata).type == .dir then IO.FS.removeDir e.path
+  else IO.FS.removeFile e.path
+  return true
+
+private def launch (argv : List String) (cwd : Option FilePath) : IO Bool := do
+  let cmd :: args := argv | throw (IO.userError "missing command")
+  let child ← IO.Process.spawn { cmd, args := args.toArray, cwd }
+  return (← child.wait) == 0
+
+private def commandPath (localDir : Bool) (e : Entry) : Option FilePath × String :=
+  if localDir then (some (e.path.parent.getD "."), "./" ++ baseNameOf e.path.toString)
+  else (none, e.path.toString)
+
+private structure Batch where
+  cwd : Option FilePath := none
+  paths : List String := []
+  size : Nat := 0
+
+/-- Each -exec ... {} + has its own queue. A failed child changes the final
+find status, unlike the semicolon form where the status is a predicate. -/
+private def batched (argv : List String) (localDir : Bool) (failed : IO.Ref Bool)
+    (pending : IO.Ref (List (IO Unit))) : IO Test := do
+  let queue ← IO.mkRef ({} : Batch)
+  let flush : IO Unit := do
+    let batch ← queue.get
+    unless batch.paths.isEmpty do
+      queue.set {}
+      unless ← launch (argv ++ batch.paths.reverse) batch.cwd do failed.set true
+  pending.modify (flush :: ·)
+  return fun e => do
+    let (cwd, path) := commandPath localDir e
+    let cost := path.utf8ByteSize + 9
+    let batch ← queue.get
+    if cwd != batch.cwd || batch.size + cost > 65536 then flush
+    queue.modify fun b => { cwd, paths := path :: b.paths, size := b.size + cost }
+    return true
+
+def execTest (args : List String) (localDir : Bool) (failed : IO.Ref Bool)
+    (pending : IO.Ref (List (IO Unit))) : IO (Test × List String) := do
+  if localDir then
+    let path := (← IO.getEnv "PATH").getD ""
+    if (path.splitOn ":").any (fun dir => !dir.startsWith "/") then
+      throw (IO.userError "-execdir requires absolute PATH entries")
+    if (args.headD "").contains "{}" then
+      throw (IO.userError "-execdir does not allow {} in the command name")
+  let mut rest := args
+  let mut rev : List String := []
+  while !rest.isEmpty do
+    match rest with
+    | [] => break
+    | ";" :: more =>
+      if rev.isEmpty then throw (IO.userError "missing command")
+      let argv := rev.reverse
+      let action : Test := fun e => do
+        let (cwd, path) := commandPath localDir e
+        launch (argv.map fun arg => arg.replace "{}" path) cwd
+      return (action, more)
+    | "{}" :: "+" :: more =>
+      if rev.isEmpty || rev.any (·.contains "{}") then
+        throw (IO.userError "expected one {} at the end of -exec … +")
+      return (← batched rev.reverse localDir failed pending, more)
+    | arg :: more =>
+      rev := arg :: rev
+      rest := more
+  throw (IO.userError "unterminated -exec")
+
+end Lutils.Find
