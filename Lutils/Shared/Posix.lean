@@ -162,13 +162,68 @@ theorem parseSignalNumber_iff (raw : String) (sig : UInt32) :
 
 #guard_proofs parseProcessId_iff, parsePriority_iff, parseSignalNumber_iff
 
-@[extern "lu_nice"] opaque currentNice : IO String
-@[extern "lu_launch"] private opaque exec (op option : @& String) (args : @& Array String) : IO Unit
+@[extern "lu_get_priority"] opaque getPriority (pid : UInt32) : IO Int
 
-def launch (op option : String) (args : List String) : IO Unit := do
-  let cmd := if args.head? == some "--" then args.drop 1 else args
-  if cmd.isEmpty then invalid "missing command"
-  exec op option cmd.toArray
+inductive Launch where
+  | nice (shifted : UInt32)
+  | setsid (forceFork : Bool)
+  | setpgid (foreground : Bool)
+  | nohup
+  | chroot (dir : String)
+
+-- For chroot, option parsing already ended at NEWROOT.
+private def Launch.operands : Launch → List String → List String
+  | .chroot _, args => args
+  | _, "--" :: cmd => cmd
+  | _, args => args
+
+private def Launch.validPriority : Launch → Bool
+  | .nice shifted => shifted ≤ 39
+  | _ => true
+
+def Launch.argv (request : Launch) (args : List String) : Except String (Array String) :=
+  match request.operands args with
+  | [] => .error "missing command"
+  | program :: rest =>
+    if request.validPriority then .ok (program :: rest).toArray
+    else .error "bad priority adjustment"
+
+/-- Every successful launch supplies argv[0], including after a separator. -/
+theorem Launch.argv_nonempty (request : Launch) (args : List String) (cmd : Array String)
+    (h : request.argv args = .ok cmd) : 0 < cmd.size := by
+  unfold Launch.argv at h
+  split at h
+  · contradiction
+  · split at h
+    · cases h
+      simp
+    · contradiction
+
+#guard_proofs Launch.argv_nonempty
+#guard Launch.nohup.argv [] = .error "missing command"
+#guard (Launch.setsid true).argv ["--"] = .error "missing command"
+#guard (Launch.setpgid false).argv ["--", "cmd", "--"] = .ok #["cmd", "--"]
+#guard (Launch.nice 20).argv ["--", "--", ""] = .ok #["--", ""]
+#guard (Launch.nice 40).argv ["cmd"] = .error "bad priority adjustment"
+#guard (Launch.nice 40).argv [] = .error "missing command"
+#guard (Launch.chroot "/").argv ["--", "cmd"] = .ok #["--", "cmd"]
+
+@[extern "lu_exec_nice"] private opaque execNice (shifted : UInt32) (args : @& Array String) : IO Unit
+@[extern "lu_exec_setsid"] private opaque execSetsid
+    (forceFork : Bool) (args : @& Array String) : IO Unit
+@[extern "lu_exec_setpgid"] private opaque execSetpgid
+    (foreground : Bool) (args : @& Array String) : IO Unit
+@[extern "lu_exec_nohup"] private opaque execNohup (args : @& Array String) : IO Unit
+@[extern "lu_exec_chroot"] private opaque execChroot (dir : @& String) (args : @& Array String) : IO Unit
+
+def launch (request : Launch) (args : List String) : IO Unit := do
+  let cmd ← IO.ofExcept (request.argv args)
+  match request with
+  | .nice shifted => execNice shifted cmd
+  | .setsid forceFork => execSetsid forceFork cmd
+  | .setpgid foreground => execSetpgid foreground cmd
+  | .nohup => execNohup cmd
+  | .chroot dir => execChroot dir cmd
 
 @[extern "lu_blockdev"] opaque deviceQuery (query dev : @& String) : IO String
 @[extern "lu_mount_op"] opaque mountOp (op path : @& String) : IO Unit

@@ -54,12 +54,10 @@ def parse (args : List String) : Except String (UInt32 × List UInt32) := do
 
 end Renice
 
-@[extern "lu_renice_get_priority"] private opaque reniceGetPriority (pid : UInt32) : IO String
-
 private def reniceProcess (pid shifted : UInt32) : IO Unit := do
   let target := s!"{pid} (process ID)"
-  let readPriority : IO String := do
-    try reniceGetPriority pid
+  let readPriority : IO Int := do
+    try getPriority pid
     catch e => invalid s!"failed to get priority for {target}: {describeError e}"
   let old ← readPriority
   try setPriority pid shifted
