@@ -66,11 +66,8 @@ private def moveOne (prog : String) (src target : FilePath)
       if let .alreadyExists .. := e then return exitOk
     else if let .unsupportedOperation 18 _ := e then
       -- EXDEV: the copy fallback opens its destination for overwriting.
-      let code ← copyRecursive prog src target
+      let code ← copyRecursive prog src target (attrs := { verbose := verbose })
       if code != exitOk then return exitFail
-      if verbose then
-        let unicode ← unicodeLocale
-        IO.println s!"copied {shellQuotePath src.toString unicode} -> {shellQuotePath target.toString unicode}"
       return ← removeRecursive prog false false verbose src
     reportError prog s!"cannot move '{src}' to '{target}': {describeError e}"
     return exitFail

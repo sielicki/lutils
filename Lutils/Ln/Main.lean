@@ -1,4 +1,5 @@
 import Lutils.Shared.Link
+import Lutils.Shared.PathQuote
 import Lutils.Shared.Destination
 import Lutils.Realpath.Main
 
@@ -17,9 +18,6 @@ private structure LnOptions where
   noDereference : Bool := false
   logical : Bool := false
   verbose : Bool := false
-
-private def quoteLnPath (path : String) : String :=
-  "'" ++ path.replace "'" "'\\''" ++ "'"
 
 /-- Stage forced replacements beside the destination. A missing hard-link
 source or an unsuccessful rename must leave the original entry in place. -/
@@ -59,13 +57,15 @@ private def linkOne (prog : String) (opts : LnOptions) (src dst : FilePath) : IO
       match ← (IO.FS.realPath src).toBaseIO with
       | .ok path => target := path
       | .error e =>
-          reportError prog s!"failed to access {quoteLnPath src.toString}: {describeError e}"
+          let source := shellQuotePath src.toString (← unicodeLocale)
+          reportError prog s!"failed to access {source}: {describeError e}"
           return exitFail
     createLnEntry opts target dst
     if opts.verbose then
       let arrow := if opts.symbolic then "->" else "=>"
       let display := if opts.relative then target else src
-      IO.println s!"{quoteLnPath dst.toString} {arrow} {quoteLnPath display.toString}"
+      let unicode ← unicodeLocale
+      IO.println s!"{shellQuotePath dst.toString unicode} {arrow} {shellQuotePath display.toString unicode}"
     return exitOk
   catch e =>
     reportFileError prog dst.toString e

@@ -1,6 +1,7 @@
 /- Shared copy operations. -/
 import Lutils.Shared.Common
 import Lutils.Shared.Path
+import Lutils.Shared.PathQuote
 import Lutils.Shared.Remove
 import Std.Data.HashMap
 
@@ -91,6 +92,7 @@ structure CopyAttributes where
   timestamps : Bool := false
   hardLinks : Option (IO.Ref (Std.HashMap String FilePath)) := none
   cloneAuto : Bool := false
+  verbose : Bool := false
 
 private opaque CopyStatImpl : NonemptyType.{0}
 private def CopyStat := CopyStatImpl.type
@@ -121,9 +123,20 @@ private instance : Nonempty CopyStat := CopyStatImpl.property
 @[extern "lu_mv_same_file"] private opaque sameLinkEntry
     (src dst : @& String) (followSource : Bool) : IO Bool
 
+private def reportCopy (prog : String) (src dst : FilePath) (dir : Bool := false) : IO Unit := do
+  let unicode ← unicodeLocale
+  let target := shellQuotePath dst.toString unicode
+  if prog == "mv" && dir then
+    IO.println s!"created directory {target}"
+  else
+    let action := if prog == "mv" then "copied " else ""
+    IO.println s!"{action}{shellQuotePath src.toString unicode} -> {target}"
+
 private def copyLinkEntry (prog : String) (src dst : FilePath) (source : IO.FS.Metadata)
-    (policy : CopyPolicy) (update : Bool) (create : FilePath → IO Bool) : IO UInt32 := do
-  if ← create dst then return exitOk
+    (policy : CopyPolicy) (update verbose : Bool) (create : FilePath → IO Bool) : IO UInt32 := do
+  if ← create dst then
+    if verbose then reportCopy prog src dst
+    return exitOk
   if policy == .noClobber then return exitOk
   let dest ← dst.symlinkMetadata
   -- Never replace the source entry or its regular-file referent.
@@ -142,6 +155,7 @@ private def copyLinkEntry (prog : String) (src dst : FilePath) (source : IO.FS.M
   catch e =>
     IO.FS.removeFile tmp
     throw e
+  if verbose then reportCopy prog src dst
   return exitOk
 
 /-- Archive aliases link to a prior destination. Only -l links to the source. -/
@@ -163,7 +177,7 @@ private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
   let key ← if attrs.hardLinks.isSome then copyKey source else pure ""
   if let some table := attrs.hardLinks then
     if let some prior := (← table.get)[key]? then
-      return ← copyLinkEntry prog src dst (← src.metadata) policy update (linkToPrior prior)
+      return ← copyLinkEntry prog src dst (← src.metadata) policy update attrs.verbose (linkToPrior prior)
   let opened ← createCopyFile input dst.toString
   let output ← match opened with
     | some handle => pure handle
@@ -191,6 +205,7 @@ private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
       output.write chunk
     output.flush
   finishCopyFile source output opened.isSome attrs.mode attrs.owner attrs.timestamps
+  if attrs.verbose then reportCopy prog src dst
   if !key.isEmpty then
     if let some table := attrs.hardLinks then
       let dest ← IO.FS.realPath dst
@@ -212,7 +227,7 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
         if md.type == .symlink && links != .reject then
           let source ← copyStatPath src.toString false
           let target := (← copyLinkBytes src.toString).push 0
-          return ← copyLinkEntry prog src dst md policy update fun path => do
+          return ← copyLinkEntry prog src dst md policy update attrs.verbose fun path => do
             unless ← createCopyLink target path.toString do return false
             finishCopyLink source path.toString attrs.owner attrs.timestamps
             return true
@@ -220,7 +235,7 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
           -- A source link shares metadata. Applying copy attributes here would
           -- change the caller's original file.
           let prior ← if follow then IO.FS.realPath src else pure src
-          return ← copyLinkEntry prog src dst md policy update (linkToPrior prior)
+          return ← copyLinkEntry prog src dst md policy update attrs.verbose (linkToPrior prior)
         if md.type == .dir && !recursive then
           reportError prog s!"-r not specified; omitting directory '{src}'"
           return exitFail
@@ -255,6 +270,7 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
                 createCopyDir dst.toString 0o700 false
                 pure true
             | .error e => throw e
+          if created && attrs.verbose then reportCopy prog src dst true
           let mut status := exitOk
           for entry in ← src.readDir do
             let code ← copyRecursive prog entry.path (dst / entry.fileName)

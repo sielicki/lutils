@@ -67,3 +67,17 @@ CASES += [
          files=(("src/file", b"contents"),), hardlinks=(("src/alias", "src/file"),),
          modes=(("src/file", 0o444),)),
 ]
+
+CASES += [
+    Case("gnu", "cp", "verbose-beam-release", ("-vHrt", "out", "release"),
+         dirs=("out",), files=(("build/beam", b"executable"),),
+         links=(("release", "build"),)),
+    Case("gnu", "cp", "verbose-archive",
+         ("--archive", "--verbose", "--target-directory=out", "input", "alias"),
+         files=(("input", b"payload"),), dirs=("out",), links=(("alias", "input"),)),
+    Case("gnu", "cp", "verbose-merge", ("-vRT", "src", "dest"),
+         files=(("src/new", b"one"), ("dest/old", b"two"))),
+    Case("gnu", "cp", "verbose-update-skip", ("-vu", "src", "dst"),
+         files=(("src", b"source"), ("dst", b"current")),
+         mtimes_ns=(("src", STAMP), ("dst", STAMP + 1_000_000_000))),
+]
