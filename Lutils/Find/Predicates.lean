@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Filesystem
 import Lutils.Shared.Path
 
 namespace Lutils.Find
@@ -26,7 +27,6 @@ def targetMetadata (path : FilePath) : IO IO.FS.Metadata := do
 
 @[extern "lu_find_glob"] private opaque glob (pattern path : @& String)
     (insensitive : Bool) : IO Bool
-@[extern "lu_readlink"] private opaque linkBytes (path : @& String) : IO ByteArray
 
 private opaque RegexImpl : NonemptyType.{0}
 private def Regex := RegexImpl.type
@@ -65,7 +65,7 @@ def patternTest (op raw : String) (extended : Bool) : IO Test := do
   if op.endsWith "lname" then
     return fun e => do
       if e.md.type != .symlink then return false
-      let some target := String.fromUTF8? (← linkBytes e.path.toString)
+      let some target := String.fromUTF8? (← Filesystem.readLinkBytes e.path.toString)
         | throw (IO.userError "expected UTF-8 link target")
       glob raw target insensitive
   if op.endsWith "regex" then

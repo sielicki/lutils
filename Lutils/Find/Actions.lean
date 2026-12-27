@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Find.Predicates
+import Lutils.Shared.Filesystem
 
 namespace Lutils.Find
 
@@ -67,7 +68,6 @@ def printTest (term : String) : Test := fun e => do
 
 @[extern "lu_find_listing"] private opaque listingFields (path : @& String)
     (follow : Bool) : IO (Array String)
-@[extern "lu_readlink"] private opaque listingTarget (path : @& String) : IO ByteArray
 
 private def listingName (bytes : ByteArray) : String := Id.run do
   let mut out := ""
@@ -107,7 +107,7 @@ def listingTest : IO Test := do
     widths.set sizes
     out := out ++ listingName name.toUTF8
     if e.md.type == .symlink then
-      out := out ++ " -> " ++ listingName (← listingTarget name)
+      out := out ++ " -> " ++ listingName (← Filesystem.readLinkBytes name)
     putStr (out ++ "\n")
     return true
 

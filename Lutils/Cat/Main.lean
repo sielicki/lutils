@@ -31,8 +31,11 @@ private structure CatState where
   prevBlank : Bool := false
   pendingCR : Bool := false
 
-@[extern "lu_cat_check_input"] private opaque checkCatInput
-    (handle : @& Option IO.FS.Handle) : IO Unit
+@[extern "lu_cat_feeds_output"] private opaque feedsOutput
+    (handle : @& Option IO.FS.Handle) : IO Bool
+
+private def checkCatInput (handle : Option IO.FS.Handle) : IO Unit := do
+  if ← feedsOutput handle then throw (IO.userError "input file is output file")
 
 /-- Check the same open file we will read, even if its path is replaced. -/
 private def catOpen (path : String) : IO IO.FS.Stream := do

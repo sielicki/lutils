@@ -1,11 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Filesystem
 import Lutils.Shared.TextApplet
 import Lutils.Shared.BaseEncoding
 
 namespace Lutils
-
-@[extern "lu_permission_bits"] private opaque sourceMode (path : @& String) : IO UInt32
-@[extern "lu_current_umask"] private opaque currentMask : IO UInt32
 
 private def uuDigit (value : Nat) : UInt8 :=
   let digit := value % 64
@@ -32,10 +30,10 @@ def runUuencode : Applet := TextApplet.run "uuencode [-m] [FILE] STORED_NAME" fu
   if name.isEmpty || name.contains '\n' || name.contains '\r' then
     throw (IO.userError "invalid stored name")
   let mode ← if file == "-" then do
-      let mask ← currentMask
+      let mask ← Filesystem.currentMask
       pure (0o666 &&& (~~~mask))
     else do
-      pure ((← sourceMode file) &&& 0o777)
+      pure ((← Filesystem.fileMode file) &&& 0o777)
   let input ← if file == "-" then IO.getStdin
     else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk file .read
   let base64 := opts.has "-m"

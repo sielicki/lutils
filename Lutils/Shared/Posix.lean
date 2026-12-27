@@ -2,6 +2,7 @@
 import Batteries.Data.Except
 import Lutils.Shared.Accounts
 import Lutils.Shared.Common
+import Lutils.Shared.Owner
 import Lutils.Shared.ProofGuard
 
 namespace Lutils.Posix
@@ -23,7 +24,6 @@ def fieldCommand (name : String) (field : IdentityField) : Applet :=
     if !args.isEmpty then invalid "unexpected operand"
     IO.println (← identity field)
 
-@[extern "lu_chown"] opaque setOwner (path user group : @& String) : IO Unit
 @[extern "lu_chmod"] opaque setMode (path : @& String) (mode : UInt32) : IO Unit
 @[extern "lu_fifo"] opaque makeFifo (path : @& String) : IO Unit
 
@@ -35,7 +35,6 @@ def forPaths (args : List String) (act : String → IO Unit) : IO Unit := do
     try act path
     catch e => invalid s!"{path}: {describeError e}"
 
-@[extern "lu_statvfs"] opaque fsInfo (path : @& String) : IO String
 @[extern "lu_sync_all"] opaque syncAll : IO Unit
 @[extern "lu_fsync"] opaque syncFile (path : @& String) : IO Unit
 

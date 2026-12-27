@@ -27,7 +27,7 @@ def reportRemoved (verbose isDir : Bool) (path : FilePath) : IO Unit := do
   if verbose then
     IO.println (if isDir then s!"removed directory '{path}'" else s!"removed '{path}'")
 
-@[extern "lu_rm_check_directory"] private opaque checkDirectory (path : @& String) : IO Unit
+@[extern "lu_is_root_directory"] private opaque isRootDirectory (path : @& String) : IO Bool
 
 partial def removeRecursive (prog : String) (force interactive verbose : Bool)
     (path : FilePath) : IO UInt32 := do
@@ -43,7 +43,8 @@ partial def removeRecursive (prog : String) (force interactive verbose : Bool)
           if !(← confirmIf interactive s!"{prog}: descend into directory '{path}'? ") then
             return exitOk
           -- A bind mount of the root can occur anywhere in the tree.
-          checkDirectory (stripTrailingSlashes path.toString)
+          if ← isRootDirectory (stripTrailingSlashes path.toString) then
+            throw (IO.userError "refusing to remove the root directory")
           let mut status := exitOk
           for entry in ← path.readDir do
             let code ← removeRecursive prog force interactive verbose entry.path
