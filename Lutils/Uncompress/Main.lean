@@ -59,6 +59,9 @@ private def uncompressBytes (input : ByteArray) : IO ByteArray := do
     if previous < here && next < 2 ^ limit then
       entries := entries.push (previous, here - previous + 1)
     previous := here
+  -- A final partial byte can contain padding, but an unfinished code
+  -- with at least eight bits left indicates a truncated stream.
+  if input.size * 8 > pos + 7 then throw (IO.userError "truncated compress code")
   return out
 
 def runUncompress : Applet := TextApplet.run "uncompress [-c FILE...]" fun args => do

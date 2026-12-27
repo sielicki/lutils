@@ -6,7 +6,7 @@ import tempfile
 
 
 command = [sys.argv[1], "uncompress"]
-for bad in (b"", b"not .Z", b"\x1f\x9d\x98", b"\x1f\x9d\x90\xff\x01"):
+for bad in (b"", b"not .Z", b"\x1f\x9d\x90\x41", b"\x1f\x9d\x98", b"\x1f\x9d\x90\xff\x01"):
     result = subprocess.run(command, input=bad, capture_output=True, timeout=5)
     assert result.returncode and result.stderr and not result.stdout, result
 
