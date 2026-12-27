@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Common
 import Lutils.Shared.CopyFile
+import Lutils.Shared.Xattr
 
 namespace Lutils.Compression
 
@@ -35,10 +36,19 @@ private def readSource (path : String) (source : FileStat.Snapshot) (fd : UInt32
     throw (IO.userError s!"{path}: file changed while reading")
   return bytes
 
+-- With an extended ACL, the group mode bits represent the mask. Copy the
+-- source ACL or clear any inherited one before restoring those bits.
+private def copyAccess (input output : UInt32) : IO Unit := do
+  if System.Platform.isLinux then
+    let key := "system.posix_acl_access"
+    let acl ← Xattr.read? s!"/proc/self/fd/{input}" key false
+    let dest := s!"/proc/self/fd/{output}"
+    if acl != (← Xattr.read? dest key false) then Xattr.write dest key acl false
+
 -- Create privately beside the destination. Publish only a closed, complete file.
 -- A hard link cannot replace another entry, including a dangling symlink.
-private def publish (dest : System.FilePath) (bytes : ByteArray) (source : CopyFile.Stat) :
-    IO FileStat.Snapshot := do
+private def publish (dest : System.FilePath) (bytes : ByteArray)
+    (input : UInt32) (source : CopyFile.Stat) : IO FileStat.Snapshot := do
   let suffix := hexEncode (← IO.getRandomBytes 16)
   let temp := dest.parent.getD "." / s!".lutils-filter-{suffix}"
   let identity ← IO.mkRef (none : Option FileStat)
@@ -48,14 +58,15 @@ private def publish (dest : System.FilePath) (bytes : ByteArray) (source : CopyF
       identity.set (some (← FileStat.fstat output).info)
       CopyFile.writeChunk output bytes
       source.applyOwner (.inl output)
-      source.applyTimes (.inl output)
-      -- A new byte stream must never inherit set-ID bits.
-      CopyFile.setMode output (source.mode &&& 0o777).toUInt32
       let written ← FileStat.fstat output
       if written.info.uid != source.uid || written.info.gid != source.gid ||
           written.info.size != (bytes.size : Int) then
         throw (IO.userError s!"{dest}: output size or ownership changed")
-      return written
+      source.applyTimes (.inl output)
+      copyAccess input output
+      -- A new byte stream must never inherit set-ID bits.
+      CopyFile.setMode output (source.mode &&& 0o777).toUInt32
+      FileStat.fstat output
     checkPath temp.toString target
     IO.FS.hardLink temp dest
     return target
@@ -75,7 +86,7 @@ def filterFile (path dest : String) (keep : Bool)
     let bytes ← readSource path source fd
     let output ← IO.ofExcept (transform bytes)
     checkPath path source
-    publish dest output attrs
+    publish dest output fd attrs
   checkPath dest target
   unless keep do
     checkPath path source

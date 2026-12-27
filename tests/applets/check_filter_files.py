@@ -7,6 +7,7 @@ from pathlib import Path
 import resource
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,13 @@ def run(*args, status=0, **kwargs):
 def metadata(path):
     st = path.stat()
     return stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid, st.st_atime_ns, st.st_mtime_ns
+
+
+def read_acl(uid):
+    # The group bits are a mask for a named user. The owning group has no access.
+    unused = 0xFFFFFFFF
+    entries = [(1, 6, unused), (2, 4, uid), (4, 0, unused), (16, 4, unused), (32, 0, unused)]
+    return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *entry) for entry in entries)
 
 
 data = bytes(range(256)) * 32
@@ -88,3 +96,17 @@ for encoder, decoder, suffix, decompress in [
         os.mkfifo(alias)
         run(encoder, alias, status=1)
         assert alias.is_fifo() and not alias.with_suffix(suffix).exists()
+        alias.unlink()
+
+        if sys.platform.startswith("linux"):
+            access = "system.posix_acl_access"
+            os.setxattr(root, "system.posix_acl_default", read_acl(12345))
+            run(encoder, "-k", src)
+            assert access not in os.listxattr(packed)
+            packed.unlink()
+            os.setxattr(src, access, read_acl(23456))
+            run(encoder, src)
+            assert os.getxattr(packed, access) == read_acl(23456)
+            run(decoder, packed)
+            assert os.getxattr(src, access) == read_acl(23456)
+            assert src.read_bytes() == data
