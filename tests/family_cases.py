@@ -69,6 +69,18 @@ def family_cases() -> list[Case]:
     add("find", "delete-broken-symlink", [".", "-xtype", "l", "-delete"],
         files=tree, links=[("good", "a.txt"), ("broken", "missing")])
     add("find", "delete-bottom-up", ["sub", "-delete"], files=tree)
+    add("find", "follow-root-only", ["-H", "alias", "-type", "f", "-iname", "*.ppd",
+        "-print0"], files=[("tree/printer.PPD", b"x"), ("elsewhere/other.ppd", b"")],
+        links=[("alias", "tree"), ("tree/extra", "../elsewhere")])
+    add("find", "delete-external-links", ["vendor", "-type", "l", "-lname",
+        "/private/var/tmp/*", "-delete"],
+        links=[("vendor/tmp", "/private/var/tmp/package"), ("vendor/keep", "../src")])
+    add("find", "ignore-case-link", [".", "-ilname", "*/external/*"],
+        links=[("ref", "../External/package")])
+    add("find", "nonzero", [".", "-iname", "*.exe", "!", "-size", "0", "-print0"],
+        files=[("tool.exe", b"x"), ("empty.exe", b"")])
+    add("find", "rounded-size", [".", "-type", "f", "-size", "+1k", "-size", "-2M"],
+        files=[("first", b"x" * 1024), ("second", b"y" * 1025)])
 
     # Xargs: token grouping, NUL separators, replacement, and empty input.
     add("xargs", "groups-of-two", ["-n", "2", "printf", "<%s,%s>\\n"],

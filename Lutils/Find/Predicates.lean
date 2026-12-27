@@ -25,6 +25,7 @@ def targetMetadata (path : FilePath) : IO IO.FS.Metadata := do
 
 @[extern "lu_find_glob"] private opaque glob (pattern path : @& String)
     (insensitive : Bool) : IO Bool
+@[extern "lu_readlink"] private opaque linkBytes (path : @& String) : IO ByteArray
 
 private opaque RegexImpl : NonemptyType.{0}
 private def Regex := RegexImpl.type
@@ -60,6 +61,12 @@ private def emacsPattern (raw : String) : String := Id.run do
 
 def patternTest (op raw : String) (extended : Bool) : IO Test := do
   let insensitive := op.startsWith "-i"
+  if op.endsWith "lname" then
+    return fun e => do
+      if e.md.type != .symlink then return false
+      let some target := String.fromUTF8? (← linkBytes e.path.toString)
+        | throw (IO.userError "expected UTF-8 link target")
+      glob raw target insensitive
   if op.endsWith "regex" then
     let regex ← compile (if extended then raw else emacsPattern raw) insensitive
     return fun e => matchPath regex e.path.toString
@@ -81,6 +88,27 @@ def kindTest (raw : String) (alternate : Bool) : IO Test := do
 def emptyTest : Test := fun e => do
   if e.md.type == .dir then return (← e.path.readDir).isEmpty
   return e.md.type == .file && e.md.byteSize == 0
+
+/-- Sizes round up to whole units before the comparison. -/
+def sizeTest (raw : String) : IO Test := do
+  let larger := raw.startsWith "+"
+  let smaller := raw.startsWith "-"
+  let digits := if larger || smaller then (raw.drop 1).copy else raw
+  let (number, suffix) := digits.toList.span Char.isDigit
+  let some amount := (String.ofList number).toNat? | throw (IO.userError "expected a size")
+  let scale ← match suffix with
+    | [] | ['b'] => pure 512
+    | ['c'] => pure 1
+    | ['w'] => pure 2
+    | ['k'] => pure 1024
+    | ['M'] => pure 1048576
+    | ['G'] => pure 1073741824
+    | _ => throw (IO.userError "unknown size unit")
+  return fun e => do
+    let blocks := (e.md.byteSize.toNat + scale - 1) / scale
+    if larger then return blocks > amount
+    if smaller then return blocks < amount
+    return blocks == amount
 
 def accessTest (op : String) : Test := fun e =>
   accessible e.path.toString (if op == "-readable" then 4 else if op == "-writable" then 2 else 1)

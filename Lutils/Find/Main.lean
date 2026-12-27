@@ -8,6 +8,7 @@ private structure Options where
   minDepth : Nat := 0
   maxDepth : Option Nat := none
   follow : Bool := false
+  followRoots : Bool := false
   postorder : Bool := false
   deletes : Bool := false
   prunes : Bool := false
@@ -57,11 +58,12 @@ private def primary (plan : Plan) (op : String) (args : List String) :
         throw (IO.userError "unsupported regex type")
       plan.options.modify fun o => { o with extended := raw != "emacs" }
       return (always, rest)
-    | "-name" | "-iname" | "-path" | "-ipath" | "-wholename" | "-iwholename"
+    | "-name" | "-iname" | "-lname" | "-ilname" | "-path" | "-ipath" | "-wholename" | "-iwholename"
     | "-regex" | "-iregex" => return (← patternTest op raw opts.extended, rest)
     | "-type" | "-xtype" => return (← kindTest raw (op == "-xtype"), rest)
     | "-perm" => return (← permTest raw, rest)
-    | "-newer" => return (← newerTest raw opts.follow, rest)
+    | "-size" => return (← sizeTest raw, rest)
+    | "-newer" => return (← newerTest raw (opts.follow || opts.followRoots), rest)
     | "-printf" => return (← formatTest raw, rest)
     | _ => throw (IO.userError s!"unsupported find expression {op}")
 
@@ -103,7 +105,8 @@ are both searched. Keep the original paths for predicates and output. -/
 private partial def walk (prog root : String) (opts : Options) (test : Test)
     (path : FilePath) (depth : Nat) (ancestors : List FilePath) : IO UInt32 := do
   try
-    let md ← if opts.follow then targetMetadata path else path.symlinkMetadata
+    let follow := opts.follow || (depth == 0 && opts.followRoots)
+    let md ← if follow then targetMetadata path else path.symlinkMetadata
     let mut stack := ancestors
     if opts.follow && md.type == .dir then
       let resolved ← IO.FS.realPath path
@@ -112,7 +115,7 @@ private partial def walk (prog root : String) (opts : Options) (test : Test)
         return exitFail
       stack := resolved :: ancestors
     let prune ← IO.mkRef false
-    let entry : Entry := { root, path, md, follow := opts.follow, depth, prune }
+    let entry : Entry := { root, path, md, follow, depth, prune }
     let visit : IO Unit := do
       if depth >= opts.minDepth then
         let matched ← test entry
@@ -135,16 +138,17 @@ private partial def walk (prog root : String) (opts : Options) (test : Test)
     return exitFail
 
 def run : Applet := fun prog args => do
-  let usage := "find [-P|-L] [PATH...] [EXPRESSION]"
+  let usage := "find [-P|-H|-L] [PATH...] [EXPRESSION]"
   if let some code ← handleMetaFlags prog usage (args.take 1) then return code
-  let (flags, operands) := args.span (fun arg => arg == "-P" || arg == "-L")
+  let (flags, operands) := args.span (fun arg => ["-P", "-H", "-L"].contains arg)
   let follow := flags.getLast? == some "-L"
+  let followRoots := flags.getLast? == some "-H"
   let (roots, tokens) := operands.span fun s =>
     (!s.startsWith "-" || s == "-") && s != "!" && s != "("
   let roots := if roots.isEmpty then ["."] else roots
   try
     let plan : Plan := {
-      options := ← IO.mkRef ({ follow } : Options)
+      options := ← IO.mkRef ({ follow, followRoots } : Options)
       failed := ← IO.mkRef false
       pending := ← IO.mkRef []
     }
