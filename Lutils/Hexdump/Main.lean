@@ -16,7 +16,8 @@ def runHexdump : Applet := TextApplet.run hexdumpUsage fun args => do
   let style := if opts.has "-C" || opts.has "--canonical" then Dump.Style.canonical
                else if opts.has "-b" || opts.has "--one-byte-octal" then .octBytes
                else .hexWords
-  Dump.display opts.operands style .hex (opts.has "-v" || opts.has "--no-squeezing")
+  let address := Dump.Address.hex (if style == .canonical then 8 else 7)
+  Dump.display opts.operands style address (opts.has "-v" || opts.has "--no-squeezing")
   return exitOk
 
 /-- Multicall registration for `hexdump`. -/
