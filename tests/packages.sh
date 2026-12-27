@@ -18,6 +18,9 @@ test "$(dpkg-deb -f "$deb" Package)" = lutils
 test "$(dpkg-deb -f "$deb" Architecture)" = "$deb_arch"
 test "$(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}' "$rpm_file")" = "lutils $version $(uname -m)"
 test -z "$(rpm -qp --scripts "$rpm_file")"
+dpkg-deb -f "$deb" Depends
+rpm -qp --requires "$rpm_file"
+readelf -dW "$@" | awk '/\(NEEDED\)/ {print $NF}' | sort -u
 dpkg-deb --fsys-tarfile "$deb" | tar --numeric-owner -tvf - | awk '$2 != "0/0" {print; exit 1}'
 rpm -qp --qf '[%{FILEUSERNAME}:%{FILEGROUPNAME}\n]' "$rpm_file" | awk '$0 != "root:root" {print; exit 1}'
 
@@ -34,7 +37,8 @@ for fmt in deb rpm; do
     sed "s|^|$prefix/|" "$work/expected" | diff -u - "$work/actual"
     for file in "$@"; do
         target="$root/$prefix/${file##*/}"
-        test -f "$target" && test ! -L "$target" || exit 1
+        test -f "$target"
+        test ! -L "$target"
         test "$(stat -c %a "$target")" = 755
         cmp "$file" "$target"
     done
