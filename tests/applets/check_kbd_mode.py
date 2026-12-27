@@ -23,9 +23,11 @@ int ioctl(int fd, unsigned long request, ...) {
     }
     int flags = fcntl(fd, F_GETFL);
     if ((flags & O_ACCMODE) != O_RDONLY || !(flags & O_NONBLOCK)) _Exit(91);
+    const char *mode = getenv("TEST_KEYBOARD_MODE");
+    if (!mode) _Exit(92);
     va_list args;
     va_start(args, request);
-    *va_arg(args, int *) = atoi(getenv("TEST_KEYBOARD_MODE"));
+    *va_arg(args, int *) = atoi(mode);
     va_end(args);
     return 0;
 }
@@ -45,7 +47,9 @@ with tempfile.TemporaryDirectory() as tmp:
         p = subprocess.run(cmd, env=env, capture_output=True, timeout=5)
         expected = f"The keyboard is in {mode} mode\n".encode()
         assert (p.returncode, p.stdout, p.stderr) == (0, expected, b""), p
-    for flag in ["-a", "-k", "-s", "-u"]:
-        p = subprocess.run([*cmd, flag], env=env, capture_output=True, timeout=5)
+    # Invalid requests must fail before issuing even a read-only ioctl.
+    del env["TEST_KEYBOARD_MODE"]
+    for invalid in [["-a"], ["-k"], ["-s"], ["-u"], ["-C"], ["extra"], ["--", "-u"]]:
+        p = subprocess.run([*cmd, *invalid], env=env, capture_output=True, timeout=5)
         assert p.returncode == 1 and not p.stdout and p.stderr, p
     assert tty.read_bytes() == b"unchanged"
