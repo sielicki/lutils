@@ -12,6 +12,10 @@ case "$mode" in
         # Compile each translation unit once, preserving its relative path.
         if [ "$#" = 0 ]; then
             set -- commands/*.rsp
+            test -f LICENSE.unicode
+            test ! -d UnicodeBasic
+            test ! -d ir/UnicodeBasic
+            grep -Fxq 'ir/Lutils/Wc/ZeroWidth.o' commands/wc.rsp
             # A per-command C++ binding must stay out of unrelated links.
             for binding in readahead:Readahead time:Time pipe_progress:PipeProgress dnsdomainname:Dnsdomainname; do
                 grep -Fxq "native/commands/${binding#*:}.cpp.o" "commands/${binding%:*}.rsp"
@@ -72,6 +76,8 @@ case "$mode" in
         bin/sleep 0
         printf 'one two\n' > input
         test "$(bin/wc -w < input)" -eq 2
+        # One letter, a nonspacing mark, an enclosing mark, a joiner and a wide scalar.
+        test "$(printf 'e\314\201\342\203\235\342\200\215\347\225\214\n' | LC_ALL=C.UTF-8 bin/wc -L)" -eq 3
         bin/cat input > copy
         cmp input copy
         bin/tar -cf sample.tar input
