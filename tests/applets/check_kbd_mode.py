@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Emulate KDGKBMODE on an ordinary file. No real console is required."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+stub = """
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/kd.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <sys/ioctl.h>
+
+int ioctl(int fd, unsigned long request, ...) {
+    if (request == KDSKBMODE) _Exit(90);
+    if (request != KDGKBMODE) {
+        errno = ENOTTY;
+        return -1;
+    }
+    int flags = fcntl(fd, F_GETFL);
+    if ((flags & O_ACCMODE) != O_RDONLY || !(flags & O_NONBLOCK)) _Exit(91);
+    va_list args;
+    va_start(args, request);
+    *va_arg(args, int *) = atoi(getenv("TEST_KEYBOARD_MODE"));
+    va_end(args);
+    return 0;
+}
+"""
+
+with tempfile.TemporaryDirectory() as tmp:
+    library = Path(tmp, "keyboard.so")
+    subprocess.run(["cc", "-shared", "-fPIC", "-x", "c", "-", "-o", library],
+                   input=stub, text=True, check=True, timeout=15)
+    tty = Path(tmp, "tty")
+    tty.write_bytes(b"unchanged")
+    cmd = [sys.argv[1], "kbd_mode", "-C", tty]
+    env = {**os.environ, "LD_PRELOAD": str(library)}
+    for i, mode in enumerate(["raw (scancode)", "default (ASCII)", "mediumraw (keycode)",
+                              "Unicode (UTF-8)", "off", "unknown"]):
+        env["TEST_KEYBOARD_MODE"] = str(i)
+        p = subprocess.run(cmd, env=env, capture_output=True, timeout=5)
+        expected = f"The keyboard is in {mode} mode\n".encode()
+        assert (p.returncode, p.stdout, p.stderr) == (0, expected, b""), p
+    for flag in ["-a", "-k", "-s", "-u"]:
+        p = subprocess.run([*cmd, flag], env=env, capture_output=True, timeout=5)
+        assert p.returncode == 1 and not p.stdout and p.stderr, p
+    assert tty.read_bytes() == b"unchanged"
