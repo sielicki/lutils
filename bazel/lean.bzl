@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """One elaboration and C compilation per module, one link per executable."""
 
+load("@lean_index//:platform.bzl", "DARWIN")
+
 LeanInfo = provider(fields = ["imports", "objects"])
 
 _TOOLS = {
@@ -31,7 +33,7 @@ def _object(ctx, src, stem, headers = [], system = False):
         args.append("-falign-loops=64")
     env = {}
     if system:
-        # The release sysroot does not include the Linux kernel headers.
+        # These sources need the host's system headers.
         env = {"LEAN_CC": "/usr/bin/cc", "PATH": "/usr/bin:/bin"}
     _run(ctx, ctx.file._leanc, "LeanObject", args, depset([src] + headers), [obj], env)
     return obj
@@ -135,9 +137,9 @@ def main (args : List String) : IO UInt32 :=
     directory = "mutants/" + ctx.attr.variant if ctx.attr.variant else "bin"
     exe = ctx.actions.declare_file(directory + "/" + ctx.attr.command)
     objects = depset([main], transitive = [dep.objects])
-    _run(ctx, ctx.file._leanc, "LeanLink", [
-        "-o", exe.path, "-Wl,--gc-sections", "-Wl,-s",
-    ] + [obj.path for obj in objects.to_list()], objects, [exe])
+    flags = ["-Wl,-dead_strip"] if DARWIN else ["-Wl,--gc-sections", "-Wl,-s"]
+    _run(ctx, ctx.file._leanc, "LeanLink", ["-o", exe.path] + flags +
+         [obj.path for obj in objects.to_list()], objects, [exe])
     result = [DefaultInfo(executable = exe)]
     if not ctx.attr.variant:
         result.append(_c_sources(ctx, c, ctx.attr.module[OutputGroupInfo].c_sources))
