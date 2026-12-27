@@ -63,7 +63,7 @@ theorem parseArgs_cons_flag (flag : String) (args flags values : List String)
   have go (acc : Args) (rest : List String) :
       parseArgs.go flags values (record acc) rest = record <$> parseArgs.go flags values acc rest := by
     fun_induction parseArgs.go flags values acc rest <;>
-      rw [parseArgs.go.eq_def] <;> simp_all [record] <;> split <;> grind
+      rw [parseArgs.go.eq_def] <;> simp_all [record] <;> split <;> simp_all
   unfold parseArgs
   rw [parseArgs.go.eq_def]
   simp [hterm, hflag]
