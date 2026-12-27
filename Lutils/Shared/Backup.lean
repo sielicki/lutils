@@ -81,9 +81,18 @@ private def numberedPath (target : FilePath) (fallback : Option String) : IO (Fi
 @[extern "lu_mv_same_file"] private opaque sameEntry
     (src dst : @& String) (followSource : Bool) : IO Bool
 
+/-- A symbolic link can refer to a missing file. Protect both the named
+entry and its referent when the backup would replace either one. -/
+private def aliases (source path : FilePath) : IO Bool := do
+  if ← sameEntry source.toString path.toString true then return true
+  if let .ok metadata ← source.symlinkMetadata.toBaseIO then
+    if metadata.type == .symlink then return ← sameEntry source.toString path.toString false
+  return false
+
 /-- Rename the existing entry itself, including dangling symlinks. Never
 replace a numbered backup or overwrite a source through a directory alias. -/
-def moveAside (backup : Backup) (src dst : FilePath) : IO (Option FilePath) := do
+def moveAside (backup : Backup) (src dst : FilePath) (linkTarget : Option FilePath := none) :
+    IO (Option FilePath) := do
   unless backup.enabled do return none
   match ← dst.symlinkMetadata.toBaseIO with
   | .error (.noFileOrDirectory ..) => return none
@@ -102,10 +111,11 @@ def moveAside (backup : Backup) (src dst : FilePath) : IO (Option FilePath) := d
     | .error (.noFileOrDirectory ..) => IO.FS.renameIfNew target path
     | .error e => throw e
     | .ok _ =>
-        match ← (sameEntry src.toString path.toString false).toBaseIO with
-        | .ok true => throw (IO.userError s!"backup '{path}' would overwrite source '{src}'")
-        | .error (.noFileOrDirectory ..) | .ok false => pure ()
-        | .error e => throw e
+        if ← aliases src path then
+          throw (IO.userError s!"backup '{path}' would overwrite source '{src}'")
+        if let some ref := linkTarget then
+          if ref != src && (← aliases ref path) then
+            throw (IO.userError s!"backup '{path}' would overwrite link target '{ref}'")
         -- A rename between hard links to the same inode is a no-op.
         if ← sameEntry target.toString path.toString false then IO.FS.removeFile target
         else IO.FS.rename target path
