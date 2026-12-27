@@ -126,9 +126,9 @@ where
 
 /-- File filters are anchored shell globs, independently of the syntax
 chosen for matching input records. -/
-def grepCompileGlob (pattern : String) : GrepRegex := Id.run do
+def grepCompileGlobBytes (pattern : ByteArray) : GrepRegex := Id.run do
   let mut pieces : List GrepPiece := []
-  let mut rest := pattern.toUTF8.toList
+  let mut rest := pattern.toList
   while !rest.isEmpty do
     match rest with
     | 42 :: tail =>
@@ -154,6 +154,9 @@ def grepCompileGlob (pattern : String) : GrepRegex := Id.run do
       rest := tail
     | [] => break
   return { startAnchor := true, endAnchor := true, pieces := pieces.reverse }
+
+def grepCompileGlob (pattern : String) : GrepRegex :=
+  grepCompileGlobBytes pattern.toUTF8
 
 /-- Every position reachable by repeatedly consuming one atom. -/
 def grepReachable (atom : GrepAtom) (line : ByteArray) (start : Nat) : List Nat := Id.run do

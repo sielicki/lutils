@@ -1,9 +1,5 @@
 cp/copy-to-dangling [C.UTF-8] stderr
 cp/copy-to-dangling [C] stderr
-head/verbose-nul [C.UTF-8] status,stderr
-head/verbose-nul [C] status,stderr
-tail/verbose-nul [C.UTF-8] status,stderr
-tail/verbose-nul [C] status,stderr
 truncate/no-create-dangling [C.UTF-8] status,stderr
 truncate/no-create-dangling [C] status,stderr
 truncate/no-create-directory [C.UTF-8] stderr

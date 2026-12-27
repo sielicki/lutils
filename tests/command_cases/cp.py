@@ -5,6 +5,8 @@ from command_cases import coreutils
 from corpus import Case
 
 CASES = [
+    *coreutils("cp", "short-final-read", ("src", "dst"),
+               files=(("src", bytes(range(256)) * 256 + b"\x00"),)),
     *coreutils("cp", "target-dir-many", ("-t", "bin", "build/a", "build/b"),
                files=(("build/a", b"a"), ("build/b", b"b")), dirs=("bin",)),
     *coreutils("cp", "target-after-source", ("tool", "--target-directory=bin"),

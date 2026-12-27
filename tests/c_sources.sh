@@ -20,7 +20,7 @@ case "$mode" in
             for binding in readahead:Readahead time:Time dnsdomainname:Dnsdomainname; do
                 grep -Fxq "native/commands/${binding#*:}.cpp.o" "commands/${binding%:*}.rsp"
             done
-            for applet in pipe_progress awk; do
+            for applet in pipe_progress awk grep sed cp dd; do
                 grep -Fxq 'native/pipe_reader.cpp.o' "commands/$applet.rsp"
             done
             if grep -Fq -e 'native/commands/' -e 'native/pipe_reader.cpp.o' commands/cat.rsp; then
