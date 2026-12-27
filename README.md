@@ -735,7 +735,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `watchdog` | No | — |
 | BusyBox | `wc` | Yes | GNU/uutils corpus |
 | BusyBox | `wget` | No | — |
-| BusyBox | `which` | No | — |
+| BusyBox | `which` | Yes | Behavior cases |
 | BusyBox | `who` | Yes | Basic case |
 | BusyBox | `whoami` | Yes | Basic case |
 | BusyBox | `whois` | No | — |
