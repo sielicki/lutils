@@ -54,15 +54,19 @@ with tempfile.TemporaryDirectory() as directory:
         assert (root / "input").read_bytes() == b"unchanged\n"
         assert not (root / "input.bak").exists()
 
-# Both inputs must stop without waiting for the writer to close.
-for args, data in [(["-u", "1q;$p"], b"first\n"), (["-z", "q"], b"first\0")]:
+# Quit without waiting for the writer to close or finish another record.
+for args, data, expected in [
+    (["-u", "1q;$p"], b"first\n", b"first\n"),
+    (["-z", "q"], b"first\0", b"first\0"),
+    (["-u", "$!q"], b"first\ns", b"first\n"),
+]:
     with subprocess.Popen([*command, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as proc:
         try:
             proc.stdin.write(data)
             proc.stdin.flush()
             assert proc.wait(timeout=5) == 0, proc.stderr.read()
-            assert proc.stdout.read() == data and not proc.stderr.read()
+            assert proc.stdout.read() == expected and not proc.stderr.read()
         finally:
             if proc.poll() is None:
                 proc.kill()

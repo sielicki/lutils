@@ -436,6 +436,13 @@ private def sedAdvance (commands : Array SedCommand) (silent zero : Bool)
   let terminated := input.terminated || forceNl
   return (⟨number, state, !terminated⟩, sep ++ sedOutput zero output terminated, quit)
 
+/-- At a record boundary a single byte is enough to disprove `$`. Preserve it
+for the next cycle without blocking on the rest of the line. -/
+private def sedPeek (reader : DelimitedReader) : IO DelimitedReader := do
+  if reader.ended || reader.cursor < reader.buffer.size then return reader
+  let buffer ← reader.handle.read reader.chunkSize
+  return { reader with buffer, cursor := 0, ended := buffer.isEmpty }
+
 private abbrev SedResult := Except String (SedProgress × String × Bool)
 
 /-- Only defer a cycle that reached a last-record address. Keep its nonfinal
@@ -454,13 +461,15 @@ private def sedStream (opts : SedArgs) (commands : Array SedCommand) (silent : B
   for file in operandsOrStdin opts.files do
     let mut reader ← sedReader opts file
     repeat
-      let (next, some record) ← reader.next | break
-      reader := next
       if let some (_, result) := waiting then
+        reader ← sedPeek reader
+        if reader.ended then break
         let (after, quit) ← emit result
         if quit then return
         step := after
         waiting := none
+      let (next, some record) ← reader.next | break
+      reader := next
       let some text := String.fromUTF8? record.bytes | throw (IO.userError s!"{file}: invalid UTF-8")
       let current : SedInput := ⟨text, !reader.ended⟩
       let result := advance step current false
