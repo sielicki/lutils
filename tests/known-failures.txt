@@ -12,6 +12,14 @@ basic/w/baseline [C.UTF-8] stderr
 basic/w/baseline [C] stderr
 behavior/find/delete-matches [C.UTF-8] status,stderr,filesystem
 behavior/find/delete-matches [C] status,stderr,filesystem
+behavior/kill/alias [C.UTF-8] stdout
+behavior/kill/alias [C] stdout
+behavior/kill/lowercase [C.UTF-8] stdout
+behavior/kill/lowercase [C] stdout
+behavior/kill/name [C.UTF-8] stdout
+behavior/kill/name [C] stdout
+behavior/kill/sig-prefix [C.UTF-8] stdout
+behavior/kill/sig-prefix [C] stdout
 behavior/sed/in-place-edit [C.UTF-8] status,stderr,filesystem
 behavior/sed/in-place-edit [C] status,stderr,filesystem
 freebsd/seq/float-rounding [C] stdout
@@ -20,6 +28,10 @@ uutils/mkdir/existing-without-parents [C.UTF-8] stderr
 uutils/mkdir/existing-without-parents [C] stderr
 uutils/mkdir/parent-is-file [C.UTF-8] stderr
 uutils/mkdir/parent-is-file [C] stderr
+uutils/stat/multiline-format [C.UTF-8] stdout
+uutils/stat/multiline-format [C] stdout
+uutils/uname/duplicate-fields [C.UTF-8] status,stdout,stderr
+uutils/uname/duplicate-fields [C] status,stdout,stderr
 uutils/wc/unicode-character-count [C] stdout
 uutils/wc/unicode-display-width [C] stdout
 uutils/wc/unicode-word-separator [C] stdout

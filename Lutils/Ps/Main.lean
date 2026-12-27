@@ -18,13 +18,15 @@ def runPs : Applet := linuxApplet "ps [-e|-A|-p PID[,PID...]] [-o pid=|ppid=|com
   let mut found := false
   if format.isEmpty then IO.println processHeader
   for row in ← processes do
-    if !ids.isEmpty && !ids.contains row.pid then continue
-    found := true
-    match format with
-    | ["-o", "pid="] => IO.println row.pid
-    | ["-o", "ppid="] => IO.println row.ppid
-    | ["-o", "comm="] => IO.println row.name
-    | _ => IO.println (processColumns row)
+    -- procps emits one row per occurrence in the selection list.
+    let copies := if ids.isEmpty then 1 else ids.count row.pid
+    for _ in [:copies] do
+      found := true
+      match format with
+      | ["-o", "pid="] => IO.println row.pid
+      | ["-o", "ppid="] => IO.println row.ppid
+      | ["-o", "comm="] => IO.println row.name
+      | _ => IO.println (processColumns row)
   return if found then exitOk else exitFail
 
 abbrev PsApplet := AppletTag "ps" runPs

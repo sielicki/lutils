@@ -3,7 +3,7 @@ import Lutils.Shared.TextApplet
 namespace Lutils.Dump
 
 inductive Address where
-  | none | octal | decimal | hex
+  | none | octal | decimal | hex (width : Nat)
   deriving BEq
 
 inductive Style where
@@ -20,10 +20,10 @@ private def digits (base width n : Nat) : String := Id.run do
     if num == 0 then break
   return padLeft width '0' (String.ofList chars)
 
-private def offset (address : Address) (style : Style) (n : Nat) : String :=
+private def offset (address : Address) (n : Nat) : String :=
   match address with
   | .none => ""
-  | .hex => digits 16 (if style == .canonical then 8 else 7) n
+  | .hex width => digits 16 width n
   | .decimal => digits 10 7 n
   | .octal => digits 8 7 n
 
@@ -66,9 +66,9 @@ def display (files : List String) (style : Style) (address : Address) (verbose :
       if !repeated then putStr "*\n"
       repeated := true
     else
-      putStr (offset address style i ++ formatRow style row ++ "\n")
+      putStr (offset address i ++ formatRow style row ++ "\n")
       repeated := false
       last := row
-  if address != .none then putStr (offset address style data.size ++ "\n")
+  if address != .none then putStr (offset address data.size ++ "\n")
 
 end Lutils.Dump
