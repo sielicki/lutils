@@ -5,8 +5,14 @@ import lzma
 import tarfile
 
 from command_cases import busybox
-from command_cases.ar import member
 from corpus import Case
+
+
+def member(name, data):
+    fields = (name, b"0", b"0", b"0", b"100644", str(len(data)).encode())
+    widths = (16, 12, 6, 6, 8, 10)
+    header = b"".join(field.ljust(width) for field, width in zip(fields, widths))
+    return header + b"\x60\n" + data + b"\n" * (len(data) % 2)
 
 
 def archive(name, content):
