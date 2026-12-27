@@ -76,8 +76,12 @@ jobs:
           nix develop --command python3 tests/conformance.py --no-build --jobs 4 \
             --known-failures tests/known-failures.txt
 
-      - name: Test each command in isolation
-        run: nix develop --command bazel test //:corpus_tests --local_test_jobs=4 --test_output=errors
+      - name: Test each command in isolation and verify cache reuse
+        run: |
+          nix develop --command bash -euc '
+            bazel test //:corpus_tests --local_test_jobs=4 --test_output=errors
+            bazel test //:basenc_test --check_tests_up_to_date --test_output=all
+          '
 
       - name: Compare option matrices and mutations with GNU and uutils
         id: sweep
