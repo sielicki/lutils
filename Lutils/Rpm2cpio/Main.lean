@@ -27,7 +27,12 @@ def runRpm2cpio : Applet := TextApplet.run "rpm2cpio [PACKAGE.rpm]" fun args => 
   let payload := data.extract payloadStart data.size
   let codec := Compression.detect payload
   if codec == .raw then throw (IO.userError "unsupported RPM payload compression")
-  writeStdout (← codec.apply payload false)
+  let archive ← codec.apply payload false
+  -- Do not pass an undecoded stream or an unrelated payload to cpio.
+  let magic := archive.extract 0 6
+  unless ["070701", "070702", "070707", "07070X"].any (fun tag => tag.toUTF8 == magic) do
+    throw (IO.userError "expected a cpio payload")
+  writeStdout archive
   return exitOk
 
 /-- Standalone entry point for `rpm2cpio`. -/
