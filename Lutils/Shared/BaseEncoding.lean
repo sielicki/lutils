@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Alphabet
 import Lutils.Shared.Common
 
 namespace Lutils.BaseEncoding
@@ -42,12 +43,28 @@ structure Alphabet (width : Nat) where
 
 private def alphabet (codec : Codec) : Alphabet codec.width :=
   match codec with
-  | .base64 => ⟨Vector.mk "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toUTF8.data (by decide)⟩
-  | .base64url => ⟨Vector.mk "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toUTF8.data (by decide)⟩
-  | .base32 => ⟨Vector.mk "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".toUTF8.data (by decide)⟩
-  | .base32hex => ⟨Vector.mk "0123456789ABCDEFGHIJKLMNOPQRSTUV".toUTF8.data (by decide)⟩
-  | .base16 => ⟨Vector.mk "0123456789ABCDEF".toUTF8.data (by decide)⟩
-  | .base2msbf | .base2lsbf => ⟨Vector.mk "01".toUTF8.data (by decide)⟩
+  | .base64 => ⟨alphabet% "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"⟩
+  | .base64url => ⟨alphabet% "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"⟩
+  | .base32 => ⟨alphabet% "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"⟩
+  | .base32hex => ⟨alphabet% "0123456789ABCDEFGHIJKLMNOPQRSTUV"⟩
+  | .base16 => ⟨alphabet% "0123456789ABCDEF"⟩
+  | .base2msbf | .base2lsbf => ⟨alphabet% "01"⟩
+
+/-- The decoder can distinguish every digit of each power-of-two alphabet. -/
+theorem alphabet_nodup (codec : Codec) : (alphabet codec).symbols.toList.Nodup := by
+  cases codec <;> decide
+
+/-- error: duplicate encoding digit 'A' -/
+#guard_msgs in
+example : Vector UInt8 2 := alphabet% "AA"
+
+/-- error: expected visible ASCII digits in encoding alphabet -/
+#guard_msgs in
+example : Vector UInt8 2 := alphabet% "é"
+
+/-- error: alphabet has 2 digits, expected Vector UInt8 3 -/
+#guard_msgs in
+example : Vector UInt8 3 := alphabet% "01"
 
 @[inline] private def putDigit (alphabet : Alphabet width) (value : Nat) (h : value < 2 ^ width)
     (out : ByteArray) : ByteArray :=
@@ -631,10 +648,10 @@ inductive Format where
   deriving BEq, DecidableEq
 
 private def base58Alphabet : Vector UInt8 58 :=
-  Vector.mk "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".toUTF8.data (by decide)
+  alphabet% "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 private def z85Alphabet : Vector UInt8 85 :=
-  Vector.mk "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#".toUTF8.data (by decide)
+  alphabet% "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#"
 
 private def base58Digits (number : Nat) : List UInt8 :=
   if number == 0 then [] else go number []
