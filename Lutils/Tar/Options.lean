@@ -104,7 +104,8 @@ private theorem dashedFlags_rest (arg : String) (opts next : Options) (args rest
   induction flags generalizing opts with
   | nil => cases h; exact .inl rfl
   | cons c flags ih =>
-    rw [parseFlags] at h
+    rw [parseFlags.eq_def] at h
+    dsimp only at h
     split at h
     · cases flags with
       | nil =>
