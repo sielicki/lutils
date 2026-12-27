@@ -192,14 +192,12 @@ def runTee : Applet := fun prog args => do
     IO.eprintln s!"Try '{prog} --help' for more information."
     return exitFail
   | .ok (opts, files) =>
-    unless opts.ignoreInterrupts do return ← teeFiles prog opts files
-    -- A repeating waiter replaces the default SIGINT action until stopped.
-    let waiter ← Std.Async.Signal.Waiter.mk .sigint true
-    try
+    if opts.ignoreInterrupts then
+      -- The standalone command ignores SIGINT through process exit. Stopping
+      -- at EOF can restore the default action while a signal is still pending.
+      let waiter ← Std.Async.Signal.Waiter.mk .sigint true
       discard waiter.wait
-      teeFiles prog opts files
-    finally
-      waiter.stop
+    teeFiles prog opts files
 
 /-- Standalone entry point for `tee`. -/
 abbrev TeeApplet := AppletTag "tee" runTee
