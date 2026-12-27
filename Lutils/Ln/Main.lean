@@ -1,48 +1,110 @@
 import Lutils.Shared.Link
-import Lutils.Shared.Path
+import Lutils.Shared.Destination
+import Lutils.Realpath.Main
 
 namespace Lutils
 
 open System (FilePath)
 
 @[extern "lu_symlink"] private opaque makeSymlink (target path : @& String) : IO Unit
+@[extern "lu_mv_same_file"] private opaque sameLnEntry
+    (src dst : @& String) (followSource : Bool) : IO Bool
 
-private def expandLnOptions (arg : String) : List String :=
-  if arg.startsWith "-" && !arg.startsWith "--" && arg.length > 2 &&
-      (arg.toList.drop 1).all (fun c => c == 's' || c == 'T') then
-    (arg.toList.drop 1).map (fun c => "-" ++ String.singleton c)
-  else [arg]
+private structure LnOptions where
+  symbolic : Bool := false
+  relative : Bool := false
+  force : Bool := false
+  noDereference : Bool := false
+  logical : Bool := false
+  verbose : Bool := false
 
-/-- Preserve the target text verbatim, including relative or missing paths. -/
-def runLn : Applet := fun prog args => do
-  let (before, rest) := args.span (· != "--")
-  let options := before.flatMap expandLnOptions
-  let symbolic := fun (arg : String) => arg == "-s" || arg == "--symbolic"
-  let noTargetDir := fun (arg : String) => arg == "-T" || arg == "--no-target-directory"
-  let operands := options.filter (fun arg => !symbolic arg && !noTargetDir arg) ++ rest
-  let usage := "ln [-s|--symbolic] [-T|--no-target-directory] TARGET [LINK_NAME]"
-  match ← linkOperands prog usage operands with
-  | .error code => return code
-  | .ok files =>
-      let exactName := options.any noTargetDir
-      let (src, dest) ← match files with
-        | [source] =>
-            if exactName then
-              return ← linkUsageError prog s!"missing destination file operand after {← linkQuote source}"
-            pure (source, ".")
-        | [source, dest] => pure (source, dest)
-        | _ => return ← linkUsageError prog "expected one or two operands"
-      let target : FilePath := dest
-      -- With -T the link operation itself rejects any existing destination.
-      let asDir ← if exactName then pure false else target.isDir
-      let path := if asDir then target / baseNameOf src else target
+private def quoteLnPath (path : String) : String :=
+  "'" ++ path.replace "'" "'\\''" ++ "'"
+
+/-- Stage forced replacements beside the destination. A missing hard-link
+source or an unsuccessful rename must leave the original entry in place. -/
+private def createLnEntry (opts : LnOptions) (src dst : FilePath) : IO Unit := do
+  let create := fun (path : FilePath) =>
+    if opts.symbolic then makeSymlink src.toString path.toString
+    else IO.FS.hardLink src path
+  if !opts.force then return ← create dst
+  match ← dst.symlinkMetadata.toBaseIO with
+  | .error (.noFileOrDirectory ..) => create dst
+  | .error e => throw e
+  | .ok old =>
+      if old.type == .dir then throw (IO.userError "Is a directory")
+      -- A relative symlink's text is interpreted from the destination parent.
+      let ref := if opts.symbolic && !src.isAbsolute then dst.parent.getD "." / src else src
+      if opts.symbolic && !opts.relative && ref != src then
+        if ← sameLnEntry src.toString dst.toString true then
+          throw (IO.userError "source and destination are the same file")
+      if ← sameLnEntry ref.toString dst.toString opts.symbolic then
+        throw (IO.userError "source and destination are the same file")
+      let suffix := hexEncode (← IO.getRandomBytes 16)
+      let tmp := dst.parent.getD "." / s!".lutils-ln-{suffix}"
+      create tmp
       try
-        if options.any symbolic then makeSymlink src path.toString
-        else IO.FS.hardLink src path
-        return exitOk
+        IO.FS.rename tmp dst
       catch e =>
-        reportFileError prog path.toString e
-        return exitFail
+        IO.FS.removeFile tmp
+        throw e
+
+private def linkOne (prog : String) (opts : LnOptions) (src dst : FilePath) : IO UInt32 := do
+  try
+    let mut target := src
+    if opts.relative then
+      let dir ← IO.FS.realPath (dst.parent.getD ".")
+      target := relativePathFrom dir.toString (← prospectiveRealPath src).toString
+    else if opts.logical && !opts.symbolic then
+      match ← (IO.FS.realPath src).toBaseIO with
+      | .ok path => target := path
+      | .error e =>
+          reportError prog s!"failed to access {quoteLnPath src.toString}: {describeError e}"
+          return exitFail
+    createLnEntry opts target dst
+    if opts.verbose then
+      let arrow := if opts.symbolic then "->" else "=>"
+      let display := if opts.relative then target else src
+      IO.println s!"{quoteLnPath dst.toString} {arrow} {quoteLnPath display.toString}"
+    return exitOk
+  catch e =>
+    reportFileError prog dst.toString e
+    return exitFail
+
+def runLn : Applet := fun prog args => do
+  let operands ← match parseDestinationArgs args with
+    | .ok parsed => pure parsed
+    | .error message => return ← linkUsageError prog message
+  let usage := "ln [OPTION]... TARGET... [LINK_NAME | DIRECTORY]"
+  if let some code ← handleMetaFlags prog usage operands.flags then return code
+  let mut opts : LnOptions := {}
+  for flag in operands.flags do
+    match flag with
+    | "-s" | "--symbolic" => opts := { opts with symbolic := true }
+    | "-r" | "--relative" => opts := { opts with relative := true }
+    | "-f" | "--force" => opts := { opts with force := true }
+    | "-n" | "--no-dereference" => opts := { opts with noDereference := true }
+    | "-L" | "--logical" => opts := { opts with logical := true }
+    | "-P" | "--physical" => opts := { opts with logical := false }
+    | "-v" | "--verbose" => opts := { opts with verbose := true }
+    | _ => return ← linkUsageError prog s!"unrecognized option '{flag}'"
+  if opts.relative && !opts.symbolic then
+    reportError prog "cannot do --relative without --symbolic"
+    return exitFail
+  let mut plan := operands
+  if plan.targetDir.isNone then
+    match plan.files with
+    | [source] =>
+        if plan.exactName then
+          return ← linkUsageError prog s!"missing destination file operand after {← linkQuote source}"
+        plan := { plan with targetDir := some "." }
+    | _ =>
+        if opts.noDereference then
+          if let some raw := plan.files.getLast? then
+            let dst : FilePath := raw
+            if let .ok md ← dst.symlinkMetadata.toBaseIO then
+              if md.type == .symlink then plan := { plan with exactName := true }
+  plan.forSources prog (linkOne prog opts)
 
 /-- Multicall registration for `ln`. -/
 abbrev LnApplet := AppletTag "ln" runLn
