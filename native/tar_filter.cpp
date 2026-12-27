@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <lean/lean.h>
+#include <cstdio>
+#include <cstring>
 #include <dlfcn.h>
 #include <memory>
 #include <span>
@@ -47,15 +49,16 @@ Result decompress(void *lib, Filter filter, Bytes source) noexcept {
     Buffer out(lean_alloc_sarray(1, 0, capacity));
     for (;;) {
         ssize_t n = archive_read_data(reader.get(), lean_sarray_cptr(out.get()) + used, capacity - used);
-        if (n < 0 || used > SIZE_MAX / 2) {
+        if (n < 0 || static_cast<size_t>(n) > capacity - used) {
             return failure("cannot decompress archive");
         }
         if (!n) break;
         used += n;
         if (used == capacity) {
+            if (capacity > SIZE_MAX / 2) return failure("archive is too large");
             capacity *= 2;
             lean_object *next = lean_alloc_sarray(1, 0, capacity);
-            memcpy(lean_sarray_cptr(next), lean_sarray_cptr(out.get()), used);
+            std::memcpy(lean_sarray_cptr(next), lean_sarray_cptr(out.get()), used);
             out.reset(next);
         }
     }
@@ -115,7 +118,7 @@ extern "C" Result lu_tar_filter(Arg input, uint8_t codec, uint8_t encode) noexce
         dlopen("libarchive.so.13", RTLD_NOW | RTLD_LOCAL), dlclose);
     if (!lib) return failure("compressed tar needs libarchive.so.13");
     char name[80];
-    snprintf(name, sizeof name, "archive_%s_filter_%s",
+    std::snprintf(name, sizeof name, "archive_%s_filter_%s",
              encode ? "write_add" : "read_support", filters[codec]);
     auto filter = reinterpret_cast<Filter>(dlsym(lib.get(), name));
     if (!filter) return failure("missing compression filter");
