@@ -2,6 +2,7 @@
 import Lutils.Tar.Create
 import Lutils.Tar.Path
 import Std.Data.HashMap
+import Std.Data.HashSet
 
 namespace Lutils
 
@@ -28,8 +29,20 @@ private def checkTarHeader (header : ByteArray) : Except String Unit := do
     sum := sum + (if i >= 148 && i < 156 then 32 else byte.toNat)
   unless expected == sum do throw "invalid tar checksum"
 
-private def tarMemberMatches (name operand : String) : Bool :=
-  name == operand || name.startsWith (if operand.endsWith '/' then operand else operand ++ "/")
+/-- Read lists relative to the invocation directory, before applying -C. -/
+private def tarSelection (opts : Tar.Options) : IO Tar.Selection := do
+  let mut result : Tar.Selection := {}
+  let mut stdinUsed := opts.archive == "-"
+  for (mode, input) in opts.inputs do
+    match input with
+    | .name value => result := result.add mode value false
+    | .pattern value => result := result.add mode value true
+    | .fromFile path excluded =>
+      if path == "-" then
+        if stdinUsed then throw (IO.userError "multiple uses of standard input")
+        stdinUsed := true
+      result ← IO.ofExcept (result.addFile mode (← readOperandBytes path) excluded)
+  return {result with members := result.members.reverse}
 
 /-- Keep each listed member on one line and escape terminal controls. -/
 private def tarDisplayName (name : String) : String := Id.run do
@@ -161,23 +174,31 @@ decreasing_by
     omega
 
 private inductive TarExtraction where
-  | skip
   | link (path : Tar.MemberPath) (target : String) (hard : Bool)
   | directory (path : Tar.MemberPath) (mode : UInt32) (stamp : UInt64)
   | file (path : Tar.MemberPath) (mode : UInt32) (stamp : UInt64)
 
+private def TarExtraction.display (op : TarExtraction) : String :=
+  match op with
+  | .file path .. | .link path .. => "/".intercalate path.parts
+  | .directory path .. => "/".intercalate path.parts ++ "/"
+
 /-- Only filesystem extraction checks paths, link targets and file metadata. -/
-private def TarEntry.extraction (entry : TarEntry) : Except String TarExtraction := do
-  let some path ← Tar.memberPath entry.name |
-    if entry.tag == 53 then return .skip
+private def TarEntry.extraction (entry : TarEntry) (opts : Tar.Options) :
+    Except String (Option TarExtraction) := do
+  -- A substitution cannot hide an unsafe original path.
+  if !opts.transforms.isEmpty then discard <| Tar.memberPath entry.name
+  let name ← opts.transform entry.name
+  let some path ← Tar.strippedPath name opts.strip |
+    if entry.tag == 53 || opts.strip != 0 then return none
     throw "empty member name"
   if entry.tag == 49 || entry.tag == 50 then
     let value := entry.target.getD (← checkedTarText entry.header 157 100)
-    return .link path value (entry.tag == 49)
+    return some (.link path value (entry.tag == 49))
   let mode := (← tarOctal (← tarText entry.header 100 8)).toUInt32
   let stamp := (← tarOctal (← tarText entry.header 136 12)).toUInt64
-  if entry.tag == 53 then return .directory path mode stamp
-  return .file path mode stamp
+  if entry.tag == 53 then return some (.directory path mode stamp)
+  return some (.file path mode stamp)
 
 private def TarEntry.contents (entry : TarEntry) (data : ByteArray) : ByteArray :=
   data.extract entry.start (entry.start + entry.length)
@@ -194,7 +215,7 @@ private def TarEntry.contents (entry : TarEntry) (data : ByteArray) : ByteArray 
   match nextTarEntry data 0 {}, nextTarEntry (header ++ zeros 511) 0 {} with
   | .ok (some entry), .error "truncated tar member" =>
     entry.name == "é" && entry.contents data == "b".toUTF8 && entry.next == 2048 &&
-      entry.extraction.toOption.isNone
+      (entry.extraction {}).toOption.isNone
   | _, _ => false
 
 private def tarRegularFile (tag : UInt8) : Bool := tag == 0 || tag == 48
@@ -206,55 +227,70 @@ private def tarExactFile (tag : UInt8) (name operand : String) : Bool :=
 #guard !tarExactFile 48 "control/child" "control"
 #guard ([49, 50, 53] : List UInt8).all fun tag => !tarExactFile tag "control" "control"
 
-private def readTar (opts : Tar.Options) (data : ByteArray)
-    (select : TarEntry → String → Bool := fun entry => tarMemberMatches entry.name) : IO Unit := do
+private def readTar (opts : Tar.Options) (data : ByteArray) (selection : Tar.Selection)
+    (select : TarEntry → Tar.Matcher → Bool := fun entry rule => rule.accepts entry.name) :
+    IO Unit := do
   let listing := opts.action == 't'
   let extract := !listing && !opts.stdout
   let mut offset := 0
-  let mut missing := opts.names
+  let mut missing := selection.members
   let mut dirs : List (Tar.MemberPath × UInt32 × UInt64) := []
   let mut links : Array (Tar.MemberPath × String × Bool) := #[]
-  let mut extracted : Std.HashMap (List String) Tar.MemberPath := {}
+  -- Resolve hard links by original archive identity. Two distinct source
+  -- names may map to the same destination after stripping or substitution.
+  let mut files : Std.HashMap (List String) Tar.MemberPath := {}
+  let mut extracted : Std.HashSet (List String) := {}
   repeat
     let some entry ← IO.ofExcept (nextTarEntry data offset {}) | break
     offset := entry.next
     let name := entry.name
-    unless opts.names.isEmpty || opts.names.any (select entry) do continue
-    missing := missing.filter (fun operand => !select entry operand)
+    unless selection.members.isEmpty || selection.members.any (select entry) do continue
+    missing := missing.filter (fun rule => !select entry rule)
+    if selection.exclusions.any (·.accepts name) then continue
     if listing then
       IO.println (tarDisplayName name)
       continue
     if !extract then
       if tarRegularFile entry.tag then writeStdout (entry.contents data)
       continue
-    if opts.verbose then IO.println (tarDisplayName name)
-    match ← IO.ofExcept entry.extraction with
-    | .skip => continue
+    let some operation ← IO.ofExcept (entry.extraction opts) | continue
+    if opts.verbose then
+      IO.println (tarDisplayName (if opts.showTransformed then operation.display else name))
+    match operation with
     | .link path target hard => links := links.push (path, target, hard)
     | .directory path mode stamp =>
       if ← tarMember path ByteArray.empty mode stamp .directory then
         dirs := (path, mode, stamp) :: dirs
-      extracted := extracted.insert path.parts path
+      extracted := extracted.insert path.parts
     | .file path mode stamp =>
       discard <| tarMember path (entry.contents data) mode stamp .file
-      extracted := extracted.insert path.parts path
-  if let first :: _ := missing then throw (IO.userError s!"{first}: not in archive")
+      extracted := extracted.insert path.parts
+      let original ← IO.ofExcept (Tar.checkName name >>= fun text => Tar.memberParts text)
+      files := files.insert original path
+  if let first :: _ := missing then throw (IO.userError s!"{first.raw}: not in archive")
   -- No archive-provided symlink can redirect the extraction of a regular file.
   for (name, target, hard) in links do
-    let text ← IO.ofExcept (Tar.checkName target)
-    let resolved ← IO.ofExcept <|
-      if hard then Tar.memberParts text else Tar.symlinkTarget name text
-    let some source := extracted[resolved]? |
-      throw (IO.userError s!"{"/".intercalate name.parts}: link target was not extracted")
-    let op := if hard then TarOperation.hardLink source else TarOperation.symlink text
+    let op ← IO.ofExcept do
+      let text ← Tar.checkName target
+      let missingTarget := s!"{"/".intercalate name.parts}: link target was not extracted"
+      if hard then
+        let original ← Tar.memberParts text
+        let some source := files[original]? | throw missingTarget
+        return TarOperation.hardLink source
+      -- Relative link text is never stripped. Resolve it from the final
+      -- link location, which may now have fewer parent components.
+      let link ← Tar.checkName (← opts.transform text.text)
+      let resolved ← Tar.symlinkTarget name link
+      unless extracted.contains resolved do throw missingTarget
+      return TarOperation.symlink link
     discard <| tarMember name ByteArray.empty 0 0 op
   for (name, mode, stamp) in dirs do
     discard <| tarMember name ByteArray.empty mode stamp .finishDirectory
 
 /-- Package metadata must be a regular file, never a link or a directory's children. -/
 def Tar.printFile (data : ByteArray) (name : String) : IO Unit :=
-  readTar { action := 'x', stdout := true, names := [name] } data fun entry operand =>
-    tarExactFile entry.tag entry.name operand
+  readTar { action := 'x', stdout := true } data (Tar.Selection.add {} {} name false)
+    fun entry rule => tarExactFile entry.tag entry.name rule.raw
 
 def runTar : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "tar -c|-x|-t [-f ARCHIVE] [MEMBER]..." args then return code
@@ -265,6 +301,7 @@ def runTar : Applet := fun prog args => do
       let stamp ← UnixTime.Source.now.resolve
       parsed ← IO.ofExcept (Tar.parse rest (some (parsed.options, stamp)))
     let opts := parsed.options
+    let selection : Tar.Selection ← if opts.action == 'c' then pure {} else tarSelection opts
     let cwd ← IO.Process.getCurrentDir
     let archive : System.FilePath := opts.archive
     let file := if archive.isAbsolute then archive else cwd / archive
@@ -277,7 +314,7 @@ def runTar : Applet := fun prog args => do
         let bytes ← if opts.archive == "-" then readStdinBytes else IO.FS.readBinFile file
         let codec := if opts.codec == .raw then Compression.detect bytes else opts.codec
         let data ← IO.ofExcept (codec.decode bytes)
-        readTar opts data
+        readTar opts data selection
     finally
       if opts.directory.isSome then IO.Process.setCurrentDir cwd
     return exitOk

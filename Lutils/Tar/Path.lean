@@ -24,10 +24,12 @@ def checkName (name : String) : Except String NameText := do
 private def components (name : NameText) : List String :=
   (name.text.splitOn "/").filter fun part => part != "." && !part.isEmpty
 
-def memberParts (name : NameText) : Except String (List String) := do
-  let parts := components name
+/-- Check traversal before discarding any components. A leading "./" counts
+toward the strip count, but repeated separators do not. -/
+def memberParts (name : NameText) (strip : Nat := 0) : Except String (List String) := do
+  let parts := (name.text.splitOn "/").filter (· != "")
   if parts.contains ".." then throw "unsafe parent traversal"
-  return parts
+  return (parts.drop strip).filter (· != ".")
 
 def validParts (parts : List String) : Bool :=
   !parts.isEmpty && parts.all fun part =>
@@ -45,11 +47,14 @@ structure MemberPath where
   valid : validParts parts
 
 /-- A directory entry for the extraction root has no leaf to create. -/
-def memberPath (name : String) : Except String (Option MemberPath) := do
-  let parts ← memberParts (← checkName name)
+def strippedPath (name : String) (strip : Nat) : Except String (Option MemberPath) := do
+  let parts ← memberParts (← checkName name) strip
   if parts.isEmpty then return none
   if h : validParts parts then return some ⟨parts, h⟩
   throw "unsafe tar member name"
+
+def memberPath (name : String) : Except String (Option MemberPath) :=
+  strippedPath name 0
 
 /-- Resolve only leading '..' components, before any potential symlink. -/
 def symlinkTarget (name : MemberPath) (target : NameText) : Except String (List String) := do
@@ -58,6 +63,13 @@ def symlinkTarget (name : MemberPath) (target : NameText) : Except String (List 
   if up.length > base.length then throw "link escapes archive directory"
   if rest.contains ".." then throw "unsafe link target"
   return base.take (base.length - up.length) ++ rest
+
+#guard match strippedPath "./src//dir/item" 2 with
+  | .ok (some path) => path.parts == ["dir", "item"]
+  | _ => false
+#guard (strippedPath "../item" 1).toOption.isNone
+#guard (strippedPath "src/../item" 2).toOption.isNone
+#guard (strippedPath "src/" 1).toOption.any (·.isNone)
 
 #guard match memberPath "./a//./b/" with
   | .ok (some path) => path.parts == ["a", "b"]
