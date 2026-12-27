@@ -34,8 +34,13 @@ with tempfile.TemporaryDirectory() as work:
     for operand in ("alias/", "alias///", "tree/keep/"):
         run(rm, "-rf", operand)
         assert alias.is_symlink() and data.read_bytes() == b"stay"
-    run(rm, "-rf", "tree", "--one-file-system")
+    # Invalid flags following operands must still abort before any removal.
+    run(rm, "-rf", "tree", "--one-file-system", "--invalid-option")
     assert data.read_bytes() == b"stay"
+    for option in ("--one-file-system", "--preserve-root=all"):
+        run(rm, "-rf", "tree/child/..", option)
+        run(rm, "-rf", "alias///", option)
+        assert alias.is_symlink() and data.read_bytes() == b"stay"
 
     # Replace a directory with a symlink while rm waits for consent.
     pending = Path(work, "pending")
