@@ -241,8 +241,9 @@ private def diffFile (a b : String) (opts : Diff.Options) (heading : String) : I
     if opts.style == .ed then
       let partialLeft := left.back?.any (fun line => !line.endsWith "\n")
       let partialRight := right.back?.any (fun line => !line.endsWith "\n")
-      if partialLeft then reportError "diff" s!"{a}: No newline at end of file"
-      if partialRight then reportError "diff" s!"{b}: No newline at end of file"
+      -- GNU diff terminates each ed diagnostic with an extra newline.
+      if partialLeft then reportError "diff" s!"{a}: No newline at end of file\n"
+      if partialRight then reportError "diff" s!"{b}: No newline at end of file\n"
       if partialLeft || partialRight then return exitUsage
   return if region.ignored then exitOk else exitFail
 
