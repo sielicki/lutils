@@ -60,8 +60,14 @@ theorem parseArgs_cons_flag (flag : String) (args flags values : List String)
   let record := fun a : Args => { a with flags := a.flags ++ [flag] }
   have go (acc : Args) (rest : List String) :
       parseArgs.go flags values (record acc) rest = record <$> parseArgs.go flags values acc rest := by
-    fun_induction parseArgs.go flags values acc rest <;> simp_all [parseArgs.go, record]
-  simpa [parseArgs, parseArgs.go, hterm, hflag, record] using go {} args
+    fun_induction parseArgs.go flags values acc rest <;>
+      rw [parseArgs.go.eq_def] <;> simp_all [record] <;> grind
+  unfold parseArgs
+  rw [parseArgs.go.eq_def]
+  split
+  · contradiction
+  · simp [hflag]
+    exact go {} args
 
 #guard ((parseArgs ["-w8", "a", "--width=4", "--", "-b"] [] ["-w", "--width"]).toOption.map
   (fun a => (a.operands, a.get "-w" "", a.get "--width" ""))) == some (["a", "-b"], "8", "4")
