@@ -70,10 +70,10 @@ end Rdev
 private def rootDevice (dir : System.FilePath) (devno : String) : IO (Option String) := do
   let .ok nodes ← dir.readDir.toBaseIO | return none
   for node in nodes do
-    if short : node.path.toString.utf8ByteSize < 256 then
+    if _short : node.path.toString.utf8ByteSize < 256 then
       let .ok info ← node.path.symlinkMetadata.toBaseIO | continue
       if info.type == .dir then
-        if deeper : dir.toString.utf8ByteSize < node.path.toString.utf8ByteSize then
+        if _deeper : dir.toString.utf8ByteSize < node.path.toString.utf8ByteSize then
           if let some found ← rootDevice node.path devno then return some found
       else if info.type == .other then
         let path := node.path.toString
