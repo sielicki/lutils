@@ -23,7 +23,7 @@ def runNl : Applet := TextApplet.run "nl [-b a|t|n] [-w WIDTH] [-s SEP] [FILE]..
     putStr (unlinesOf numbered.toList finalNl)
   return exitOk
 
-/-- Multicall registration for `nl`. -/
+/-- Standalone entry point for `nl`. -/
 abbrev NlApplet := AppletTag "nl" runNl
 
 end Lutils

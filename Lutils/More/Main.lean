@@ -17,7 +17,7 @@ def runMore : Applet := TextApplet.run "more [FILE]..." fun args => do
     runByteStream file ByteChunkSize.fourMiB ByteStreamTransducer.identity
   return exitOk
 
-/-- Multicall registration for `more`. -/
+/-- Standalone entry point for `more`. -/
 abbrev MoreApplet := AppletTag "more" runMore
 
 end Lutils

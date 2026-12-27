@@ -15,7 +15,7 @@ def runNice : Applet := command "nice [-n ADJUSTMENT] [COMMAND...]" fun args => 
       if flag.startsWith "-" then invalid "expected -n ADJUSTMENT"
       launch "nice" "30" args
 
-/-- Multicall registration for `nice`. -/
+/-- Standalone entry point for `nice`. -/
 abbrev NiceApplet := AppletTag "nice" runNice
 
 end Lutils

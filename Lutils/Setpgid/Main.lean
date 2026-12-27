@@ -15,7 +15,7 @@ def runSetpgid : Applet :=
     | "-f" :: cmd | "--foreground" :: cmd => launch "setpgid" "foreground" cmd
     | _ => launch "setpgid" "" args
 
-/-- Multicall registration for `setpgid`. -/
+/-- Standalone entry point for `setpgid`. -/
 abbrev SetpgidApplet := AppletTag "setpgid" runSetpgid
 
 end Lutils

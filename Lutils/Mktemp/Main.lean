@@ -86,7 +86,7 @@ def runMktemp : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `mktemp`. -/
+/-- Standalone entry point for `mktemp`. -/
 abbrev MktempApplet := AppletTag "mktemp" runMktemp
 
 end Lutils

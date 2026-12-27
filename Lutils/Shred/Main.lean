@@ -75,7 +75,7 @@ def runShred : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `shred`. -/
+/-- Standalone entry point for `shred`. -/
 abbrev ShredApplet := AppletTag "shred" runShred
 
 end Lutils

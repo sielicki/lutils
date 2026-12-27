@@ -41,7 +41,7 @@ def runSetfacl : Applet := command "setfacl (-m ACL | --modify=ACL | --set=ACL |
         invalid "expected -m ACL, --modify=ACL, --set=ACL or --set-file=SOURCE"
   | _ => invalid "missing ACL"
 
-/-- Multicall registration for `setfacl`. -/
+/-- Standalone entry point for `setfacl`. -/
 abbrev SetfaclApplet := AppletTag "setfacl" runSetfacl
 
 end Lutils

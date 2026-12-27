@@ -12,7 +12,7 @@ def runBracket : Applet := fun prog args => do
       reportError prog s!"missing {closing}"
       return exitUsage
 
-/-- Multicall registration for `[`. -/
+/-- Standalone entry point for `[`. -/
 abbrev BracketApplet := AppletTag "[" runBracket
 
 end Lutils

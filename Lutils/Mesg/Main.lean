@@ -29,7 +29,7 @@ def runMesg : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitUsage
 
-/-- Multicall registration for `mesg`. -/
+/-- Standalone entry point for `mesg`. -/
 abbrev MesgApplet := AppletTag "mesg" runMesg
 
 end Lutils

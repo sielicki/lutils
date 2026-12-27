@@ -51,7 +51,7 @@ def runRev : Applet := fun prog args => do
       status := exitFail
   return status
 
-/-- Multicall registration for `rev`. -/
+/-- Standalone entry point for `rev`. -/
 abbrev RevApplet := AppletTag "rev" runRev
 
 end Lutils

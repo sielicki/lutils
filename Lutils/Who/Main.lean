@@ -33,7 +33,7 @@ def runWho : Applet := command "who [-q|--count] [--] [FILE]" fun args => do
     IO.println (" ".intercalate names)
     IO.println s!"# users={names.length}"
 
-/-- Multicall registration for `who`. -/
+/-- Standalone entry point for `who`. -/
 abbrev WhoApplet := AppletTag "who" runWho
 
 end Lutils

@@ -58,7 +58,7 @@ def runDd : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `dd`. -/
+/-- Standalone entry point for `dd`. -/
 abbrev DdApplet := AppletTag "dd" runDd
 
 end Lutils

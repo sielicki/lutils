@@ -52,7 +52,7 @@ def runLast : Applet := command "last [-f FILE | --file FILE] [-n COUNT | --limi
   let selected := if limit == 0 then rows else rows.take limit
   for line in selected do IO.println line
 
-/-- Multicall registration for `last`. -/
+/-- Standalone entry point for `last`. -/
 abbrev LastApplet := AppletTag "last" runLast
 
 end Lutils

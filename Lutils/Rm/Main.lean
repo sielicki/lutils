@@ -100,7 +100,7 @@ def runRm : Applet := fun prog args => do
               status := exitFail
   return status
 
-/-- Multicall registration for `rm`. -/
+/-- Standalone entry point for `rm`. -/
 abbrev RmApplet := AppletTag "rm" runRm
 
 end Lutils

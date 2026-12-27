@@ -19,7 +19,7 @@ def runUmount : Applet := command "umount [--fake] [--] MOUNTPOINT" fun args => 
     catch e =>
       invalid s!"{path}: {describeError e}"
 
-/-- Multicall registration for `umount`. -/
+/-- Standalone entry point for `umount`. -/
 abbrev UmountApplet := AppletTag "umount" runUmount
 
 end Lutils

@@ -47,7 +47,7 @@ def runCtrlaltdel : Applet := fun prog args => do
     return exitFail
   command ctrlaltdelUsage ctrlaltdelMode prog args
 
-/-- Multicall registration for `ctrlaltdel`. -/
+/-- Standalone entry point for `ctrlaltdel`. -/
 abbrev CtrlaltdelApplet := AppletTag "ctrlaltdel" runCtrlaltdel
 
 end Lutils

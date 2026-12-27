@@ -56,7 +56,7 @@ def runChown : Applet := fun prog args => do
         status := exitFail
   return status
 
-/-- Multicall registration for `chown`. -/
+/-- Standalone entry point for `chown`. -/
 abbrev ChownApplet := AppletTag "chown" runChown
 
 end Lutils

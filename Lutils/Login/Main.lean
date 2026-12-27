@@ -23,7 +23,7 @@ def runLogin : Applet := command "login [-p] -f [--] CURRENT_USER" fun args => d
     | _ => invalid "expected a single user name"
   accountShell mode user ""
 
-/-- Multicall registration for `login`. -/
+/-- Standalone entry point for `login`. -/
 abbrev LoginApplet := AppletTag "login" runLogin
 
 end Lutils

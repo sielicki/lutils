@@ -16,7 +16,7 @@ def runBlockdev : Applet := command "blockdev --getsize64|--getsz|--getss|--getr
   for path in before ++ after do
     IO.println (← deviceQuery query path)
 
-/-- Multicall registration for `blockdev`. -/
+/-- Standalone entry point for `blockdev`. -/
 abbrev BlockdevApplet := AppletTag "blockdev" runBlockdev
 
 end Lutils

@@ -53,7 +53,7 @@ def runTee : Applet := fun prog args => do
         outputs := outputs.eraseIdx i h
   return status
 
-/-- Multicall registration for `tee`. -/
+/-- Standalone entry point for `tee`. -/
 abbrev TeeApplet := AppletTag "tee" runTee
 
 end Lutils

@@ -41,7 +41,7 @@ def runDu : Applet := fun prog args => do
       status := exitFail
   return status
 
-/-- Multicall registration for `du`. -/
+/-- Standalone entry point for `du`. -/
 abbrev DuApplet := AppletTag "du" runDu
 
 end Lutils

@@ -67,7 +67,7 @@ def runSplit : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `split`. -/
+/-- Standalone entry point for `split`. -/
 abbrev SplitApplet := AppletTag "split" runSplit
 
 end Lutils

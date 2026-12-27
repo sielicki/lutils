@@ -50,7 +50,7 @@ def runPrintf : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `printf`. -/
+/-- Standalone entry point for `printf`. -/
 abbrev PrintfApplet := AppletTag "printf" runPrintf
 
 end Lutils

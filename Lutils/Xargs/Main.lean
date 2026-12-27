@@ -219,7 +219,7 @@ def runXargs : Applet := fun prog args => do
     if let .permissionDenied .. := e then return 126
     return exitFail
 
-/-- Multicall registration for `xargs`. -/
+/-- Standalone entry point for `xargs`. -/
 abbrev XargsApplet := AppletTag "xargs" runXargs
 
 end Lutils

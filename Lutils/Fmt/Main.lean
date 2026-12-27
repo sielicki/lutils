@@ -27,7 +27,7 @@ def runFmt : Applet := TextApplet.run "fmt [-w WIDTH] [FILE]..." fun args => do
     putStr (formatText (← readOperandText file) width)
   return exitOk
 
-/-- Multicall registration for `fmt`. -/
+/-- Standalone entry point for `fmt`. -/
 abbrev FmtApplet := AppletTag "fmt" runFmt
 
 end Lutils

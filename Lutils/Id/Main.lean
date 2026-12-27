@@ -23,7 +23,7 @@ def runId : Applet := command "id [-u|-g] [-n]" fun args => do
   else if names then invalid "specify -u or -g with -n"
   else IO.println s!"uid={← identity "uid"}({← identity "user"}) gid={← identity "gid"}({← identity "group"})"
 
-/-- Multicall registration for `id`. -/
+/-- Standalone entry point for `id`. -/
 abbrev IdApplet := AppletTag "id" runId
 
 end Lutils

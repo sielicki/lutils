@@ -44,7 +44,7 @@ def runCal : Applet := TextApplet.run "cal [-m | --monday] [[MONTH] YEAR]" fun a
   | _ => throw (IO.userError "expected month and year")
   return exitOk
 
-/-- Multicall registration for `cal`. -/
+/-- Standalone entry point for `cal`. -/
 abbrev CalApplet := AppletTag "cal" runCal
 
 end Lutils

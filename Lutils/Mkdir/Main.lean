@@ -68,7 +68,7 @@ def runMkdir : Applet := fun prog args => do
       status := exitFail
   return status
 
-/-- Multicall registration for `mkdir`. -/
+/-- Standalone entry point for `mkdir`. -/
 abbrev MkdirApplet := AppletTag "mkdir" runMkdir
 
 end Lutils

@@ -44,7 +44,7 @@ def runPr : Applet := TextApplet.run "pr [-t] [-n] [-d] [-h TITLE] [FILE]..." fu
       else putStr (String.ofList (List.replicate (capacity - row + 5) '\n'))
   return exitOk
 
-/-- Multicall registration for `pr`. -/
+/-- Standalone entry point for `pr`. -/
 abbrev PrApplet := AppletTag "pr" runPr
 
 end Lutils

@@ -72,7 +72,7 @@ def runPinky : Applet := command "pinky [-sfwiq] [--] [USER...] | -l USER..." fu
     let stamp := if shortTime then pinkyTime stamp else stamp
     IO.println (format login name ("?" ++ tty) "?????" stamp remote)
 
-/-- Multicall registration for `pinky`. -/
+/-- Standalone entry point for `pinky`. -/
 abbrev PinkyApplet := AppletTag "pinky" runPinky
 
 end Lutils

@@ -7,7 +7,7 @@ open Posix
 
 def runNohup : Applet := command "nohup COMMAND..." (launch "nohup" "")
 
-/-- Multicall registration for `nohup`. -/
+/-- Standalone entry point for `nohup`. -/
 abbrev NohupApplet := AppletTag "nohup" runNohup
 
 end Lutils

@@ -39,7 +39,7 @@ def runPtx : Applet := TextApplet.run "ptx [-f] [-w WIDTH] [FILE]..." fun args =
     putStr (entry.2 ++ "\n")
   return exitOk
 
-/-- Multicall registration for `ptx`. -/
+/-- Standalone entry point for `ptx`. -/
 abbrev PtxApplet := AppletTag "ptx" runPtx
 
 end Lutils

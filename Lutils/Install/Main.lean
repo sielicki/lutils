@@ -104,7 +104,7 @@ def runInstall : Applet := fun prog args => do
     reportError prog (describeError e)
     return exitFail
 
-/-- Multicall registration for `install`. -/
+/-- Standalone entry point for `install`. -/
 abbrev InstallApplet := AppletTag "install" runInstall
 
 end Lutils

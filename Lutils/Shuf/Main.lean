@@ -32,7 +32,7 @@ def runShuf : Applet := TextApplet.run "shuf [-z] [-n COUNT] [FILE | -e [ARG]...
     if h : i < lines.size then writeStdout lines[i]
   return exitOk
 
-/-- Multicall registration for `shuf`. -/
+/-- Standalone entry point for `shuf`. -/
 abbrev ShufApplet := AppletTag "shuf" runShuf
 
 end Lutils

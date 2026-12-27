@@ -574,7 +574,7 @@ def runWc : Applet := fun prog args => do
     printCounts total (some "total")
   return status
 
-/-- Multicall registration for `wc`. -/
+/-- Standalone entry point for `wc`. -/
 abbrev WcApplet := AppletTag "wc" runWc
 
 end Lutils

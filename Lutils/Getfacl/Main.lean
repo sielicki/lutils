@@ -49,7 +49,7 @@ def runGetfacl : Applet := command "getfacl [-acp] [--] FILE..." fun args => do
       if header.flags != "---" then IO.println s!"# flags: {header.flags}"
     IO.println acl
 
-/-- Multicall registration for `getfacl`. -/
+/-- Standalone entry point for `getfacl`. -/
 abbrev GetfaclApplet := AppletTag "getfacl" runGetfacl
 
 end Lutils

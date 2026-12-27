@@ -106,7 +106,7 @@ def runLn : Applet := fun prog args => do
               if md.type == .symlink then plan := { plan with exactName := true }
   plan.forSources prog (linkOne prog opts)
 
-/-- Multicall registration for `ln`. -/
+/-- Standalone entry point for `ln`. -/
 abbrev LnApplet := AppletTag "ln" runLn
 
 end Lutils

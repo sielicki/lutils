@@ -113,7 +113,7 @@ def runExpand : Applet := fun prog args => do
       failed := true
   return if failed then exitFail else exitOk
 
-/-- Multicall registration for `expand`. -/
+/-- Standalone entry point for `expand`. -/
 abbrev ExpandApplet := AppletTag "expand" runExpand
 
 end Lutils

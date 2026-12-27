@@ -37,7 +37,7 @@ def runRenice : Applet := command "renice [-n | --priority] PRIORITY [-p | --pid
     catch _ => invalid s!"bad process ID value: {raw}"
   for pid in targets do reniceProcess pid shifted
 
-/-- Multicall registration for `renice`. -/
+/-- Standalone entry point for `renice`. -/
 abbrev ReniceApplet := AppletTag "renice" runRenice
 
 end Lutils

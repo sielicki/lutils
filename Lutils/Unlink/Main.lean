@@ -24,7 +24,7 @@ def runUnlink : Applet := fun prog args => do
         reportError prog s!"cannot unlink '{file}': {reason}"
         return exitFail
 
-/-- Multicall registration for `unlink`. -/
+/-- Standalone entry point for `unlink`. -/
 abbrev UnlinkApplet := AppletTag "unlink" runUnlink
 
 end Lutils

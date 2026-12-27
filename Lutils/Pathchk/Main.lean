@@ -35,7 +35,7 @@ def runPathchk : Applet := fun prog args =>
         status := exitFail
     return status) prog args
 
-/-- Multicall registration for `pathchk`. -/
+/-- Standalone entry point for `pathchk`. -/
 abbrev PathchkApplet := AppletTag "pathchk" runPathchk
 
 end Lutils

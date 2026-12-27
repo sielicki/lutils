@@ -30,7 +30,7 @@ def runNumfmt : Applet := TextApplet.run "numfmt [--to=UNIT] [NUMBER]..." fun ar
     putStr (formatted ++ opts.get "--suffix" "" ++ "\n")
   return exitOk
 
-/-- Multicall registration for `numfmt`. -/
+/-- Standalone entry point for `numfmt`. -/
 abbrev NumfmtApplet := AppletTag "numfmt" runNumfmt
 
 end Lutils

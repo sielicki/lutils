@@ -30,7 +30,7 @@ def runSnice : Applet := fun prog args =>
       command "snice [+PRIORITY] [-n|--no-action] -p PID | snice -l | snice --list"
         snicePriority prog args
 
-/-- Multicall registration for `snice`. -/
+/-- Standalone entry point for `snice`. -/
 abbrev SniceApplet := AppletTag "snice" runSnice
 
 end Lutils

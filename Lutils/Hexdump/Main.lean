@@ -23,7 +23,7 @@ def runHexdump : Applet := TextApplet.run hexdumpUsage fun args => do
   Dump.display opts.operands style address (opts.has "-v" || opts.has "--no-squeezing") layout
   return exitOk
 
-/-- Multicall registration for `hexdump`. -/
+/-- Standalone entry point for `hexdump`. -/
 abbrev HexdumpApplet := AppletTag "hexdump" runHexdump
 
 end Lutils

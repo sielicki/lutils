@@ -3,9 +3,8 @@ Shared plumbing for lutils applets: exit codes, error reporting in the
 `prog: path: reason` style, stdin/file reading, and small parsing helpers.
 
 Every applet has the shape `prog → args → IO UInt32`, where the `UInt32` is
-the process exit code. `Main.lean` dispatches either on `argv[0]` (when the
-multicall binary is invoked through a symlink such as `cat`) or on the first
-argument (`lutils cat ...`).
+the process exit code. Bazel generates a fixed entry point for each
+command using its `AppletSpec` instance.
 -/
 
 namespace Lutils
@@ -25,20 +24,6 @@ inductive AppletTag (name : String) (run : Applet) where
 instance (name : String) (run : Applet) : AppletSpec (AppletTag name run) where
   name := name
   run := run
-
-/-- Resolve a type-level list of utilities to runtime applet entries. -/
-class AppletList (types : List Type) where
-  entries : List (String × Applet)
-
-instance : AppletList [] where
-  entries := []
-
-instance [AppletSpec α] [AppletList rest] : AppletList (α :: rest) where
-  entries := (AppletSpec.name (α := α), AppletSpec.run (α := α)) ::
-    AppletList.entries (types := rest)
-
-def appletsFrom (types : List Type) [AppletList types] : List (String × Applet) :=
-  AppletList.entries (types := types)
 
 /-- lutils version, printed for `--version`. -/
 def version : String := "0.1.0"

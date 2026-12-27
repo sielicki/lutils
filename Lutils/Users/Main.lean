@@ -20,7 +20,7 @@ def runUsers : Applet := command "users [--] [FILE]" fun args => do
     (name.dropEndWhile ' ').copy
   if !names.isEmpty then IO.println (" ".intercalate (names.mergeSort (· ≤ ·)))
 
-/-- Multicall registration for `users`. -/
+/-- Standalone entry point for `users`. -/
 abbrev UsersApplet := AppletTag "users" runUsers
 
 end Lutils

@@ -77,7 +77,7 @@ def runEnv : Applet := fun prog args => do
   for entry in entries do IO.println entry
   return exitOk
 
-/-- Multicall registration for `env`. -/
+/-- Standalone entry point for `env`. -/
 abbrev EnvApplet := AppletTag "env" runEnv
 
 end Lutils

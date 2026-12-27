@@ -15,7 +15,7 @@ def runDir : Applet := fun prog args => do
           return ← listDir prog opts true width path opts.recursive
       runLs prog args
 
-/-- Multicall registration for `dir`. -/
+/-- Standalone entry point for `dir`. -/
 abbrev DirApplet := AppletTag "dir" runDir
 
 end Lutils

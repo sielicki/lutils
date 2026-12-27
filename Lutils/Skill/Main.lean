@@ -24,7 +24,7 @@ def runSkill : Applet := command "skill [-SIGNAL] -p PID | skill -l | skill --li
   | ["-p", pid] => sendSignal (← processId pid) (← signalNumber "TERM")
   | _ => invalid "expected [-SIGNAL] -p PID, -l or --list"
 
-/-- Multicall registration for `skill`. -/
+/-- Standalone entry point for `skill`. -/
 abbrev SkillApplet := AppletTag "skill" runSkill
 
 end Lutils

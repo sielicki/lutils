@@ -36,7 +36,7 @@ def runSync : Applet := fun prog args => do
       code := exitFail
   return code
 
-/-- Multicall registration for `sync`. -/
+/-- Standalone entry point for `sync`. -/
 abbrev SyncApplet := AppletTag "sync" runSync
 
 end Lutils
