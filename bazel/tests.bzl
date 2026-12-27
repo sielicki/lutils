@@ -33,7 +33,9 @@ exec python3 -B -m {runner} '{exe}' "$@"
     return [
         DefaultInfo(
             executable = script,
-            runfiles = ctx.runfiles(files = [exe, ctx.file.script] + ctx.files.inputs),
+            runfiles = ctx.runfiles(files = [exe, ctx.file.script] + ctx.files.inputs).merge(
+                ctx.attr.applet[DefaultInfo].default_runfiles,
+            ),
         ),
         RunEnvironmentInfo(inherited_environment = _NIX_ENV),
     ]

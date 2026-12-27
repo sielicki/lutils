@@ -3,7 +3,7 @@
 Usage: stdbuf [-i MODE] [-o MODE] [-e MODE] [--] COMMAND [ARG]...
 Choose at least one stream. MODE is 0 for unbuffered, L for line-buffered
 output or error, or a byte count with an optional size suffix (K, KB, KiB,
-etc.). A suffix alone means one unit. Requires Linux and libstdbuf.so.
+etc.). A suffix alone means one unit. Requires Linux and the bundled stream hook.
 -/
 import Lutils.Shared.Common
 
@@ -134,15 +134,26 @@ example : parse [] = .error .noMode := rfl
 
 end Stdbuf
 
-/-- Look only in system installation directories, independent of PATH and cwd. -/
+-- LD_PRELOAD splits a list on spaces and colons. Reject an ambiguous
+-- installation path before the loader could interpret it as multiple files.
+private def Stdbuf.hookPath (exe : System.FilePath) : Option System.FilePath := do
+  guard exe.isAbsolute
+  let path := (← exe.parent) / "lib" / "lutils-stdbuf.so"
+  guard (!path.toString.toList.any (fun c => c == ':' || c.isWhitespace))
+  return path
+
+#guard Stdbuf.hookPath "/opt/bin/stdbuf" == some "/opt/bin/lib/lutils-stdbuf.so"
+#guard (Stdbuf.hookPath "bin/stdbuf").isNone
+#guard (Stdbuf.hookPath "/foo:bar/stdbuf").isNone
+#guard (Stdbuf.hookPath "/two words/stdbuf").isNone
+
 private def stdbufLibrary : IO String := do
-  if System.Platform.isLinux then
-    for dir in ["/usr/libexec/coreutils", "/usr/lib/coreutils", "/usr/lib64/coreutils",
-                "/usr/lib/x86_64-linux-gnu/coreutils", "/usr/lib/aarch64-linux-gnu/coreutils"] do
-      let path : System.FilePath := dir ++ "/libstdbuf.so"
-      if let .ok md ← path.metadata.toBaseIO then
-        if md.type == .file then return path.toString
-  throw (IO.userError "system libstdbuf.so is unavailable")
+  unless System.Platform.isLinux do throw (IO.userError "requires Linux")
+  let some path := Stdbuf.hookPath (← IO.appPath)
+    | throw (IO.userError "invalid installation path for stdbuf")
+  if let .ok md ← path.metadata.toBaseIO then
+    if md.type == .file then return path.toString
+  throw (IO.userError s!"missing stdbuf hook: {path}")
 
 private def runBuffered (prog : String) (command : Stdbuf.Command) : IO UInt32 := do
   let ⟨modes, cmd, args⟩ := command

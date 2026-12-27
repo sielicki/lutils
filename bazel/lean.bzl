@@ -107,6 +107,44 @@ _lean_module = rule(
     }),
 )
 
+def _stdio(ctx):
+    # Run before the child's main, without initializing Lean in the child.
+    # Only the scalar exports referenced by the stdio adapter may survive.
+    # Undefined runtime references are a link error.
+    policy = ctx.attr.policy[LeanInfo]
+    adapter = _object(ctx, ctx.file.src, "native/stdbuf.cpp")
+    exports = ctx.actions.declare_file("commands/stdbuf.map")
+    ctx.actions.write(exports, "{ local: *; };\n")
+    out = ctx.actions.declare_file("bin/lib/lutils-stdbuf.so")
+    objects = [adapter] + policy.objects.to_list()
+    ctx.actions.run(
+        executable = "/usr/bin/cc",
+        arguments = [
+            "-shared", "-Wl,--gc-sections,-z,defs,-z,now,-z,relro",
+            "-Wl,--version-script=" + exports.path, "-o", out.path,
+        ] + [obj.path for obj in objects],
+        inputs = objects + [exports],
+        outputs = [out],
+        mnemonic = "StdbufLink",
+        env = {"PATH": "/usr/bin:/bin"},
+        execution_requirements = {"no-remote-exec": "1"},
+    )
+    return [
+        DefaultInfo(files = depset([out])),
+        OutputGroupInfo(
+            lean_imports = policy.imports,
+            c_sources = depset([ctx.file.src, exports], transitive = [ctx.attr.policy[OutputGroupInfo].c_sources]),
+        ),
+    ]
+
+_stdbuf_hook = rule(
+    implementation = _stdio,
+    attrs = dict(_TOOLS, **{
+        "policy": attr.label(providers = [LeanInfo]),
+        "src": attr.label(allow_single_file = [".cpp"]),
+    }),
+)
+
 def _c_sources(ctx, entry, modules, imports):
     # Mirror pkg_files' repository-relative paths. The response file lists
     # only this entry point and its transitive objects, one per line.
@@ -141,8 +179,8 @@ def main (args : List String) : IO UInt32 :=
     objects = depset([main], transitive = [dep.objects])
     flags = ["-Wl,-dead_strip"] if DARWIN else ["-Wl,--gc-sections", "-Wl,-s"]
     _run(ctx, ctx.file._leanc, "LeanLink", ["-o", exe.path] + flags +
-         [obj.path for obj in objects.to_list()], objects, [exe])
-    result = [DefaultInfo(executable = exe)]
+         [obj.path for obj in objects.to_list()], depset(ctx.files.runtime, transitive = [objects]), [exe])
+    result = [DefaultInfo(executable = exe, runfiles = ctx.runfiles(files = ctx.files.runtime))]
     if not ctx.attr.variant:
         result.append(_c_sources(ctx, c, ctx.attr.module[OutputGroupInfo].c_sources, dep.imports))
     return result
@@ -155,6 +193,7 @@ _lean_binary = rule(
         "tag": attr.string(),
         "command": attr.string(),
         "variant": attr.string(),
+        "runtime": attr.label_list(allow_files = True),
     }),
 )
 
@@ -231,6 +270,12 @@ def lutils_binaries(modules, libraries, applets):
             split = split,
         )
 
+    _stdbuf_hook(
+        name = "stdbuf_hook",
+        policy = ":Lutils.Stdbuf.Hook",
+        src = "native/stdbuf.cpp",
+        tags = ["manual"],
+    )
     commands = []
     for command, (module, tag) in applets.items():
         target = applet_target(command)
@@ -239,12 +284,13 @@ def lutils_binaries(modules, libraries, applets):
             module = ":" + module,
             tag = tag,
             command = command,
+            runtime = [":stdbuf_hook"] if command == "stdbuf" and not DARWIN else [],
             visibility = ["//visibility:public"],
         )
         commands.append(":" + target)
     native.filegroup(name = "applets", srcs = commands, visibility = ["//visibility:public"])
-    native.filegroup(name = "lean_imports", srcs = commands, output_group = "lean_imports")
-    native.filegroup(name = "command_sources", srcs = commands, output_group = "c_sources")
+    native.filegroup(name = "lean_imports", srcs = commands + [":stdbuf_hook"], output_group = "lean_imports")
+    native.filegroup(name = "command_sources", srcs = commands + [":stdbuf_hook"], output_group = "c_sources")
 
 def _mutant_src_impl(ctx):
     out = ctx.actions.declare_file("mutants/" + ctx.label.name + ".lean")

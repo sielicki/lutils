@@ -13,15 +13,21 @@ standard output after each line. Use `-o0` to disable output buffering.
 - The applet returns the child's exit status. Setup errors return 125,
   launch failures 126, and a missing command 127.
 
-## Linux dependency
+## Linux startup hook
 
-The applet starts the command directly. It loads the system
-[coreutils buffering library](https://github.com/coreutils/coreutils/blob/master/src/libstdbuf.c)
-in the child with `LD_PRELOAD`. The helper must be installed under a known
-system coreutils directory, such as
-[`/usr/libexec/coreutils` on Ubuntu](https://packages.ubuntu.com/noble/amd64/coreutils/filelist).
-The lookup never searches the working directory or `PATH`. Missing helpers
-and unsupported platforms produce a setup error.
+The parent validates modes in Lean and launches the command directly.
+After exec, only the child can configure its own C standard streams.
+On Linux the loader runs `lib/lutils-stdbuf.so` from the directory of the
+resolved `stdbuf` executable through `LD_PRELOAD`. Keep these two files
+together when copying the command. A missing hook, an installation path
+containing whitespace or a colon, or an unsupported platform results in
+a setup error. Lookup never searches the working directory or `PATH`.
+
+The [Lean decoder](../Lutils/Stdbuf/Hook.lean) uses unboxed scalars. The
+[stdio adapter](../native/stdbuf.cpp) supplies the environment bytes,
+allocates stream buffers and calls `setvbuf`. The hook has no dependency
+on GNU coreutils or the Lean runtime. The package test checks its dynamic
+dependencies and reads a child's output before normal exit flushing.
 
 The helper applies to dynamically linked programs using C standard streams.
 Static executables, commands that manage their own buffering or use raw
