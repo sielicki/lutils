@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Reject embedded NULs before xargs starts even the first batch."""
+"""Reject embedded NULs, invalid options and missing files before launching children."""
 
 import subprocess
 import sys
@@ -25,6 +25,11 @@ with tempfile.TemporaryDirectory() as directory:
         status, out, err = run(data, *options, *child, cwd=directory)
         assert not (Path(directory) / "ran").exists(), options
         assert status == 1 and not out and b"NUL" in err and b"-0" in err, (options, status, out, err)
+
+    for options in (["-a", "missing"], ["-s1"], ["-L0"], ["--max-chars=0"]):
+        status, out, err = run(b"item\n", *options, *child, cwd=directory)
+        assert status == 1 and not out and err, (options, status, out, err)
+        assert not (Path(directory) / "ran").exists(), options
 
 
 for options in [["-0"], ["-d", r"\0"]]:
