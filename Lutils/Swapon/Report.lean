@@ -1,8 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Shared.Common
-import Lutils.Shared.TextArgs
+import Lutils.Shared.Linux
+import Lutils.Shared.TextApplet
 
 namespace Lutils.Swapon
+
+open TextApplet (spaces)
 
 inductive Column where
   | name | kind | size | used | priority
@@ -58,8 +60,8 @@ structure Entry where
 private def parseEntry (line : String) : Except String Entry := do
   let [path, kind, size, used, priority] := wordsOf line | throw "invalid arguments (see --help)"
   let name := (path.replace "\\040" " ").replace "\\134" "\\"
-  let kib ← TextApplet.parseNatural size
-  let occupied ← TextApplet.parseNatural used
+  let kib ← Linux.parseNumber size
+  let occupied ← Linux.parseNumber used
   return ⟨name, kind, kib, occupied, priority⟩
 
 private def swapSize (kib : Nat) (bytes : Bool) : String := Id.run do
@@ -98,8 +100,6 @@ theorem Column.value_fits (col : Column) (bytes : Bool) (row : Entry)
     | inl same => subst row; exact Nat.le_max_left _ _
     | inr mem => exact Nat.le_trans (ih mem) (Nat.le_max_right _ _)
 
-private def spaces (n : Nat) := String.ofList (List.replicate n ' ')
-
 private def summaryRow (row : Entry) : String :=
   let tabs := fun n : Nat => if n < 10000000 then "\t\t" else "\t"
   row.name ++ spaces (max 1 (40 - row.name.utf8ByteSize)) ++ row.kind ++
@@ -119,27 +119,35 @@ private def table (q : Query) (rows : List Entry) : List String :=
   let header := if q.headings then [render Column.heading] else []
   header ++ rows.map fun row => render (fun col => col.value q.bytes row)
 
-def report (q : Query) (input : String) : Except String String := do
-  let _ :: lines := (linesOf input).1 | throw "invalid arguments (see --help)"
-  if lines.isEmpty then return ""
-  let rows ← lines.mapM parseEntry
-  if q.summary then
-    let header := "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority"
-    return unlinesOf (header :: rows.map summaryRow) true
-  return unlinesOf (table q rows) true
+/-- Summary rows print independently. A table needs all entries to compute its widths. -/
+def report (q : Query) (input : String) : List (Except String String) :=
+  match (linesOf input).1 with
+  | [] => [.error "invalid arguments (see --help)"]
+  | [_] => []
+  | _ :: lines =>
+    if q.summary then
+      let header := "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority"
+      .ok header :: lines.map fun line => summaryRow <$> parseEntry line
+    else
+      match lines.mapM parseEntry with
+      | .ok rows => (table q rows).map Except.ok
+      | .error message => [.error message]
 
-private def sample (args : List String) (rows : String) : Option String :=
-  ((parseQuery args).bind fun q => report q ("Filename Type Size Used Priority\n" ++ rows)).toOption
+private def sample (args : List String) (rows : String) : List (Option String) :=
+  match parseQuery args with
+  | .ok q => (report q ("Filename Type Size Used Priority\n" ++ rows)).map Except.toOption
+  | .error _ => [none]
 
-#guard sample [] "" == some ""
+#guard sample [] "" == []
 #guard sample ["--show=PRIO,name,PRIO"] "/swap file 2 0 -1\n" ==
-  some "PRIO NAME  PRIO\n  -1 /swap   -1\n"
+  [some "PRIO NAME  PRIO", some "  -1 /swap   -1"]
 #guard sample ["--raw", "--show=NAME,SIZE,USED"] "/a\\040b file 1536 0 -1\n" ==
-  some "NAME SIZE USED\n/a\\x20b 1.5M 0B\n"
-#guard sample ["--bytes", "--noheadings", "--show=SIZE"] "/s file 2 1 0" == some "2048\n"
-#guard sample ["-s"] "/s file 2 1 0\n" == some
-  ("Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/s" ++ spaces 38 ++ "file\t\t2\t\t1\t\t0\n")
-#guard (sample ["-s"] "/s file 2 1 0\n/b file bad 0 2").isNone
+  [some "NAME SIZE USED", some "/a\\x20b 1.5M 0B"]
+#guard sample ["--bytes", "--noheadings", "--show=SIZE"] "/s file 2 1 0" == [some "2048"]
+#guard sample ["-s"] "/s file 2 1 0\n/b file bad 0 2" ==
+  [some "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority",
+   some ("/s" ++ spaces 38 ++ "file\t\t2\t\t1\t\t0"), none]
+#guard sample ["--show"] "/s file 2 1 0\n/b file bad 0 2" == [none]
 #guard (parseQuery ["-a"]).toOption.isNone
 #guard (parseQuery ["--show=NAME,BAD"]).toOption.isNone
 

@@ -9,7 +9,8 @@ def runSwapon : Applet :=
     fun args => do
       let query ← IO.ofExcept (Swapon.parseQuery args)
       let input ← IO.FS.readFile (query.root / "proc/swaps")
-      putStr (← IO.ofExcept (Swapon.report query input))
+      for line in Swapon.report query input do
+        IO.println (← IO.ofExcept line)
       return exitOk
 
 abbrev SwaponApplet := AppletTag "swapon" runSwapon
