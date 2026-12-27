@@ -188,18 +188,18 @@ def lutils_binaries(modules, libraries, applets):
     _native_objects(
         name = "posix_objects",
         srcs = [
-            "native/accounts.c",
+            "native/accounts.cpp",
             "native/acl.c",
-            "native/copy.c",
-            "native/devices.c",
-            "native/filesystem.c",
-            "native/find.c",
-            "native/process.c",
+            "native/copy.cpp",
+            "native/devices.cpp",
+            "native/filesystem.cpp",
+            "native/find.cpp",
+            "native/process.cpp",
             "native/regex.c",
-            "native/shred.c",
-            "native/timestamps.c",
+            "native/shred.cpp",
+            "native/timestamps.cpp",
         ],
-        headers = ["native/posix.h"],
+        headers = ["native/posix.h", "native/fd.hpp", "native/ffi.hpp"],
         system = True,
     )
     _native_objects(
