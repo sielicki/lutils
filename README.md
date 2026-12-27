@@ -327,7 +327,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `basename` | Yes | GNU suite; uutils cases; GNU/uutils corpus; NetBSD cases |
 | BusyBox | `bash` | No | — |
 | BusyBox | `bbconfig` | No | — |
-| BusyBox | `bc` | No | — |
+| BusyBox | `bc` | Yes | Behavior cases |
 | BusyBox | `beep` | No | — |
 | BusyBox | `blkdiscard` | No | — |
 | BusyBox | `blkid` | No | — |
