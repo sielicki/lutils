@@ -1,27 +1,56 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Tee utility implementation. -/
+import Batteries.Data.Except
 import Lutils.Shared.Common
 
 namespace Lutils
+
+/-- Choose append mode and keep destinations in command-line order. -/
+def teeOptions (args : List String) : Except String (Bool × List String) :=
+  go false [] args
+where
+  go (append : Bool) (filesRev : List String) : List String → Except String (Bool × List String)
+    | [] => .ok (append, filesRev.reverse)
+    | arg :: rest =>
+      if arg = "--" then .ok (append, filesRev.reverse ++ rest)
+      else if arg == "-a" || arg == "--append" then go true filesRev rest
+      else if arg == "-i" || arg == "--ignore-interrupts" then go append filesRev rest
+      else if arg.startsWith "-" && arg.length > 1 then .error s!"invalid option -- '{arg}'"
+      else go append (arg :: filesRev) rest
+
+/-- The first terminator adds literal destinations without changing the mode or an earlier error. -/
+theorem teeOptions_terminator (before after : List String) (h : "--" ∉ before) :
+    teeOptions (before ++ "--" :: after) =
+      (teeOptions before).map (fun (append, files) => (append, files ++ after)) := by
+  unfold teeOptions
+  generalize false = append, ([] : List String) = filesRev
+  induction before generalizing append filesRev with
+  | nil => rfl
+  | cons arg rest ih =>
+    simp only [List.mem_cons, not_or] at h
+    simp only [List.cons_append, teeOptions.go, if_neg (Ne.symm h.1)]
+    split
+    · apply ih; exact h.2
+    split
+    · apply ih; exact h.2
+    split
+    · rfl
+    apply ih; exact h.2
+
+#guard teeOptions ["out", "-i", "-a", "-", "out"] = .ok (true, ["out", "-", "out"])
+#guard teeOptions ["--ignore-interrupts", "--append", "log"] = .ok (true, ["log"])
+#guard teeOptions ["log", "--", "-a", "--"] = .ok (false, ["log", "-a", "--"])
+#guard teeOptions ["log", "-x", "-y"] = .error "invalid option -- '-x'"
 
 /-- `tee [-a] [FILE]...`: copy stdin to stdout and each file. -/
 def runTee : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "tee [OPTION]... [FILE]..." args then
     return code
-  let (before, positional) := splitDoubleDash args
-  let mut append := false
-  let mut filesRev : List String := []
-  for a in before do
-    if a == "-a" || a == "--append" then
-      append := true
-    else if a == "-i" || a == "--ignore-interrupts" then
-      pure ()
-    else if a.startsWith "-" && a.length > 1 then
-      reportError prog s!"invalid option -- '{a}'"
+  let (append, files) ← match teeOptions args with
+    | .ok opts => pure opts
+    | .error message =>
+      reportError prog message
       return exitFail
-    else
-      filesRev := a :: filesRev
-  let files := filesRev.reverse ++ positional
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
   let mut outputs := #[("'standard output'", stdout)]
