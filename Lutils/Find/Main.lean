@@ -23,11 +23,12 @@ private structure Plan where
 private def primary (plan : Plan) (op : String) (args : List String) :
     IO (Test × List String) := do
   let opts ← plan.options.get
-  if ["-print", "-print0", "-printf", "-delete", "-exec", "-execdir"].contains op then
+  if ["-print", "-print0", "-printf", "-ls", "-delete", "-exec", "-execdir"].contains op then
     plan.options.modify fun o => { o with implicitPrint := false }
   match op with
   | "-print" => return (printTest "\n", args)
   | "-print0" => return (printTest "\x00", args)
+  | "-ls" => return (← listingTest, args)
   | "-true" => return (always, args)
   | "-false" => return (fun _ => pure false, args)
   | "-depth" =>
