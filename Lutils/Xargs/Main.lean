@@ -54,26 +54,86 @@ private def xargsWords (s : String) : Except String (List String) := do
   if started then words := word :: words
   return words.reverse
 
-private def runBatch (cmd : String) (args : List String) : IO UInt32 := do
-  if cmd.isEmpty then
-    IO.println (" ".intercalate args)
-    return exitOk
-  let child ← IO.Process.spawn { cmd, args := args.toArray, stdin := .null }
-  let code ← child.wait
-  return if code == 0 then 0 else if code == 255 then 124 else 123
+private abbrev Worker := IO.Process.Child { stdin := .null }
 
-/-- Run `xargs [-0|--null|-d DELIM|--delimiter=DELIM] [-r|--no-run-if-empty] [-n N | --max-args=N | -I STRING] [--] [COMMAND ...]`.
+private def childStatus (status code : UInt32) : UInt32 :=
+  if code == 255 then 124 else if code == 0 then status else max status 123
+
+private def drain (active : List Worker) (status : UInt32) : IO UInt32 := do
+  let mut result := status
+  for child in active do result := childStatus result (← child.wait)
+  return result
+
+/-- Wait for any available slot. Waiting on the oldest child alone can
+deadlock a batch whose worker is waiting for the next item to start. -/
+private def awaitSlot (active : List Worker) (jobs : Nat) (status : UInt32) :
+    IO (List Worker × UInt32) := do
+  if jobs == 1 then return ([], ← drain active status)
+  let mut result := status
+  let mut live := active
+  repeat
+    let mut pending := []
+    for child in live do
+      if let some code ← child.tryWait then
+        result := childStatus result code
+      else pending := child :: pending
+    live := pending
+    if jobs == 0 || live.length < jobs || result == 124 then break
+    IO.sleep 2
+  return (live, result)
+
+private def runBatches (cmd : String) (fixed items : List String)
+    (replace : Option String) (limit : Option Nat) (jobs : Nat) : IO UInt32 := do
+  let count := if replace.isSome then 1 else limit.getD items.length
+  let mut remaining := items
+  let mut status := exitOk
+  let mut active : List Worker := []
+  repeat
+    let (ready, code) ← awaitSlot active jobs status
+    active := ready
+    status := code
+    if status == 124 then break
+    let argv := match replace with
+      | some marker => fixed.map fun arg => arg.replace marker (remaining.headD "")
+      | none => fixed ++ remaining.take count
+    if cmd.isEmpty then
+      IO.println (" ".intercalate argv)
+    else
+      let spawn := IO.Process.spawn { cmd, args := argv.toArray, stdin := .null }
+      match ← spawn.toBaseIO with
+      | .ok child => active := child :: active
+      | .error err =>
+        discard (drain active status)
+        throw err
+    remaining := remaining.drop count
+    if remaining.isEmpty then break
+  drain active status
+
+/-- Split a cluster only while parsing options. Everything after a short
+option that takes a value belongs to that value, including punctuation. -/
+private def expandShort (opt : String) : Option (List String) := do
+  let '-' :: flag :: tail := opt.toList | none
+  if tail.isEmpty then none
+  let value := String.ofList tail
+  let key := "-" ++ String.singleton flag
+  match flag with
+  | '0' | 'r' => some [key, "-" ++ value]
+  | 'n' | 'P' | 'I' | 'd' => some [key, value]
+  | _ => none
+
+/-- Run xargs with configurable batch size and parallelism.
 The batch size counts input arguments only. -/
 def runXargs : Applet := fun prog args => do
   let mut rest := args
   let mut delimiter : Option String := none
   let mut skipEmpty := false
+  let mut jobs := 1
   let mut limit : Option Nat := none
   let mut replace : Option String := none
   while !rest.isEmpty do
     match rest with
     | "--help" :: _ =>
-        return ← helpAndExit prog "xargs [-0|--null|-d DELIM|--delimiter=DELIM] [-r|--no-run-if-empty] [-n N | --max-args=N | -I STRING] [--] [COMMAND ...]"
+        return ← helpAndExit prog "xargs [-0|--null|-d DELIM|--delimiter=DELIM] [-r|--no-run-if-empty] [-P N|--max-procs=N] [-n N | --max-args=N | -I STRING] [--] [COMMAND ...]"
     | "--version" :: _ => return ← versionAndExit prog
     | "--" :: more =>
         rest := more
@@ -90,6 +150,12 @@ def runXargs : Applet := fun prog args => do
     | "-r" :: more | "--no-run-if-empty" :: more =>
         skipEmpty := true
         rest := more
+    | "-P" :: count :: more | "--max-procs" :: count :: more =>
+        let some n := count.toNat? | do
+          reportError prog "expected nonnegative process count"
+          return exitFail
+        jobs := n
+        rest := more
     | "-n" :: count :: more | "--max-args" :: count :: more =>
         let some n := count.toNat? | do
           reportError prog "expected positive group size"
@@ -99,6 +165,9 @@ def runXargs : Applet := fun prog args => do
           return exitFail
         limit := some n
         rest := more
+    | "--replace" :: more =>
+        replace := some "{}"
+        rest := more
     | "-I" :: marker :: more =>
         if marker.isEmpty then
           reportError prog "empty replacement string"
@@ -106,11 +175,17 @@ def runXargs : Applet := fun prog args => do
         replace := some marker
         rest := more
     | opt :: more =>
+        if let some flags := expandShort opt then
+          rest := flags ++ more
+          continue
         if opt.startsWith "--delimiter=" then
           rest := "-d" :: (opt.drop "--delimiter=".length).copy :: more
           continue
-        if opt.startsWith "-d" && opt != "-d" then
-          rest := "-d" :: (opt.drop 2).copy :: more
+        if opt.startsWith "--max-procs=" then
+          rest := "-P" :: (opt.drop "--max-procs=".length).copy :: more
+          continue
+        if opt.startsWith "--replace=" then
+          rest := "-I" :: (opt.drop "--replace=".length).copy :: more
           continue
         if opt.startsWith "--max-args=" then
           rest := "-n" :: (opt.drop "--max-args=".length).copy :: more
@@ -129,30 +204,19 @@ def runXargs : Applet := fun prog args => do
     let some s := String.fromUTF8? (← readStdinBytes) | throw (IO.userError "expected UTF-8 input")
     if delimiter != some "\x00" && s.contains '\x00' then
       throw (IO.userError "NUL in input argument; use -0 for NUL-separated input")
-    let mut items ← if let some sep := delimiter then
+    let items ← if let some sep := delimiter then
         let parts := s.splitOn sep
         pure (if s.isEmpty || s.endsWith sep then parts.dropLast else parts)
       else if replace.isSome then pure ((s.splitOn "\n").filter (!·.isEmpty))
       else match xargsWords s with
         | .ok ws => pure ws
         | .error message => throw (IO.userError message)
-    if items.isEmpty then
-      if skipEmpty || replace.isSome then return exitOk
-      return ← runBatch cmd fixed
-    let count := if replace.isSome then 1 else limit.getD items.length
-    let mut status := exitOk
-    while !items.isEmpty do
-      let argv := match replace with
-        | some marker => fixed.map fun arg => arg.replace marker (items.headD "")
-        | none => fixed ++ items.take count
-      let code ← runBatch cmd argv
-      if code == 124 then return code
-      if code != 0 then status := code
-      items := items.drop count
-    return status
+    if items.isEmpty && (skipEmpty || replace.isSome) then return exitOk
+    runBatches cmd fixed items replace limit jobs
   catch e =>
     reportError prog (describeError e)
     if let .noFileOrDirectory .. := e then return 127
+    if let .permissionDenied .. := e then return 126
     return exitFail
 
 /-- Multicall registration for `xargs`. -/
