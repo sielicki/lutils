@@ -6,6 +6,37 @@ import Std.Data.HashMap
 
 namespace Lutils
 
+private structure SedFlags where
+  all : Bool := false
+  printOnMatch : Bool := false
+  insensitive : Bool := false
+  occurrence : Option Nat := none
+
+private def sedFlags (input : List Char) : Except String SedFlags := do
+  let mut flags : SedFlags := {}
+  let mut rest := input
+  while !rest.isEmpty do
+    let c :: tail := rest | break
+    rest := tail
+    if isAsciiSpace c then continue
+    match c with
+    | 'I' | 'i' => flags := { flags with insensitive := true }
+    | 'g' =>
+      if flags.all then throw "multiple g options"
+      flags := { flags with all := true }
+    | 'p' =>
+      if flags.printOnMatch then throw "multiple p options"
+      flags := { flags with printOnMatch := true }
+    | _ =>
+      unless c.isDigit do throw "unsupported substitution"
+      if flags.occurrence.isSome then throw "multiple number options"
+      let (digits, more) := tail.span Char.isDigit
+      let n ← TextApplet.parseNatural (String.ofList (c :: digits))
+      if n == 0 then throw "number option may not be zero"
+      flags := { flags with occurrence := some n }
+      rest := more
+  return flags
+
 private inductive SedOp where
   | print
   | delete
@@ -15,7 +46,7 @@ private inductive SedOp where
   | insert (text : String)
   | append (text : String)
   | change (text : String)
-  | substitute (regex : Option SedRegex) (parts : Array SedPart) (all printOnMatch : Bool)
+  | substitute (regex : Option SedRegex) (sections : Array SedSection) (flags : SedFlags)
 
 private inductive SedPoint where
   | number (n : Nat)
@@ -151,14 +182,14 @@ private def parseSed (extended : Bool) (script : String) : Except String (Array 
           let (needle, body) ← sedField delim body
           let (replacement, body) ← sedField delim body
           let (options, tail) := body.span (fun c => !sedSeparator c && c != '}')
-          let flags := (String.ofList options).trimAscii.copy
-          if !["", "g", "p", "gp", "pg"].contains flags then
-            throw "unsupported substitution"
-          let (parts, lastGroup) ← sedParts replacement
+          let flags ← sedFlags options
+          let (sections, lastGroup) ← sedSections replacement
           if needle.isEmpty && lastGroup != 0 then
             throw "capture references require an explicit pattern"
-          let regex ← if needle.isEmpty then pure none else some <$> sedCompile needle lastGroup extended
-          pure (SedOp.substitute regex parts (flags.contains 'g') (flags.contains 'p'), tail)
+          if needle.isEmpty && flags.insensitive then throw "modifiers require an explicit pattern"
+          let regex ← if needle.isEmpty then pure none
+            else some <$> sedCompile needle lastGroup extended flags.insensitive
+          pure (SedOp.substitute regex sections flags, tail)
       | _ => throw "unsupported command"
     commands := commands.push ⟨address, negate, op⟩
     rest := remaining.dropWhile (fun c => c == ' ' || c == '\t')
@@ -231,12 +262,13 @@ private def sedCycle (commands : Array SedCommand) (silent : Bool) (number : Nat
     | .print =>
         output := output.push line
         forceNl := false
-    | .substitute pattern parts all printOnMatch =>
+    | .substitute pattern sections flags =>
         if pattern.isSome then modify fun state => { state with history := pattern }
         let some regex := (← get).history | throw "no previous regular expression"
-        if let some result ← sedReplace line regex parts all then
+        let occurrence := flags.occurrence.getD 1
+        if let some result ← sedReplaceSections line regex sections flags.all occurrence then
           line := result
-          if printOnMatch then
+          if flags.printOnMatch then
             output := output.push line
             forceNl := false
   return Sed.finishCycle output pending quit forceNl (if silent then none else some line)
@@ -266,6 +298,18 @@ private def sedEditText (commands : Array SedCommand) (silent : Bool) (text : St
   | .error _ => false
 #guard (parseSed false "1,2q").toOption.isNone
 #guard (parseSed true "s//\\1/").toOption.isNone
+#guard match parseSed true "s/(b?)-/\\u\\1x/g" with
+  | .ok cmds => (sedEditText cmds false "a-b-").toOption == some ("aXBx", false)
+  | .error _ => false
+#guard match parseSed true "s/(b?)-/x\\u\\1/g" with
+  | .ok cmds => (sedEditText cmds false "a-b-").toOption == some ("axxB", false)
+  | .error _ => false
+#guard match parseSed false "s/abc/\\L\\u&\\E!/2Ig" with
+  | .ok cmds => (sedEditText cmds false "AbC abc ABC").toOption == some ("AbC Abc! Abc!", false)
+  | .error _ => false
+#guard (parseSed false "s/a/x/0").toOption.isNone
+#guard (parseSed false "s/a/x/2g3").toOption.isNone
+#guard (parseSed false "s//x/I").toOption.isNone
 
 /-- In-place edits use a fresh cycle count per file. Read strictly so an invalid
 UTF-8 file cannot be silently replaced with a lossy decoding. -/
