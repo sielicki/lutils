@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Native sanitizers
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'native/**'
+      - 'tests/native/**'
+      - '.github/workflows/native.yml'
+  push:
+    branches: [main]
+    paths: ['native/**', 'tests/native/**', '.github/workflows/native.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  sanitize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    env:
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      CXX: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install LLVM standard library
+        if: matrix.compiler == 'clang++'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libc++-dev libc++abi-dev
+      - name: Check native ownership and system call boundaries
+        run: |
+          flags=(-std=c++23)
+          if [[ "$CXX" == clang++ ]]; then
+            flags=(-std=c++2c -stdlib=libc++)
+          fi
+          for test in tests/native/*.cpp; do
+            echo "Running $test"
+            "$CXX" "${flags[@]}" -I. -O1 -g -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
+              -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all \
+              "$test" -o "$RUNNER_TEMP/native-test"
+            "$RUNNER_TEMP/native-test"
+          done
