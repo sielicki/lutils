@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Uniq utility implementation (subset: no obsolete `+N`/`-N` operand syntax). -/
 import Lutils.Shared.Common
+import Lutils.Uniq.Runs
 
 namespace Lutils
 
@@ -75,19 +76,15 @@ private def splitRecords (data : ByteArray) (zero : Bool) : List ByteArray := Id
 /-- Consecutive runs sharing a key, keeping every line for `-D`/`--group`. -/
 def uniqGroups (opts : UniqOptions) (lines : List ByteArray) :
     List (List ByteArray) :=
-  Id.run do
-    let mut groups := []
-    let mut current : List ByteArray := []
-    let mut previousKey : List ByteArray := []
-    for line in lines do
-      let key := uniqKey opts line
-      if !current.isEmpty && previousKey != key then
-        groups := current.reverse :: groups
-        current := []
-      current := line :: current
-      previousKey := key
-    if !current.isEmpty then groups := current.reverse :: groups
-    return groups.reverse
+  Uniq.runs (uniqKey opts) lines
+
+#guard uniqGroups {} [] == []
+#guard uniqGroups { ignoreCase := true } ["a".toUTF8, "A".toUTF8, "b".toUTF8, "a".toUTF8] ==
+  [["a".toUTF8, "A".toUTF8], ["b".toUTF8], ["a".toUTF8]]
+#guard uniqGroups { skipFields := 1 } ["X a".toUTF8, "Y a".toUTF8] ==
+  [["X a".toUTF8, "Y a".toUTF8]]
+#guard uniqGroups { checkChars := some 0 } [ByteArray.empty, "x".toUTF8] ==
+  [[ByteArray.empty, "x".toUTF8]]
 
 private def renderGroups (opts : UniqOptions) (lines : List ByteArray) : ByteArray :=
   let delim : UInt8 := if opts.zero then 0 else 10
