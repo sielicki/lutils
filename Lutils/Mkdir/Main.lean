@@ -4,7 +4,9 @@ import Batteries.Data.Except
 import Lutils.Shared.Cli
 import Lutils.Shared.Filesystem
 import Lutils.Shared.Link
+import Lutils.Shared.Mode
 import Lutils.Shared.Path
+import Lutils.Shared.PathQuote
 
 namespace Lutils
 
@@ -53,6 +55,7 @@ private theorem readDigits_iff (bits value : Nat) (digits : List Char) (bound : 
 
 private structure Options where
   parents : Bool
+  verbose : Bool
   mode : Option UInt32
   operands : List String
   deriving DecidableEq
@@ -63,70 +66,140 @@ private inductive ParseError where
   | missingOperand
   deriving DecidableEq
 
+/-- Split clusters only up to the first value option. A separate mode and
+everything after the option terminator must pass through unchanged. -/
+private def expandFlags (args : List String) : List String := Id.run do
+  let mut words := #[]
+  let mut literal := false
+  let mut value := false
+  for arg in args do
+    if literal || value then
+      words := words.push arg
+      value := false
+    else if arg.startsWith "-p" || arg.startsWith "-v" then
+      let (flags, rest) := arg.toList.tail.span (fun c => c == 'p' || c == 'v')
+      if !rest.isEmpty && rest.head? != some 'm' then
+        words := words.push arg
+        continue
+      for c in flags do words := words.push ("-" ++ String.singleton c)
+      unless rest.isEmpty do
+        words := words.push ("-" ++ String.ofList rest)
+        value := rest == ['m']
+    else
+      words := words.push arg
+      literal := arg == "--"
+      value := arg == "-m" || arg == "--mode"
+  return words.toList
+
+private def permissions (raw : String) (mask : Nat) : Option UInt32 := do
+  guard (!raw.isEmpty)
+  let digits := raw.toList
+  if digits.all Char.isDigit then return (← readDigits 0 digits).toUInt32
+  -- Symbolic actions start at a=rwx. Only omitted classes consult the umask.
+  let spec ← (Mode.parse raw).toOption
+  return (spec.apply 0o777 mask true).toUInt32
+
 open scoped TextApplet in
-private def parse (args : List String) : Except ParseError Options := do
-  let opts ← match cli% args ["-p", "--parents", "-v", "--verbose",
+private def parse (args : List String) (mask : Nat := 0) : Except ParseError Options := do
+  let opts ← match cli% (expandFlags args) ["-p", "--parents", "-v", "--verbose",
       "-m" : required, "--mode" : required] with
     | .ok opts => pure opts
     | .error msg => throw (.option msg)
   -- The parser stores options newest first, including across the two spellings.
   let mode ← opts.options.head?.mapM fun (_, raw) => do
-    if raw.isEmpty then throw (.invalidMode raw)
-    let some bits := readDigits 0 raw.toList | throw (.invalidMode raw)
-    return bits.toUInt32
+    let some bits := permissions raw mask | throw (.invalidMode raw)
+    return bits
   if opts.operands.isEmpty then throw .missingOperand
-  return ⟨opts.has "-p" || opts.has "--parents", mode, opts.operands⟩
+  let parents := opts.has "-p" || opts.has "--parents"
+  let verbose := opts.has "-v" || opts.has "--verbose"
+  return ⟨parents, verbose, mode, opts.operands⟩
 
 #guard parse ["first", "-m888", "--mode=00777", "-p", "--", "-v"] =
-  .ok ⟨true, some 0o777, ["first", "-v"]⟩
-#guard parse ["--parents", "-v", "dir///"] = .ok ⟨true, none, ["dir///"]⟩
-#guard parse ["-m", "0", "d"] = .ok ⟨false, some 0, ["d"]⟩
+  .ok ⟨true, false, some 0o777, ["first", "-v"]⟩
+#guard parse ["--parents", "-v", "dir///"] = .ok ⟨true, true, none, ["dir///"]⟩
+#guard parse ["-m", "0", "d"] = .ok ⟨false, false, some 0, ["d"]⟩
 #guard parse ["-m700", "--mode=1000"] = .error (.invalidMode "1000")
 #guard parse ["--mode=", "dir"] = .error (.invalidMode "")
 #guard parse ["-m78", "dir"] = .error (.invalidMode "78")
 #guard parse ["-m888", "--mode"] = .error (.option "missing value for --mode")
 #guard parse ["-p"] = .error .missingOperand
+#guard parse ["-vp", "a/b", "--", "-pv"] = .ok ⟨true, true, none, ["a/b", "-pv"]⟩
+#guard parse ["-pvm", "u=rwx,go=", "tree"] = .ok ⟨true, true, some 0o700, ["tree"]⟩
+#guard parse ["-vmgo-w", "d"] 0o077 = .ok ⟨false, true, some 0o755, ["d"]⟩
+#guard parse ["--mode", "-vp", "d"] = .error (.invalidMode "-vp")
+#guard permissions "u=rwX,g=u,o=" 0o077 == some 0o770
+#guard permissions "=rwx" 0o027 == some 0o750
 
-private def mkdirFailure (operand : String) (parents : Bool) (e : IO.Error) :
-    IO (String × String) := do
-  match e with
-  | .alreadyExists (some path) _ _ =>
-    -- createDirAll reports the component where it stopped. GNU diagnoses
-    -- traversal of a non-directory parent, but keeps EEXIST for dangling links.
-    if parents && path != stripTrailingSlashes operand then
-      if ← (System.FilePath.mk path).pathExists then
-        return (path, "Not a directory")
-      return (path, describeError e)
-  | .inappropriateType _ _ _ => return (operand, "Not a directory")
-  | _ => pure ()
-  return (operand, describeError e)
+/-- Intermediate directories allow their owner to create the next component. -/
+def parentMode (mask : Nat) : Nat :=
+  (0o777 ^^^ (mask &&& 0o777)) ||| 0o300
 
-private def create (prog : String) (opts : Options) : IO UInt32 := do
+theorem parentMode_bit (mask i : Nat) (valid : (0o777 : Nat).testBit i = true) :
+    (parentMode mask).testBit i = (!mask.testBit i || (0o300 : Nat).testBit i) := by
+  cases h : mask.testBit i <;> simp [parentMode, valid, h]
+
+#guard parentMode 0o027 == 0o750
+#guard parentMode 0o377 == 0o700
+
+-- Keep the kernel's ordinary creation mode and default ACLs when possible.
+private def tryCreate (path : String) (mode : Option UInt32) : IO (Option String) := do
+  if let some bits := mode then return ← Filesystem.mkdirMode path bits
+  try
+    IO.FS.createDir path
+    return none
+  catch e =>
+    if let .alreadyExists .. := e then return some (describeError e)
+    throw e
+
+private def createOne (prog path : String) (opts : Options) (mode : Option UInt32)
+    (ancestor : Bool) : IO Bool := do
+  try
+    if let some reason ← tryCreate path mode then
+      if opts.parents then
+        let entry := System.FilePath.mk path
+        if ← entry.isDir then return true
+        -- Preserve EEXIST for dangling symlinks and for the operand itself.
+        if ancestor then
+          if ← entry.pathExists then throw (IO.userError "Not a directory")
+      throw (IO.userError reason)
+    if opts.verbose then
+      IO.println s!"{prog}: created directory {shellQuotePath path (← unicodeLocale)}"
+    return true
+  catch e =>
+    let reason := match e with
+      | .inappropriateType .. => "Not a directory"
+      | _ => describeError e
+    reportError prog s!"cannot create directory {← linkQuote path}: {reason}"
+    return false
+
+private def createOperand (prog operand : String) (opts : Options)
+    (parentBits : Option UInt32) : IO Bool := do
+  if opts.parents then
+    -- Keep each spelling for verbose output. Never collapse .. through a symlink.
+    let mut path := ""
+    for part in ((stripTrailingSlashes operand).splitOn "/").dropLast do
+      path := path ++ part
+      unless part.isEmpty do
+        unless ← createOne prog path opts parentBits true do return false
+      path := path.push '/'
+  createOne prog operand opts opts.mode false
+
+private def create (prog : String) (opts : Options) (mask : Nat) : IO UInt32 := do
+  let parentBits := if mask &&& 0o300 == 0 then none else some (parentMode mask).toUInt32
   let mut status := exitOk
   for d in opts.operands do
-    try
-      if let some bits := opts.mode then
-        if opts.parents then
-          -- Only the leaf gets the explicit mode, even with trailing slashes.
-          let path : System.FilePath := stripTrailingSlashes d
-          if let some parent := path.parent then IO.FS.createDirAll parent
-        Filesystem.createDirMode d bits opts.parents
-      else if opts.parents then IO.FS.createDirAll d
-      else IO.FS.createDir d
-    catch e =>
-      let (path, reason) ← mkdirFailure d opts.parents e
-      reportError prog s!"cannot create directory {← linkQuote path}: {reason}"
-      status := exitFail
+    unless ← createOperand prog d opts parentBits do status := exitFail
   return status
 
 end Mkdir
 
-/-- `mkdir [-p] [-m OCTAL] DIRECTORY...` -/
+/-- `mkdir [-pv] [-m MODE] DIRECTORY...` -/
 def runMkdir : Applet := fun prog args => do
-  let usage := "mkdir [-p] [-m OCTAL] DIRECTORY..."
+  let usage := "mkdir [-pv] [-m MODE] DIRECTORY..."
   if let some code ← handleMetaFlags prog usage args then return code
-  match Mkdir.parse args with
-  | .ok opts => Mkdir.create prog opts
+  let mask := (← Filesystem.currentMask).toNat
+  match Mkdir.parse args mask with
+  | .ok opts => Mkdir.create prog opts mask
   | .error err =>
     match err with
     | .option message => reportError prog message

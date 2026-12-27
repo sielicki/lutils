@@ -20,9 +20,9 @@ def readLinkBytes (path : String) : IO ByteArray := do
     if bytes.size < capacity then return bytes
   throw (IO.userError "symbolic link target too long")
 
--- The only recoverable mkdir error is EEXIST. Retain its original diagnostic
--- even if the directory check itself fails.
-@[extern "lu_mkdir_mode"] private opaque mkdirMode (path : @& String)
+/-- Return none on creation or the original EEXIST message on a collision.
+All other failures raise an IO error. -/
+@[extern "lu_mkdir_mode"] opaque mkdirMode (path : @& String)
     (mode : UInt32) : IO (Option String)
 
 def createDirMode (path : String) (mode : UInt32) (parents : Bool) : IO Unit := do

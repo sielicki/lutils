@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare numeric mkdir modes and untouched existing paths with GNU mkdir."""
+"""Compare mkdir modes and untouched existing paths with GNU mkdir."""
 
 from pathlib import Path
 import subprocess
@@ -30,3 +30,5 @@ check("--mode=0750", "-p", "one/child///", "two/child", "existing", "alias")
 check("-m770", "--", "-directory")
 check("--mode", "700", "existing", "later")
 check("before", "-p", "-m", "888", "after/child")
+check("--mode=go-w", "public", mask=0o077)
+check("-vp", "-m", "u=rwx,g=rx,o=", "sealed/child", "sealed/next", mask=0o377)
