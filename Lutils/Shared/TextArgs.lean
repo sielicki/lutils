@@ -43,4 +43,16 @@ def parseWidth (args : Args) (fallback : String) : Except String Nat := do
   if n == 0 || n > 1048576 then throw "width out of range"
   return n
 
+/-- The option terminator protects every following word, even another terminator. -/
+theorem parseArgs_after_terminator (args flags values : List String) :
+    parseArgs ("--" :: args) flags values = .ok { operands := args } := by
+  simp [parseArgs, parseArgs.go]
+
+#guard ((parseArgs ["-w8", "a", "--width=4", "--", "-b"] [] ["-w", "--width"]).toOption.map
+  (fun a => (a.operands, a.get "-w" "", a.get "--width" ""))) == some (["a", "-b"], "8", "4")
+#guard (parseArgs ["--width"] [] ["--width"]).toOption.isNone
+#guard (parseWidth {} "0").toOption.isNone
+#guard (parseWidth {} "1048576").toOption == some 1048576
+#guard (parseWidth {} "1048577").toOption.isNone
+
 end Lutils.TextApplet
