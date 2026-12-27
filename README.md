@@ -396,7 +396,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `expr` | Yes | Basic case |
 | BusyBox | `factor` | Yes | Basic case |
 | BusyBox | `fakeidentd` | No | — |
-| BusyBox | `fallocate` | No | — |
+| BusyBox | `fallocate` | Yes | Behavior cases |
 | BusyBox | `false` | Yes | GNU/uutils corpus |
 | BusyBox | `fatattr` | No | — |
 | BusyBox | `fbset` | No | — |
