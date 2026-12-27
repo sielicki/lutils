@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Check split positions, byte counts and both output files."""
+"""Check split positions, byte counts and the names and contents of emitted files."""
 
 from command_cases import coreutils
 from corpus import Case
 
+
+LINES = b"beta 10\nalpha 2\nalpha 1\nalpha 1\n"
 
 CASES = [
     *coreutils("csplit", "empty-prefix", ("-", "1"), stdin=b"only line\n"),
@@ -22,4 +24,21 @@ CASES = [
     # GNU BRE repetition must consume at least one literal dot.
     Case("gnu", "csplit", "repeated-dot", args=("-", r"/^a\.\+b$/"),
          stdin=b"ab\naxb\na...b\ntail\n"),
+    Case("gnu", "csplit", "quiet-suffix", ("-s", "-f", "part", "-b", "%03d", "-", "2"),
+         stdin=LINES),
+    Case("gnu", "csplit", "quiet-elide", ("-s", "-z", "-", "1"), stdin=LINES),
+    Case("gnu", "csplit", "quiet-suppress", ("-s", "--suppress-matched", "-", "2"),
+         stdin=LINES),
+    Case("gnu", "csplit", "formatted-suffix",
+         ("--prefix=part", "--suffix-format=%%-%#05X.out", "-n4", "-", "2"), stdin=LINES),
+    Case("gnu", "csplit", "elide-renumbers",
+         ("--elide-empty-files", "--digits=3", "-fpart", "-", "/^beta/"), stdin=LINES),
+    Case("gnu", "csplit", "suppress-only-first-match",
+         ("--suppress-matched", "-", "/^MARK$/"), stdin=b"\xff\nMARK\n\x00\nMARK\nend"),
+    Case("gnu", "csplit", "suppress-final",
+         ("--suppress-matched", "-b%.3o", "-", "2"), stdin=b"first\nlast"),
+    Case("gnu", "csplit", "elide-both",
+         ("-zq", "--suppress-matched", "-", "1"), stdin=b"one\n"),
+    Case("gnu", "csplit", "bad-suffix-type", ("-b", "%s", "-", "2"), stdin=LINES),
+    Case("gnu", "csplit", "multiple-conversions", ("-b", "%d%u", "-", "2"), stdin=LINES),
 ]
