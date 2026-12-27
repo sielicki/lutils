@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/packages.yml'
       - 'BUILD.bazel'
+      - 'LICENSE'
       - 'MODULE.bazel*'
       - 'bazel/lean.bzl'
       - 'bazel/packages.bzl'
@@ -16,6 +17,7 @@ on:
     paths:
       - '.github/workflows/packages.yml'
       - 'BUILD.bazel'
+      - 'LICENSE'
       - 'MODULE.bazel*'
       - 'bazel/lean.bzl'
       - 'bazel/packages.bzl'

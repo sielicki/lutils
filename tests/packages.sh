@@ -18,6 +18,8 @@ version="$(dpkg-deb -f "$deb" Version)"
 test "$(dpkg-deb -f "$deb" Package)" = lutils
 test "$(dpkg-deb -f "$deb" Architecture)" = "$deb_arch"
 test "$(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}' "$rpm_file")" = "lutils $version $(uname -m)"
+test "$(rpm -qp --qf '%{LICENSE}' "$rpm_file")" = Apache-2.0
+test "$(rpm -qp --licensefiles "$rpm_file")" = /usr/share/licenses/lutils/LICENSE
 test -z "$(rpm -qp --scripts "$rpm_file")"
 dpkg-deb -f "$deb" Depends
 rpm -qp --requires "$rpm_file"
@@ -35,7 +37,15 @@ printf '%s\n' "${@##*/}" | sort > "$work/expected"
 for fmt in deb rpm; do
     root="$work/$fmt"
     find "$root" ! -type d -printf '%P\n' | sort > "$work/actual"
-    sed "s|^|$prefix/|" "$work/expected" | diff -u - "$work/actual"
+    case "$fmt" in
+        deb) license=usr/share/doc/lutils/copyright ;;
+        rpm) license=usr/share/licenses/lutils/LICENSE ;;
+    esac
+    { sed "s|^|$prefix/|" "$work/expected"; echo "$license"; } | diff -u - "$work/actual"
+    test -f "$root/$license"
+    test ! -L "$root/$license"
+    test "$(stat -c %a "$root/$license")" = 644
+    cmp LICENSE "$root/$license"
     for file in "$@"; do
         target="$root/$prefix/${file##*/}"
         test -f "$target"

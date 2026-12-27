@@ -27,10 +27,23 @@ def lutils_packages():
         prefix = _BINDIR,
         attributes = attrs,
     )
+    pkg_files(
+        name = "deb_license",
+        srcs = ["LICENSE"],
+        prefix = "/usr/share/doc/lutils",
+        renames = {"LICENSE": "copyright"},
+        attributes = pkg_attributes(mode = "0644", user = "root", group = "root"),
+    )
+    pkg_files(
+        name = "rpm_license",
+        srcs = ["LICENSE"],
+        prefix = "/usr/share/licenses/lutils",
+        attributes = pkg_attributes(mode = "0644", user = "root", group = "root", rpm_filetag = "%license"),
+    )
     payload = [":package_directory", ":package_commands"]
     pkg_tar(
         name = "deb_data",
-        srcs = payload,
+        srcs = payload + [":deb_license"],
         extension = "tar.gz",
         compression_level = 3,
         tags = ["manual"],
@@ -62,9 +75,8 @@ def lutils_packages():
             "@platforms//cpu:x86_64": "x86_64",
             "@platforms//cpu:aarch64": "aarch64",
         }),
-        srcs = payload,
-        # The project has not declared a distribution license.
-        license = "LicenseRef-Unspecified",
+        srcs = payload + [":rpm_license"],
+        license = "Apache-2.0",
         summary = _SUMMARY,
         description = _SUMMARY,
         url = _HOMEPAGE,
@@ -90,6 +102,6 @@ def lutils_packages():
         name = "packages_test",
         srcs = ["tests/packages.sh"],
         args = ["$(rootpath :deb)", "$(rootpath :rpm)", "$(rootpaths :applets)"],
-        data = [":deb", ":rpm", ":applets"],
+        data = ["LICENSE", ":deb", ":rpm", ":applets"],
         tags = ["manual", "external", "no-remote-exec"],
     )
