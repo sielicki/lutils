@@ -231,26 +231,48 @@ private def decodeStream (input : ByteArray) (start : Nat) : Except String (Byte
     pos := next
   throw "missing XZ index"
 
-/-- Store up to 64 KiB per LZMA2 packet. Only the first packet resets the dictionary. -/
-private def storePackets (out input : ByteArray) : ByteArray := Id.run do
+/-- Both LZMA2 sizes are one-based, with the low 16 bits in big-endian order. -/
+private def packetLength (size : Nat) : UInt8 × UInt8 :=
+  (UInt8.ofNat ((size - 1) / 256), UInt8.ofNat (size - 1))
+
+private theorem packetLength_exact (size : Nat) (lo : 1 ≤ size) (hi : size ≤ 65536) :
+    (packetLength size).1.toNat * 256 + (packetLength size).2.toNat + 1 = size := by
+  simp only [packetLength, UInt8.toNat_ofNat]
+  omega
+
+/-- Each compressed packet starts a fresh dictionary and models (0xe0).
+Its six-byte header includes lc=3, lp=0, pb=2. A stored packet needs
+only three bytes, so compare complete packet sizes before choosing. -/
+private def encodePacket (out input : ByteArray) (pos count : Nat) : ByteArray := Id.run do
+  let (hi, lo) := packetLength count
+  -- A range-coded payload needs at least five bytes.
+  if count > 8 then
+    let packed := lzmaEncodeChunk (input.extract pos (pos + count))
+    if packed.size + 6 < count + 3 then
+      let (a, b) := packetLength packed.size
+      let header := ByteArray.mk #[0xe0, hi, lo, a, b, 0x5d]
+      return appendBytes (appendBytes out header) packed
+  let header := ByteArray.mk #[if pos == 0 then 1 else 2, hi, lo]
+  let bytes := appendBytes out header
+  return input.copySlice pos bytes bytes.size count false
+
+/-- Limit each input chunk to 64 KiB so either representation fits. -/
+private def encodePackets (out input : ByteArray) : ByteArray := Id.run do
   let mut bytes := out
   for pos in [0:input.size:65536] do
     let count := min 65536 (input.size - pos)
-    bytes := bytes.push (if pos == 0 then 1 else 2)
-    bytes := bytes.push ((count - 1) >>> 8).toUInt8
-    bytes := bytes.push (count - 1).toUInt8
-    bytes := input.copySlice pos bytes bytes.size count false
+    bytes := encodePacket bytes input pos count
   return bytes.push 0
 
 end Xz
 open Xz
 
-/-- Write a CRC64 stream using the uncompressed packet form of LZMA2. -/
+/-- Write one CRC64 stream, compressing each packet when it saves space. -/
 def xzEncode (input : ByteArray) : Except String ByteArray := do
   let header := streamHeader .crc64
   if input.isEmpty then return header ++ (← trailer .crc64 0 ByteArray.empty)
   let block := withCRC (ByteArray.mk #[2, 0, 0x21, 1, 0, 0, 0, 0])
-  let bytes := storePackets (header ++ block) input
+  let bytes := encodePackets (header ++ block) input
   let records ← addRecord ByteArray.empty (bytes.size - header.size + 8) input.size
   return pad bytes ++ crc64 input ++ (← trailer .crc64 1 records)
 
@@ -287,6 +309,22 @@ private def emptyStream := ByteArray.mk #[
 #guard (let bytes := ByteArray.mk #[0, 255, 65]
   (xzEncode bytes).toOption.any fun stream =>
     (xzDecode (stream ++ ByteArray.mk #[0, 0, 0, 0] ++ stream)).toOption == some (bytes ++ bytes))
+
+private def repeated := ByteArray.mk (Array.replicate 512 0x61)
+
+#guard (let data := ByteArray.mk #[0, 253, 33, 199, 67, 163, 99, 128, 225]
+  encodePackets ByteArray.empty data == (ByteArray.mk #[1, 0, 8] ++ data).push 0)
+#guard (xzEncode repeated).toOption.any fun stream =>
+  stream[24]? == some 0xe0 && stream.size < repeated.size &&
+    (xzDecode stream).toOption == some repeated
+
+-- Exercise both transitions with small packets instead of a large test fixture.
+#guard (let input := "ab".toUTF8 ++ repeated ++ "cd".toUTF8
+  let first := encodePacket ByteArray.empty input 0 2
+  let middle := encodePacket first input 2 repeated.size
+  let last := encodePacket middle input (2 + repeated.size) 2
+  first[0]? == some 1 && middle[first.size]? == some 0xe0 && last[middle.size]? == some 2 &&
+    (lzma2Decode (last.push 0) 0 4096).toOption == some (input, last.size + 1))
 
 /-- Two blocks storing "abc" with both optional sizes. A wrong size in
 the index must fail even if the index's own CRC is correct. -/
