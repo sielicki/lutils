@@ -84,8 +84,8 @@ on separate lines and declare one `abbrev NAMEApplet := AppletTag "name" runName
 per command. The Bazel index reads those declarations and the module headers.
 Commands listed under multiple projects share one folder.
 `[` uses `Lutils/Bracket`.
-For OS functions missing from Lean IO, [native/posix.c](native/posix.c)
-provides bindings to the host C library and Linux services.
+For OS functions missing from Lean IO, [the native modules](native/)
+provide bindings to the host C library and Linux services.
 
 For example, [basenc](Lutils/Basenc/Main.lean) shares its
 [option parser](Lutils/Shared/BaseCommand.lean) and
