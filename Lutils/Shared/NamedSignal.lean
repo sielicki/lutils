@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Descriptor
 import Lutils.Shared.Posix
 
 namespace Lutils.Posix
 
 @[extern "lu_pidfd_open"] private opaque openPid (pid : UInt32) : IO (Option UInt32)
 @[extern "lu_pidfd_send"] private opaque signalPid (fd sig : UInt32) : IO Bool
-@[extern "lu_pidfd_close"] private opaque closePid (fd : UInt32) : IO Unit
 
 private def readComm (pid : UInt32) : IO ByteArray := do
   try
@@ -17,11 +17,9 @@ private def readComm (pid : UInt32) : IO ByteArray := do
 -- cannot redirect the signal to the new process.
 private def signalNamed (pid sig : UInt32) (target : ByteArray) : IO Bool := do
   let some fd ← openPid pid | return false
-  try
+  Descriptor.withFd fd fun handle => do
     if (← readComm pid) != target then return false
-    signalPid fd sig
-  finally
-    closePid fd
+    signalPid handle sig
 
 /-- Compare the entire comm record, including its final newline. Exclude init and self. -/
 def signalByName (name : String) (sig : UInt32) : IO Nat := do

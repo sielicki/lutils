@@ -91,10 +91,6 @@ extern "C" Result lu_cp_create(Arg path) noexcept {
     return lean_io_result_mk_ok(some);
 }
 
-extern "C" Result lu_cp_close(uint32_t fd) noexcept {
-    return close(fd) ? sys_error() : done();
-}
-
 extern "C" Result lu_cp_truncate(uint32_t fd) noexcept {
     return ftruncate(fd, 0) ? sys_error() : done();
 }

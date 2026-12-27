@@ -1,4 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Descriptor
+
 /- Descriptor operations shared by cp, install and uudecode. -/
 namespace Lutils.CopyFile
 
@@ -23,7 +25,6 @@ structure Stat where
 @[extern "lu_cp_directory"] opaque openDirectory (path : @& String) : IO UInt32
 @[extern "lu_cp_existing"] opaque openExisting (path : @& String) : IO UInt32
 @[extern "lu_cp_create"] opaque create (path : @& String) : IO (Option UInt32)
-@[extern "lu_cp_close"] private opaque closeFd (fd : UInt32) : IO Unit
 @[extern "lu_cp_truncate"] opaque truncate (fd : UInt32) : IO Unit
 @[extern "lu_cp_read"] private opaque readChunk (fd : UInt32) : IO ByteArray
 @[extern "lu_cp_write"] private opaque writeChunk (fd : UInt32) (bytes : @& ByteArray) : IO Unit
@@ -44,17 +45,6 @@ def Stat.applyTimes (source : Stat) (target : Target) : IO Unit :=
   setTimes target source.access.toInt64 source.accessNs.toUInt32
     source.modified.toInt64 source.modifiedNs.toUInt32
 
-/-- Close exactly once. Report a delayed write error only if the copy itself succeeded. -/
-def withFd {α : Type} (fd : UInt32) (body : UInt32 → IO α) (checkClose : Bool := false) : IO α := do
-  let result ← (body fd).toBaseIO
-  let closed ← (closeFd fd).toBaseIO
-  match result with
-  | .error e => throw e
-  | .ok value =>
-    if checkClose then
-      if let .error e := closed then throw e
-    return value
-
 def transfer (input output : UInt32) : IO Unit := do
   repeat
     let chunk ← readChunk input
@@ -64,7 +54,7 @@ def transfer (input output : UInt32) : IO Unit := do
 /-- Keep partial copies private. Never look up the destination again after creation. -/
 private def writeNew (dest : String) (mode : UInt32) (write : UInt32 → IO Unit) : IO Unit := do
   let some fd ← create dest | throw (IO.userError "File exists")
-  withFd fd (checkClose := true) fun output => do
+  Descriptor.withFd fd (checkClose := true) fun output => do
     write output
     setMode output mode
 
@@ -72,7 +62,7 @@ def save (dest : String) (mode : UInt32) (data : ByteArray) : IO Unit :=
   writeNew dest mode fun output => writeChunk output data
 
 def install (src dest : String) (mode : UInt32) (timestampsFrom : String) : IO Unit := do
-  withFd (← openInput src true) fun input => do
+  Descriptor.withFd (← openInput src true) fun input => do
     let source ← stat input
     unless source.regular do throw (IO.userError "expected a regular file")
     let times ← if timestampsFrom.isEmpty || timestampsFrom == src then pure source

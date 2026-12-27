@@ -205,7 +205,7 @@ private def linkToPrior (prior dst : FilePath) : IO Bool := do
 check the handles we will actually use, including for recursive copies. -/
 private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
     (update : Bool) (attrs : CopyAttributes) : IO UInt32 := do
-  CopyFile.withFd (← CopyFile.openInput src.toString false) fun input => do
+  Descriptor.withFd (← CopyFile.openInput src.toString false) fun input => do
     let source ← CopyFile.stat input
     let key := if attrs.hardLinks.isSome && source.links > 1 then
       s!"{source.device}:{source.inode}" else ""
@@ -218,7 +218,7 @@ private def copyFile (prog : String) (src dst : FilePath) (policy : CopyPolicy)
       | some fd => pure fd
       | none => CopyFile.openExisting dst.toString
     -- A cross-device move may delete its source once we report success.
-    let earlyExit : Option UInt32 ← CopyFile.withFd fd (checkClose := true) fun output => do
+    let earlyExit : Option UInt32 ← Descriptor.withFd fd (checkClose := true) fun output => do
       if opened.isNone then
         let target := inspectCopyTarget (← CopyFile.stat input) (← CopyFile.stat output) update
         if target == .sameFile then
@@ -307,7 +307,7 @@ partial def copyRecursive (prog : String) (src dst : FilePath)
             if code != exitOk then status := exitFail
           -- Delay restoring read-only modes and timestamps until all children exist.
           if created || attrs.mode == .preserve || attrs.owner || attrs.timestamps then
-            CopyFile.withFd (← CopyFile.openDirectory dst.toString) fun fd =>
+            Descriptor.withFd (← CopyFile.openDirectory dst.toString) fun fd =>
               finishCopy source fd created attrs
           return status
         else if md.type == .file then

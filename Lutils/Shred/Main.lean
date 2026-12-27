@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Common
+import Lutils.Shared.Descriptor
 import Lutils.Shred.Plan
 
 namespace Lutils
@@ -8,7 +9,6 @@ namespace Lutils
 @[extern "lu_shred_write"] private opaque writeSome (fd : UInt32) (expected position : UInt64)
     (bytes : @& ByteArray) (skip : USize) : IO Nat
 @[extern "lu_shred_sync"] private opaque syncTarget (fd : UInt32) : IO Unit
-@[extern "lu_shred_close"] private opaque closeTarget (fd : UInt32) : IO Unit
 
 /-- Retry a short write with the unconsumed part of the same buffer. -/
 private def writeChunk (fd : UInt32) (initialSize offset : Nat) (bytes : ByteArray) :
@@ -51,15 +51,13 @@ def runShred : Applet := fun prog args => do
     let request ← IO.ofExcept (Shred.parse args)
     let opts := request.options
     let (fd, size, block) ← openTarget request.file
-    try
+    Descriptor.withFd fd (checkClose := true) fun output => do
       let passes := if opts.zero then opts.count + 1 else opts.count
       let mut expected := size
       for target in Shred.overwriteSizes size (Shred.blockSize block) opts.exactSize do
         for i in [:passes] do
-          overwritePass fd expected target (i == opts.count)
+          overwritePass output expected target (i == opts.count)
           expected := target
-    finally
-      closeTarget fd
     return exitOk
   catch e =>
     reportError prog (describeError e)

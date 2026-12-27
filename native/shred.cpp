@@ -48,4 +48,3 @@ extern "C" Result lu_shred_write(uint32_t fd, uint64_t expected, uint64_t positi
 }
 
 extern "C" Result lu_shred_sync(uint32_t fd) noexcept { return fsync(fd) ? sys_error() : done(); }
-extern "C" Result lu_shred_close(uint32_t fd) noexcept { return close(fd) ? sys_error() : done(); }

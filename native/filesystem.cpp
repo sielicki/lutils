@@ -6,6 +6,10 @@ using lutils::OwnedFd;
 using lutils::io_done;
 using lutils::io_error;
 
+extern "C" Result lu_close(uint32_t fd) noexcept {
+    return ::close(fd) ? sys_error() : done();
+}
+
 static Result io_bool(bool value) {
     return lean_io_result_mk_ok(lean_box(value));
 }

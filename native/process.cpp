@@ -122,8 +122,3 @@ extern "C" Result lu_pidfd_send(uint32_t fd, uint32_t sig) noexcept {
     return failure("requires Linux pidfd support");
 #endif
 }
-
-extern "C" Result lu_pidfd_close(uint32_t fd) noexcept {
-    ::close(fd);
-    return done();
-}
