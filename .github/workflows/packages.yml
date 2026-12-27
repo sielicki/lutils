@@ -12,6 +12,8 @@ on:
       - 'bazel/lean.bzl'
       - 'bazel/packages.bzl'
       - 'tests/packages.sh'
+      - 'tests/linux_tar.sh'
+      - 'packaging/compress.sh'
   push:
     branches: [main]
     paths:
@@ -22,6 +24,8 @@ on:
       - 'bazel/lean.bzl'
       - 'bazel/packages.bzl'
       - 'tests/packages.sh'
+      - 'tests/linux_tar.sh'
+      - 'packaging/compress.sh'
 
 permissions:
   contents: read
@@ -51,11 +55,12 @@ jobs:
       - name: Install RPM tooling and archive readers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends rpm cpio
+          sudo apt-get install -y --no-install-recommends rpm cpio zstd
       - name: Build both packages and check the extracted commands
         run: |
           bazel build //:packages
           bazel test //:packages_test --test_output=all
+          bazel test //:linux_tar_test --test_output=all
       - name: Save Bazel resolution
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

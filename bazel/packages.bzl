@@ -6,6 +6,7 @@ load("@rules_pkg//pkg:deb.bzl", "pkg_deb")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "pkg_mkdirs", "strip_prefix")
 load("@rules_pkg//pkg:rpm.bzl", "pkg_rpm")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _BINDIR = "/usr/libexec/lutils"
@@ -71,6 +72,19 @@ def lutils_packages():
         attributes = pkg_attributes(mode = "0644", user = "root", group = "root", rpm_filetag = "%license"),
     )
     payload = [":package_directory", ":package_commands", ":package_stdbuf_hook"]
+    sh_binary(
+        name = "release_zstd",
+        srcs = ["packaging/compress.sh"],
+        tags = ["manual"],
+    )
+    pkg_tar(
+        name = "linux_tar",
+        srcs = payload + [":rpm_license"],
+        extension = "tar.zst",
+        compressor = ":release_zstd",
+        tags = ["manual"],
+        visibility = ["//visibility:public"],
+    )
     pkg_tar(
         name = "deb_data",
         srcs = payload + [":deb_license"],
@@ -126,6 +140,13 @@ def lutils_packages():
         srcs = [":deb", ":rpm"],
         tags = ["manual"],
         visibility = ["//visibility:public"],
+    )
+    sh_test(
+        name = "linux_tar_test",
+        srcs = ["tests/linux_tar.sh"],
+        args = ["$(rootpath :linux_tar)", "$(rootpath :stdbuf_hook)", "$(rootpaths :applet_executables)"],
+        data = _LICENSES + [":linux_tar", ":stdbuf_hook", ":applet_executables"],
+        tags = ["manual", "external", "no-remote-exec"],
     )
     sh_test(
         name = "packages_test",
