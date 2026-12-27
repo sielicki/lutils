@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Patch.Validate
 import Lutils.Shared.Cli
+import Lutils.Shared.CopyFile
+import Lutils.Shared.Filesystem
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -10,19 +12,19 @@ structure Options where
   strip : Option Nat
   target : Option String
   diff : String
+  dryRun : Bool
   deriving BEq
 
 open scoped TextApplet in
 def options (args : List String) : Except String Options := do
   let opts ← cli% args ["--dry-run", "-p" : required, "-i" : required]
-  unless opts.has "--dry-run" do throw "only --dry-run is supported"
   let (target, diff) ← match opts.operands, opts.options.lookup "-i" with
     | [], input => pure (none, input.getD "-")
     | [file], input => pure (some file, input.getD "-")
     | [file, diff], none => pure (some file, diff)
     | _, _ => throw "too many operands"
   let strip ← (opts.options.lookup "-p").mapM TextApplet.parseNatural
-  return { strip, target, diff }
+  return { strip, target, diff, dryRun := opts.has "--dry-run" }
 
 def lines (bytes : ByteArray) : Except String (List String) := do
   if bytes.isEmpty then return []
@@ -32,14 +34,13 @@ def lines (bytes : ByteArray) : Except String (List String) := do
 
 private def pathParts (raw : String) (strip : Option Nat) : Except String (List String) := do
   let parts := raw.splitOn "/"
-  if raw.startsWith "/" || parts.contains ".." then throw "unsafe patch path"
+  if raw.startsWith "/" || parts.contains ".." || parts.contains "" then throw "unsafe patch path"
   let kept := parts.drop (strip.getD (parts.length - 1))
-  if kept.isEmpty || kept.contains "" then throw "missing target path"
+  if kept.isEmpty then throw "missing target path"
   return kept
 
 structure Plan where
-  target : String
-  parents : List String
+  parts : List String
   creating : Bool
   hunks : List String
 
@@ -52,29 +53,83 @@ def plan (opts : Options) (bytes : ByteArray) : Except String Plan := do
   let newName := fileName newHeader
   if oldName == "" || newName == "" || newName == "/dev/null" then throw "expected a named output file"
   let creating := oldName == "/dev/null"
-  if let some target := opts.target then return ⟨target, [], creating, hunks⟩
-  let kept ← pathParts newName opts.strip
-  return ⟨"/".intercalate kept, kept.dropLast, creating, hunks⟩
+  let strip := if opts.target.isSome then some 0 else opts.strip
+  let dest ← pathParts newName strip
+  unless creating do
+    let src ← pathParts oldName strip
+    -- Dry runs may use historical labels. Never infer a rename for a write.
+    if !opts.dryRun && opts.target.isNone && src != dest then throw "cannot rename a patch target"
+  let parts ← match opts.target with
+    | some target => pathParts target (some 0)
+    | none => pure dest
+  return { parts, creating, hunks }
 
-def readSource (job : Plan) : IO (Array String) := do
-  let mut dir : System.FilePath := "."
-  for part in job.parents do
-    dir := dir / part
-    if (← dir.symlinkMetadata).type != .dir then throw (IO.userError "expected a directory")
-  let path : System.FilePath := job.target
-  if job.creating then
-    if ← path.pathExists then throw (IO.userError "target already exists")
-    return #[]
-  unless (← path.symlinkMetadata).type == .file do throw (IO.userError "expected a regular file")
-  return (← IO.ofExcept (lines (← IO.FS.readBinFile path))).toArray
+open System (FilePath)
 
-#guard (options ["-p1"]).toOption.isNone
-#guard (options ["--dry-run"]).toOption == some ⟨none, none, "-"⟩
-#guard (options ["--dry-run", "-i", "diff"]).toOption == some ⟨none, none, "diff"⟩
+/-- Open each directory with O_NOFOLLOW. Resolve the next component relative
+to the open descriptor so a swapped parent cannot redirect the write. -/
+private def withTarget (parts : List String) (use : FilePath → IO Unit) : IO Unit :=
+  walk "." parts
+where
+  walk (dir : FilePath) : List String → IO Unit
+    | [] => throw (IO.userError "missing target path")
+    | [name] => use (dir / name)
+    | part :: rest => do
+      let fd ← CopyFile.openDirectory (dir / part).toString
+      Descriptor.withFd fd fun parent => walk s!"/dev/fd/{parent}" rest
+
+/-- Only publish a complete new file, and never replace an entry that appeared
+after the initial check, including a dangling symbolic link. -/
+private def createFile (path : FilePath) (contents : ByteArray) : IO Unit := do
+  let suffix := hexEncode (← IO.getRandomBytes 16)
+  let tmp := path.parent.getD "." / s!".lutils-patch-{suffix}"
+  let mask ← Filesystem.currentMask
+  let some fd ← CopyFile.create tmp.toString | throw (IO.userError "temporary file exists")
+  try
+    Descriptor.withFd fd (checkClose := true) fun output => do
+      CopyFile.writeChunk output contents
+      CopyFile.setMode output (0o666 &&& (0o777 ^^^ mask))
+    IO.FS.renameIfNew tmp path
+  catch e =>
+    IO.FS.removeFile tmp
+    throw e
+
+private def sameSource (a b : CopyFile.Stat) : Bool :=
+  a.device == b.device && a.inode == b.inode && a.mode == b.mode &&
+    a.modified == b.modified && a.modifiedNs == b.modifiedNs && b.regular
+
+def execute (job : Plan) (dryRun : Bool) : IO Unit :=
+  withTarget job.parts fun path => do
+    if job.creating then
+      match ← path.symlinkMetadata.toBaseIO with
+      | .ok _ => throw (IO.userError "target already exists")
+      | .error (.noFileOrDirectory ..) => pure ()
+      | .error e => throw e
+      let result ← IO.ofExcept (checkHunks #[] job.hunks)
+      unless dryRun do createFile path (unlinesOf result.toList true).toUTF8
+      return
+    let before ← CopyFile.statPath path.toString false
+    unless before.regular do throw (IO.userError "expected a regular file")
+    if !dryRun && before.mode &&& 0o7000 != 0 then
+      throw (IO.userError "cannot preserve special mode bits")
+    Descriptor.withFd (← CopyFile.openInput path.toString true) fun fd => do
+      unless sameSource before (← CopyFile.stat fd) do throw (IO.userError "target changed")
+      let input ← IO.FS.Handle.mk s!"/dev/fd/{fd}" .read
+      let bytes ← (IO.FS.Stream.ofHandle input).readBinToEnd
+      let source ← IO.ofExcept (lines bytes)
+      let result ← IO.ofExcept (checkHunks source.toArray job.hunks)
+      unless dryRun do
+        unless sameSource before (← CopyFile.statPath path.toString false) do
+          throw (IO.userError "target changed")
+        Filesystem.replaceFile input path.toString "" (unlinesOf result.toList true).toUTF8
+
+#guard (options ["-p1"]).toOption == some ⟨some 1, none, "-", false⟩
+#guard (options ["--dry-run"]).toOption == some ⟨none, none, "-", true⟩
+#guard (options ["--dry-run", "-i", "diff"]).toOption == some ⟨none, none, "diff", true⟩
 #guard (options ["--dry-run", "-p2", "src", "diff"]).toOption ==
-  some ⟨some 2, some "src", "diff"⟩
+  some ⟨some 2, some "src", "diff", true⟩
 #guard (options ["--dry-run", "-p1", "-p", "0", "-iold", "-i", "new", "--", "-f"]).toOption ==
-  some ⟨some 0, some "-f", "new"⟩
+  some ⟨some 0, some "-f", "new", true⟩
 #guard (options ["--dry-run", "-i"]).toOption.isNone
 #guard (options ["--dry-run", "-pbad"]).toOption.isNone
 #guard match options ["--dry-run", "-pbad", "-ix", "file", "diff"] with
@@ -86,13 +141,12 @@ def readSource (job : Plan) : IO (Array String) := do
 
 end Patch
 
-def runPatch : Applet := TextApplet.run "patch --dry-run [-p N] [-i DIFF] [FILE [DIFF]]" fun args => do
+def runPatch : Applet := TextApplet.run "patch [--dry-run] [-p N] [-i DIFF] [FILE [DIFF]]" fun args => do
   let opts ← IO.ofExcept (Patch.options args)
   let bytes ← readOperandBytes opts.diff
   let job ← IO.ofExcept (Patch.plan opts bytes)
-  let source ← Patch.readSource job
-  IO.ofExcept (Patch.checkHunks source job.hunks)
-  IO.println ((if job.creating then "creating " else "patching file ") ++ job.target)
+  Patch.execute job opts.dryRun
+  IO.println ((if job.creating then "creating " else "patching file ") ++ "/".intercalate job.parts)
   return exitOk
 
 abbrev PatchApplet := AppletTag "patch" runPatch
