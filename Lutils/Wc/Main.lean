@@ -125,7 +125,7 @@ theorem wcSpace_exact (byte : UInt8) (gnuSpaces : Bool := true) :
   apply Bool.eq_iff_iff.mpr
   simp only [wcSpace, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
     beq_iff_eq, ge_iff_le, UInt8.le_iff_toNat_le, ← UInt8.toNat_inj, UInt8.toNat_ofNat]
-  omega
+  cases gnuSpaces <;> simp <;> constructor <;> intro h <;> omega
 
 /-- Scan one bounded input chunk. The mode is selected once per chunk. -/
 def wcScanChunk (mode : WcScanMode) (state : WcScanState)
@@ -226,7 +226,7 @@ theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
   simp only [wcSpace, wcUnicodeSpace, Bool.or_eq_true, Bool.and_eq_true,
     decide_eq_true_eq, beq_iff_eq, bne_iff_ne, ge_iff_le, UInt8.le_iff_toNat_le,
     ← UInt8.toNat_inj, UInt8.toNat_ofNat]
-  omega
+  cases gnuSpaces <;> simp <;> constructor <;> intro h <;> omega
 
 #guard wcSpace 160 true && !wcSpace 160 false
 #guard wcUnicodeSpace 0x2007 true && !wcUnicodeSpace 0x2007 false
