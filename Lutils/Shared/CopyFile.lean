@@ -50,7 +50,13 @@ def statPath (path : String) (follow : Bool) : IO Stat :=
 def stat (fd : UInt32) : IO Stat := Stat.ofSnapshot <$> FileStat.fstat fd
 
 @[extern "lu_cp_input"] opaque openInput (path : @& String) (nonblock : Bool) : IO UInt32
-@[extern "lu_cp_directory"] opaque openDirectory (path : @& String) (follow : Bool) : IO UInt32
+@[extern "lu_cp_directory"] private opaque openDirectoryRaw
+    (path : @& String) (follow : Bool) : IO UInt32
+
+/-- Reject a symlink in the final component by default. Patch uses this at each step. -/
+def openDirectory (path : String) (follow : Bool := false) : IO UInt32 :=
+  openDirectoryRaw path follow
+
 @[extern "lu_cp_existing"] opaque openExisting (path : @& String) : IO UInt32
 @[extern "lu_cp_create"] opaque create (path : @& String) : IO (Option UInt32)
 @[extern "lu_cp_truncate"] opaque truncate (fd : UInt32) : IO Unit

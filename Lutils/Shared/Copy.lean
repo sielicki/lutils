@@ -260,7 +260,7 @@ private def copyDirectory (prog : String) (src dst : FilePath) (follow created :
     let source ← CopyFile.statPath src.toString follow
     let target ← CopyFile.statPath dst.toString false
     let status ← children
-    Descriptor.withFd (← CopyFile.openDirectory dst.toString false) fun fd => do
+    Descriptor.withFd (← CopyFile.openDirectory dst.toString) fun fd => do
       let current ← CopyFile.stat fd
       unless target.device == current.device && target.inode == current.inode do
         throw (IO.userError "destination directory changed during copy")
@@ -270,7 +270,7 @@ private def copyDirectory (prog : String) (src dst : FilePath) (follow created :
   -- timestamps until all children have been processed, even if a child failed.
   Descriptor.withFd (← CopyFile.openDirectory src.toString follow) fun input => do
     let source ← CopyFile.stat input
-    Descriptor.withFd (← CopyFile.openDirectory dst.toString false) fun output => do
+    Descriptor.withFd (← CopyFile.openDirectory dst.toString) fun output => do
       let status ← children
       finishCopy prog dst source input output created attrs
       return status
