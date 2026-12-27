@@ -62,6 +62,17 @@ Result lu_find_glob(Arg pattern, Arg path, uint8_t insensitive) {
     return lean_io_result_mk_ok(lean_box(!rc));
 }
 
+// Match raw archive names without converting invalid UTF-8 to replacement characters.
+Result lu_cpio_glob(Arg pattern, Arg name) {
+    size_t len = lean_sarray_size(name);
+    const char *bytes = (const char *)lean_sarray_cptr(name);
+    if (!len || bytes[len - 1] || memchr(bytes, 0, len - 1))
+        return failure("invalid member name");
+    int rc = fnmatch(lean_string_cstr(pattern), bytes, 0);
+    if (rc && rc != FNM_NOMATCH) return failure("glob match failed");
+    return lean_io_result_mk_ok(lean_box(!rc));
+}
+
 Result lu_find_compile(Arg pattern, uint8_t insensitive) {
     regex_t *re = malloc(sizeof *re);
     if (!re) return failure("out of memory");

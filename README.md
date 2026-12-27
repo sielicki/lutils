@@ -355,7 +355,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `comm` | Yes | GNU/uutils corpus |
 | BusyBox | `conspy` | No | — |
 | BusyBox | `cp` | Yes | GNU/uutils corpus |
-| BusyBox | `cpio` | No | — |
+| BusyBox | `cpio` | Yes | Behavior cases |
 | BusyBox | `crc32` | Yes | Behavior cases |
 | BusyBox | `crond` | No | — |
 | BusyBox | `crontab` | No | — |
