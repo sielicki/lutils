@@ -63,11 +63,9 @@ private def longRow (opts : LsOpts) (tty : Bool) (now : Int) (e : LsEntry) : IO 
   return ⟨Find.modeText info.mode, toString info.links, owner, group, size,
     stamp time (now - info.modified), ← longName opts tty e info⟩
 
-private def separator (opts : LsOpts) : String := if opts.zero then "\x00" else "\n"
-
 private def printEntries (opts : LsOpts) (tty : Bool) (width : Nat)
     (entries : List LsEntry) (directory : Bool) : IO Unit := do
-  let sep := separator opts
+  let sep := if opts.zero then "\x00" else "\n"
   if opts.format == .long then
     if directory then
       let blocks := entries.foldl (fun n e => n + ((e.stat.map (·.info.blocks)).getD 0)) 0
@@ -99,7 +97,8 @@ private partial def listDir (prog : String) (opts : LsOpts) (tty : Bool) (width 
       parents := id :: ancestors
   try
     let raw ← path.readDir
-    if showHeader then putStr (opts.display tty path.toString ++ ":" ++ separator opts)
+    -- Even with --zero, directory headings and section breaks end in newlines.
+    if showHeader then putStr (opts.display tty path.toString ++ ":\n")
     let mut paths : List (String × FilePath) := []
     if opts.all then
       -- With -H the operand can be a symlink, but "." is the opened directory.
@@ -113,7 +112,7 @@ private partial def listDir (prog : String) (opts : LsOpts) (tty : Bool) (width 
     if opts.recursive then
       for child in entries do
         if child.isDir && child.name != "." && child.name != ".." then
-          putStr (separator opts)
+          putStr "\n"
           let result ← listDir prog opts tty width child true parents
           status := max result status
     return status
@@ -131,7 +130,7 @@ private def listPaths (prog : String) (opts : LsOpts) (tty : Bool) : IO UInt32 :
   let mut status := code
   let mut separate := !others.isEmpty
   for dir in dirs do
-    if separate then putStr (separator opts)
+    if separate then putStr "\n"
     separate := true
     let result ← listDir prog opts tty width dir (files.length > 1 || opts.recursive) []
     status := max status result
