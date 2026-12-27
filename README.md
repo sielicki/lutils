@@ -412,7 +412,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `flash_lock` | No | — |
 | BusyBox | `flash_unlock` | No | — |
 | BusyBox | `flashcp` | No | — |
-| BusyBox | `flock` | No | — |
+| BusyBox | `flock` | Yes | Behavior cases |
 | BusyBox | `fold` | Yes | Basic case |
 | BusyBox | `free` | Yes | Basic case |
 | BusyBox | `freeramdisk` | No | — |
