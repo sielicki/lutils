@@ -30,8 +30,6 @@ def _object(ctx, src, stem, headers = [], system = False):
     obj = ctx.actions.declare_file("obj/" + stem + ".o")
     args = ["-c", src.path, "-o", obj.path, "-O2", "-DNDEBUG", "-fPIC",
             "-ffunction-sections", "-fdata-sections"]
-    if stem.startswith("ScalarArray"):
-        args.append("-falign-loops=64")
     env = {}
     if src.extension == "cpp":
         args.extend([CXX_STANDARD or "-std=c++23", "-fno-exceptions", "-fno-rtti"])
@@ -59,7 +57,7 @@ _native_objects = rule(
     }),
 )
 
-def _compile(ctx, src, stem, imports, split = False, data = []):
+def _compile(ctx, src, stem, imports, split = False):
     # Sandbox sources are symlinks outside the execroot. Assign the module
     # name explicitly so Lean never has to infer it from a resolved path.
     setup = ctx.actions.declare_file("ir/" + stem + ".setup.json")
@@ -79,7 +77,7 @@ def _compile(ctx, src, stem, imports, split = False, data = []):
             outputs.append(ctx.actions.declare_file("lib/" + stem + suffix))
     _run(ctx, ctx.file._lean, "LeanCompile", [
         "-j1", "--setup=" + setup.path, "-o", outputs[0].path, "-c", c.path, src.path,
-    ], depset([src, setup] + data, transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
+    ], depset([src, setup], transitive = imports), outputs + [c], {"LEAN_PATH": ctx.bin_dir.path + "/lib"})
     return outputs, c
 
 def _module(ctx):
@@ -87,7 +85,7 @@ def _module(ctx):
     src = ctx.file.src
     deps = [dep[LeanInfo] for dep in ctx.attr.deps]
     imports = [dep.imports for dep in deps]
-    outputs, c = _compile(ctx, src, stem, imports, ctx.attr.split, ctx.files.data)
+    outputs, c = _compile(ctx, src, stem, imports, ctx.attr.split)
     obj = _object(ctx, c, stem)
     sources = [t[OutputGroupInfo].c_sources for t in ctx.attr.deps + ctx.attr.native_objects]
     return [
@@ -105,7 +103,6 @@ _lean_module = rule(
         "src": attr.label(allow_single_file = [".lean"]),
         "deps": attr.label_list(providers = [LeanInfo]),
         "native_objects": attr.label_list(),
-        "data": attr.label_list(allow_files = True),
         "split": attr.bool(),
     }),
 )
@@ -216,11 +213,6 @@ def lutils_binaries(modules, libraries, applets):
         headers = ["native/posix.h"],
         system = True,
     )
-    _native_objects(
-        name = "unicode_objects",
-        srcs = ["@lean_packages//:unicode_c"],
-        headers = ["@lean_packages//:UnicodeBasic/UnicodeCLib/basic.h"],
-    )
     for name, (imports, split, posix) in (modules | libraries).items():
         prefix = "" if name in modules else "@lean_packages//:" + name.split(".")[0] + "/"
         objects = [":posix_objects"] if posix else []
@@ -232,14 +224,11 @@ def lutils_binaries(modules, libraries, applets):
             objects.append(":filter_objects")
         if name == "Lutils.Tar.Main":
             objects.append(":tar_objects")
-        if name == "UnicodeBasic":
-            objects.append(":unicode_objects")
         _lean_module(
             name = name,
             src = prefix + name.replace(".", "/") + ".lean",
             deps = [":" + dep for dep in imports],
             native_objects = objects,
-            data = ["@lean_packages//:unicode_data"] if name == "UnicodeBasic.TableLookup" else [],
             split = split,
         )
 

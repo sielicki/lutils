@@ -50,20 +50,16 @@ def _packages(ctx):
             strip_prefix = repo.split("/")[-1] + "-" + rev,
             sha256 = digest,
         )
-    write_index(ctx, [ctx.path(root).get_child(root) for root in ctx.attr.packages])
-    ctx.file("BUILD.bazel", """
-exports_files(glob(["**/*.lean", "UnicodeBasic/UnicodeCLib/*"]))
-filegroup(
-    name = "unicode_data",
-    srcs = glob(["UnicodeBasic/data/*.txt"]),
-    visibility = ["//visibility:public"],
-)
-filegroup(
-    name = "unicode_c",
-    srcs = glob(["UnicodeBasic/UnicodeCLib/*.c"]),
-    visibility = ["//visibility:public"],
-)
-""")
+    # Duration needs only ParseIt's ASCII parser and input iterator. Its umbrella
+    # imports also pull in Unicode tables and scalar arrays.
+    write_index(ctx, [ctx.path(root).get_child(root) for root in ctx.attr.packages], omit = [
+        "ParseIt",
+        "ParseIt.Char",
+        "ParseIt.Char.Unicode",
+        "ParseIt.ScalarArray",
+        "ParseIt.UTF",
+    ])
+    ctx.file("BUILD.bazel", 'exports_files(glob(["**/*.lean"]))\n')
 
 lean_packages = repository_rule(
     implementation = _packages,

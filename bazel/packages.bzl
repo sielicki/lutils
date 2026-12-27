@@ -10,12 +10,13 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _BINDIR = "/usr/libexec/lutils"
 _HOMEPAGE = "https://github.com/sielicki/lutils"
+_LICENSES = ["LICENSE", "LICENSE.unicode"]
 _SUMMARY = "Standalone Unix utilities written in Lean"
 
 def lutils_c_sources():
     """Package C inputs independently of the build host's objects and libraries."""
     for name, srcs in [
-        ("c_sources", [":command_sources", "@lean//:lean-version", "LICENSE"]),
+        ("c_sources", [":command_sources", "@lean//:lean-version"] + _LICENSES),
         ("sdk_headers", ["@lean//:headers"]),
     ]:
         pkg_files(
@@ -52,14 +53,14 @@ def lutils_packages():
     )
     pkg_files(
         name = "deb_license",
-        srcs = ["LICENSE"],
+        srcs = _LICENSES,
         prefix = "/usr/share/doc/lutils",
         renames = {"LICENSE": "copyright"},
         attributes = pkg_attributes(mode = "0644", user = "root", group = "root"),
     )
     pkg_files(
         name = "rpm_license",
-        srcs = ["LICENSE"],
+        srcs = _LICENSES,
         prefix = "/usr/share/licenses/lutils",
         attributes = pkg_attributes(mode = "0644", user = "root", group = "root", rpm_filetag = "%license"),
     )
@@ -99,7 +100,7 @@ def lutils_packages():
             "@platforms//cpu:aarch64": "aarch64",
         }),
         srcs = payload + [":rpm_license"],
-        license = "Apache-2.0",
+        license = "Apache-2.0 AND Unicode-3.0",
         summary = _SUMMARY,
         description = _SUMMARY,
         url = _HOMEPAGE,
@@ -125,6 +126,6 @@ def lutils_packages():
         name = "packages_test",
         srcs = ["tests/packages.sh"],
         args = ["$(rootpath :deb)", "$(rootpath :rpm)", "$(rootpaths :applets)"],
-        data = ["LICENSE", ":deb", ":rpm", ":applets"],
+        data = _LICENSES + [":deb", ":rpm", ":applets"],
         tags = ["manual", "external", "no-remote-exec"],
     )
