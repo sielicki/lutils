@@ -621,7 +621,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `setarch` | No | — |
 | BusyBox | `setconsole` | No | — |
 | BusyBox | `setenforce` | No | — |
-| BusyBox | `setfattr` | No | — |
+| BusyBox | `setfattr` | Yes | Behavior cases |
 | BusyBox | `setfiles` | No | — |
 | BusyBox | `setfont` | No | — |
 | BusyBox | `setkeycodes` | No | — |
