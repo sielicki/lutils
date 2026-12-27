@@ -687,7 +687,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `tree` | No | — |
 | BusyBox | `true` | Yes | GNU/uutils corpus |
 | BusyBox | `truncate` | Yes | Basic case |
-| BusyBox | `ts` | No | — |
+| BusyBox | `ts` | Yes | Behavior cases |
 | BusyBox | `tsort` | Yes | Basic case |
 | BusyBox | `tty` | Yes | Basic case |
 | BusyBox | `ttysize` | No | — |
