@@ -38,7 +38,14 @@ theorem checkedPlan_iff (quiet : Bool) (sig : String) (literal : Bool) (names : 
     simp only [Bind.bind, Except.bind]
     split
     · simp_all
-    · split <;> simp_all
+    · split
+      · simp_all
+      next rejected =>
+        constructor
+        · intro h
+          contradiction
+        · rintro ⟨_, valid, _⟩
+          exact (rejected (by simpa using valid)).elim
 
 def parse (args : List String) : Except String Plan :=
   let quiet := args.head? == some "-q"
