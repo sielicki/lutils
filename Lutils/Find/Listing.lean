@@ -25,7 +25,7 @@ def modeText (mode : Nat) : String :=
      modeGroup mode (mode &&& 0o1000 != 0) 't' 'T'))
 
 theorem modeText_length (mode : Nat) : (modeText mode).length = 10 := by
-  simp [modeText, modeGroup, String.length_ofList]
+  simp [modeText, modeGroup]
 
 #guard modeText 0o104754 == "-rwsr-xr--"
 #guard modeText 0o107644 == "-rwSr-Sr-T"
