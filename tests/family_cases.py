@@ -106,6 +106,17 @@ def family_cases() -> list[Case]:
         files=[("src", b"old\n")], links=[("link", "src")])
     add("sed", "extended-in-place", ["-Ei", r"s/^(.+):([0-9]+)$/\2=\1/", "file"],
         files=[("file", b"port:80\n")])
+    add("sed", "inject-headers", ["-i", "-e", "1i #include <cstdint>",
+        "-e", "/allheaders.h/a#include \"pix_internal.h\"", "source.cc"],
+        files=[("source.cc", b'#include "allheaders.h"\nint main() {}\n')])
+    add("sed", "append-to-last", ["$ a import sys; sys.exit(0)"], stdin=b"a\nb")
+    add("sed", "replace-range", [r"/^start/,/^end/c\set(VERSION 2)"],
+        stdin=b"before\nstart\nignored\nend\nafter\nstart\nend\n")
+    add("sed", "delete-hook-block", ["-i", "/^hooks:/,+2 d", "a", "b"],
+        files=[("a", b"version: 1\nhooks:\n  a\n"), ("b", b"version: 2\nhooks:\n  b\n  c\nend\n")])
+    add("sed", "delete-until-end", ["/^#Preview/,$d"], stdin=b"keep\n#Preview {\n}\n")
+    add("sed", "replace-first-only", ["0,/old/s/old/new/"], stdin=b"old\nold\n")
+    add("sed", "defer-appends", ["-e", "1a after", "-e", "1d"], stdin=b"remove\nkeep\n")
     add("sed", "unterminated-last-line", ["s/o/O/g"], stdin=b"foo")
 
     # Tar: compare listing, extraction to stdout, and the resulting file tree.
