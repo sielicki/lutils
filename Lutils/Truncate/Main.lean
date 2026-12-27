@@ -43,10 +43,13 @@ theorem checkedSize_iff (n : Nat) (size : UInt64) :
     simp only [Option.some.injEq, ← UInt64.toNat_inj, exactSize, fits, and_true]
   next large => simp [large]
 
-def parseSize (raw : String) : Except String UInt64 := do
-  let some n := raw.toNat? | throw "expected an absolute byte count"
-  let some size := checkedSize n | throw "byte count out of range"
-  return size
+def parseSize (raw : String) : Except String UInt64 :=
+  match raw.toNat? with
+  | none => .error "expected an absolute byte count"
+  | some n =>
+    match checkedSize n with
+    | none => .error "byte count out of range"
+    | some size => .ok size
 
 theorem parseSize_iff (raw : String) (size : UInt64) :
     parseSize raw = .ok size ↔ raw.toNat? = some size.toNat ∧ size.toNat < 2 ^ 63 := by
