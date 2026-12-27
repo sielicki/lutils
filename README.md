@@ -313,11 +313,11 @@ A basic case may exercise only argument validation. The
 | BusyBox | `addgroup` | No | — |
 | BusyBox | `adduser` | No | — |
 | BusyBox | `adjtimex` | No | — |
-| BusyBox | `ar` | No | — |
+| BusyBox | `ar` | Yes | Behavior cases |
 | BusyBox | `arch` | Yes | Basic case |
 | BusyBox | `arp` | No | — |
 | BusyBox | `arping` | No | — |
-| BusyBox | `ascii` | No | — |
+| BusyBox | `ascii` | Yes | Behavior cases |
 | BusyBox | `ash` | No | — |
 | BusyBox | `awk` | No | — |
 | BusyBox | `base32` | Yes | GNU/uutils corpus |
@@ -350,20 +350,20 @@ A basic case may exercise only argument validation. The
 | BusyBox | `chrt` | No | — |
 | BusyBox | `chvt` | No | — |
 | BusyBox | `cksum` | Yes | GNU/uutils corpus |
-| BusyBox | `clear` | No | — |
+| BusyBox | `clear` | Yes | Behavior cases |
 | BusyBox | `cmp` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `comm` | Yes | GNU/uutils corpus |
 | BusyBox | `conspy` | No | — |
 | BusyBox | `cp` | Yes | GNU/uutils corpus |
 | BusyBox | `cpio` | No | — |
-| BusyBox | `crc32` | No | — |
+| BusyBox | `crc32` | Yes | Behavior cases |
 | BusyBox | `crond` | No | — |
 | BusyBox | `crontab` | No | — |
 | BusyBox | `cryptpw` | No | — |
 | BusyBox | `cttyhack` | No | — |
 | BusyBox | `cut` | Yes | GNU/uutils corpus |
 | BusyBox | `date` | Yes | GNU/uutils corpus |
-| BusyBox | `dc` | No | — |
+| BusyBox | `dc` | Yes | Behavior cases |
 | BusyBox | `dd` | Yes | Basic case |
 | BusyBox | `deallocvt` | No | — |
 | BusyBox | `delgroup` | No | — |
@@ -389,7 +389,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `egrep` | Yes | Behavior cases |
 | BusyBox | `eject` | No | — |
 | BusyBox | `env` | Yes | Basic case |
-| BusyBox | `envdir` | No | — |
+| BusyBox | `envdir` | Yes | Behavior cases |
 | BusyBox | `envuidgid` | No | — |
 | BusyBox | `ether-wake` | No | — |
 | BusyBox | `expand` | Yes | GNU/uutils corpus |
@@ -405,7 +405,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `fdformat` | No | — |
 | BusyBox | `fdisk` | Yes | Basic case |
 | BusyBox | `fgconsole` | No | — |
-| BusyBox | `fgrep` | No | — |
+| BusyBox | `fgrep` | Yes | Behavior cases |
 | BusyBox | `find` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `findfs` | No | — |
 | BusyBox | `flash_eraseall` | No | — |
@@ -420,22 +420,22 @@ A basic case may exercise only argument validation. The
 | BusyBox | `fsck.minix` | No | — |
 | BusyBox | `fsfreeze` | Yes | Basic case |
 | BusyBox | `fstrim` | No | — |
-| BusyBox | `fsync` | No | — |
+| BusyBox | `fsync` | Yes | Behavior cases |
 | BusyBox | `ftpd` | No | — |
 | BusyBox | `ftpget` | No | — |
 | BusyBox | `ftpput` | No | — |
 | BusyBox | `fuser` | No | — |
-| BusyBox | `getenforce` | No | — |
+| BusyBox | `getenforce` | Yes | Behavior cases |
 | BusyBox | `getfattr` | Yes | Behavior cases |
-| BusyBox | `getopt` | No | — |
+| BusyBox | `getopt` | Yes | Behavior cases |
 | BusyBox | `getsebool` | No | — |
 | BusyBox | `getty` | No | — |
 | BusyBox | `grep` | Yes | GNU corpus |
 | BusyBox | `groups` | Yes | Basic case |
 | BusyBox | `gunzip` | No | — |
-| BusyBox | `gzip` | No | — |
+| BusyBox | `gzip` | Yes | Behavior cases |
 | BusyBox | `halt` | No | — |
-| BusyBox | `hd` | No | — |
+| BusyBox | `hd` | Yes | Behavior cases |
 | BusyBox | `hdparm` | No | — |
 | BusyBox | `head` | Yes | GNU suite; GNU/uutils corpus; FreeBSD cases |
 | BusyBox | `hexdump` | Yes | Behavior cases |
@@ -465,9 +465,9 @@ A basic case may exercise only argument validation. The
 | BusyBox | `iostat` | No | — |
 | BusyBox | `ip` | No | — |
 | BusyBox | `ipaddr` | No | — |
-| BusyBox | `ipcalc` | No | — |
+| BusyBox | `ipcalc` | Yes | Behavior cases |
 | BusyBox | `ipcrm` | No | — |
-| BusyBox | `ipcs` | No | — |
+| BusyBox | `ipcs` | Yes | Behavior cases |
 | BusyBox | `iplink` | No | — |
 | BusyBox | `ipneigh` | No | — |
 | BusyBox | `iproute` | No | — |
@@ -499,11 +499,11 @@ A basic case may exercise only argument validation. The
 | BusyBox | `ls` | Yes | GNU/uutils corpus |
 | BusyBox | `lsattr` | No | — |
 | BusyBox | `lsblk` | Yes | Basic case |
-| BusyBox | `lsmod` | No | — |
+| BusyBox | `lsmod` | Yes | Behavior cases |
 | BusyBox | `lsof` | No | — |
-| BusyBox | `lspci` | No | — |
+| BusyBox | `lspci` | Yes | Behavior cases |
 | BusyBox | `lsscsi` | No | — |
-| BusyBox | `lsusb` | No | — |
+| BusyBox | `lsusb` | Yes | Behavior cases |
 | BusyBox | `lzcat` | No | — |
 | BusyBox | `lzma` | No | — |
 | BusyBox | `lzop` | No | — |
@@ -517,7 +517,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `mesg` | Yes | Basic case |
 | BusyBox | `microcom` | No | — |
 | BusyBox | `mim` | No | — |
-| BusyBox | `minips` | No | — |
+| BusyBox | `minips` | Yes | Behavior cases |
 | BusyBox | `mkdir` | Yes | GNU/uutils corpus |
 | BusyBox | `mkdosfs` | No | — |
 | BusyBox | `mke2fs` | No | — |
@@ -590,7 +590,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `reformime` | No | — |
 | BusyBox | `remove-shell` | No | — |
 | BusyBox | `renice` | Yes | Basic case |
-| BusyBox | `reset` | No | — |
+| BusyBox | `reset` | Yes | Behavior cases |
 | BusyBox | `resize` | No | — |
 | BusyBox | `restorecon` | No | — |
 | BusyBox | `resume` | No | — |
@@ -606,15 +606,15 @@ A basic case may exercise only argument validation. The
 | BusyBox | `run-init` | No | — |
 | BusyBox | `run-parts` | No | — |
 | BusyBox | `runcon` | No | — |
-| BusyBox | `runlevel` | No | — |
+| BusyBox | `runlevel` | Yes | Behavior cases |
 | BusyBox | `runsv` | No | — |
 | BusyBox | `runsvdir` | No | — |
 | BusyBox | `rx` | No | — |
 | BusyBox | `script` | No | — |
-| BusyBox | `scriptreplay` | No | — |
+| BusyBox | `scriptreplay` | Yes | Behavior cases |
 | BusyBox | `sed` | Yes | GNU corpus; Behavior cases |
 | BusyBox | `seedrng` | No | — |
-| BusyBox | `selinuxenabled` | No | — |
+| BusyBox | `selinuxenabled` | Yes | Behavior cases |
 | BusyBox | `sendmail` | No | — |
 | BusyBox | `seq` | Yes | GNU suite; uutils cases; GNU/uutils corpus; FreeBSD case |
 | BusyBox | `sestatus` | No | — |
@@ -650,7 +650,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `ssl_server` | No | — |
 | BusyBox | `start-stop-daemon` | No | — |
 | BusyBox | `stat` | Yes | GNU/uutils corpus |
-| BusyBox | `strings` | No | — |
+| BusyBox | `strings` | Yes | Behavior cases |
 | BusyBox | `stty` | Yes | Basic case |
 | BusyBox | `su` | Yes | Basic case |
 | BusyBox | `sulogin` | No | — |
@@ -677,20 +677,20 @@ A basic case may exercise only argument validation. The
 | BusyBox | `test` | Yes | Basic case |
 | BusyBox | `tftp` | No | — |
 | BusyBox | `tftpd` | No | — |
-| BusyBox | `time` | No | — |
+| BusyBox | `time` | Yes | Behavior cases |
 | BusyBox | `timeout` | Yes | Behavior cases |
 | BusyBox | `top` | Yes | Basic case |
 | BusyBox | `touch` | Yes | GNU/uutils corpus |
 | BusyBox | `tr` | Yes | GNU/uutils corpus |
 | BusyBox | `traceroute` | No | — |
 | BusyBox | `traceroute6` | No | — |
-| BusyBox | `tree` | No | — |
+| BusyBox | `tree` | Yes | Behavior cases |
 | BusyBox | `true` | Yes | GNU/uutils corpus |
 | BusyBox | `truncate` | Yes | Basic case |
-| BusyBox | `ts` | No | — |
+| BusyBox | `ts` | Yes | Behavior cases |
 | BusyBox | `tsort` | Yes | Basic case |
 | BusyBox | `tty` | Yes | Basic case |
-| BusyBox | `ttysize` | No | — |
+| BusyBox | `ttysize` | Yes | Behavior cases |
 | BusyBox | `tunctl` | No | — |
 | BusyBox | `tune2fs` | No | — |
 | BusyBox | `ubiattach` | No | — |
@@ -720,27 +720,27 @@ A basic case may exercise only argument validation. The
 | BusyBox | `unzip` | No | — |
 | BusyBox | `uptime` | Yes | Basic case |
 | BusyBox | `users` | Yes | Basic case |
-| BusyBox | `usleep` | No | — |
+| BusyBox | `usleep` | Yes | Behavior cases |
 | BusyBox | `uudecode` | No | — |
-| BusyBox | `uuencode` | No | — |
+| BusyBox | `uuencode` | Yes | Behavior cases |
 | BusyBox | `uuidgen` | Yes | Basic case |
 | BusyBox | `vconfig` | No | — |
 | BusyBox | `vi` | No | — |
 | BusyBox | `vlock` | No | — |
 | BusyBox | `vmstat` | Yes | Basic case |
-| BusyBox | `volname` | No | — |
+| BusyBox | `volname` | Yes | Behavior cases |
 | BusyBox | `w` | Yes | Basic case |
 | BusyBox | `wall` | No | — |
 | BusyBox | `watch` | Yes | Basic case |
 | BusyBox | `watchdog` | No | — |
 | BusyBox | `wc` | Yes | GNU/uutils corpus |
 | BusyBox | `wget` | No | — |
-| BusyBox | `which` | No | — |
+| BusyBox | `which` | Yes | Behavior cases |
 | BusyBox | `who` | Yes | Basic case |
 | BusyBox | `whoami` | Yes | Basic case |
 | BusyBox | `whois` | No | — |
 | BusyBox | `xargs` | Yes | GNU corpus; Behavior cases |
-| BusyBox | `xxd` | No | — |
+| BusyBox | `xxd` | Yes | Behavior cases |
 | BusyBox | `xz` | No | — |
 | BusyBox | `xzcat` | No | — |
 | BusyBox | `yes` | Yes | GNU/uutils corpus |
