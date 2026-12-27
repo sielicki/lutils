@@ -716,7 +716,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `unlzma` | No | — |
 | BusyBox | `unlzop` | No | — |
 | BusyBox | `unshare` | No | — |
-| BusyBox | `unxz` | No | — |
+| BusyBox | `unxz` | Yes | Behavior cases |
 | BusyBox | `unzip` | No | — |
 | BusyBox | `uptime` | Yes | Basic case |
 | BusyBox | `users` | Yes | Basic case |
