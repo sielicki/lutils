@@ -3,6 +3,7 @@ import Lutils.Shared.Common
 import Lutils.Shared.Copy
 import Lutils.Shared.Destination
 import Lutils.Shared.Remove
+import Lutils.Shared.PathQuote
 
 namespace Lutils
 
@@ -28,7 +29,7 @@ private def moveConflict (src dst : FilePath) (source dest : IO.FS.Metadata) : I
   return true
 
 private def moveOne (prog : String) (src target : FilePath)
-    (overwrite : MvOverwrite) (update : Bool) : IO UInt32 := do
+    (overwrite : MvOverwrite) (update verbose : Bool) : IO UInt32 := do
   let source ← match ← src.symlinkMetadata.toBaseIO with
     | .ok md => pure md
     | .error e =>
@@ -56,6 +57,9 @@ private def moveOne (prog : String) (src target : FilePath)
     -- A new entry may have appeared since the metadata lookup.
     if overwrite == .skip then IO.FS.renameIfNew src target
     else IO.FS.rename src target
+    if verbose then
+      let unicode ← unicodeLocale
+      IO.println s!"renamed {shellQuotePath src.toString unicode} -> {shellQuotePath target.toString unicode}"
     return exitOk
   catch e =>
     if overwrite == .skip then
@@ -64,11 +68,14 @@ private def moveOne (prog : String) (src target : FilePath)
       -- EXDEV: the copy fallback opens its destination for overwriting.
       let code ← copyRecursive prog src target
       if code != exitOk then return exitFail
-      return ← removeRecursive prog false false false src
+      if verbose then
+        let unicode ← unicodeLocale
+        IO.println s!"copied {shellQuotePath src.toString unicode} -> {shellQuotePath target.toString unicode}"
+      return ← removeRecursive prog false false verbose src
     reportError prog s!"cannot move '{src}' to '{target}': {describeError e}"
     return exitFail
 
-/-- `mv [-finu] SOURCE... DEST`: `rename` with copy+remove fallback (EXDEV). -/
+/-- `mv [-finuv] SOURCE... DEST`: `rename` with copy+remove fallback (EXDEV). -/
 def runMv : Applet := fun prog args => do
   let opts ← match parseDestinationArgs args with
     | .ok opts => pure opts
@@ -79,18 +86,19 @@ def runMv : Applet := fun prog args => do
     return code
   let mut overwrite := MvOverwrite.replace
   let mut update := false
+  let mut verbose := false
   for flag in opts.flags do
     match flag with
     | "-f" | "--force" => overwrite := .replace
     | "-i" | "--interactive" => overwrite := .ask
     | "-n" | "--no-clobber" => overwrite := .skip
     | "-u" | "--update" => update := true
-    | "-v" | "--verbose" => pure ()
+    | "-v" | "--verbose" => verbose := true
     | _ =>
         reportError prog s!"invalid option -- '{flag}'"
         return exitFail
   opts.forSources prog fun src target =>
-    moveOne prog src target overwrite update
+    moveOne prog src target overwrite update verbose
 
 /-- Multicall registration for `mv`. -/
 abbrev MvApplet := AppletTag "mv" runMv

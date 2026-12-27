@@ -50,13 +50,4 @@ theorem TabColumnState.advance_ascii (state : TabColumnState) (byte : UInt8)
       { state with column := state.column + state.utf8.seen + 1, utf8 := {} } := by
   simp [TabColumnState.advance, h]
 
-/-- Select Unicode display width rules from the process locale once per applet. -/
-def tabUnicodeLocale : IO Bool := do
-  let all ← IO.getEnv "LC_ALL"
-  let ctype ← IO.getEnv "LC_CTYPE"
-  let lang ← IO.getEnv "LANG"
-  let locale := (([all, ctype, lang] : List (Option String)).filterMap id).find? (!·.isEmpty)
-    |>.getD "C"
-  return locale != "C" && locale != "POSIX"
-
 end Lutils

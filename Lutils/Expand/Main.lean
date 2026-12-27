@@ -1,6 +1,7 @@
 /- Bounded, pure expansion of tab characters. -/
 import Lutils.Shared.Common
 import Lutils.Shared.TabColumns
+import Lutils.Shared.Locale
 import Lutils.Shared.TabStops
 
 namespace Lutils
@@ -96,7 +97,7 @@ def runExpand : Applet := fun prog args => do
   let opts ← match expandParse args with
     | .ok value => pure value
     | .error message => reportError prog message; return exitFail
-  let unicode ← tabUnicodeLocale
+  let unicode ← unicodeLocale
   let paths := if opts.files.isEmpty then ["-"] else opts.files
   let mut failed := false
   let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩

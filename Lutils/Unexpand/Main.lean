@@ -2,6 +2,7 @@
 import Lutils.Shared.Common
 import Lutils.Shared.TabStops
 import Lutils.Shared.TabColumns
+import Lutils.Shared.Locale
 
 namespace Lutils
 
@@ -141,7 +142,7 @@ def runUnexpand : Applet := fun prog args => do
     | .ok value => pure value
     | .error message => reportError prog message; return exitFail
   let paths := operandsOrStdin opts.files
-  let unicode ← tabUnicodeLocale
+  let unicode ← unicodeLocale
   let mut failed := false
   let chunk : ByteChunkSize := ⟨64 * 1024, by native_decide⟩
   for path in paths do
