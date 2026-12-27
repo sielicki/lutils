@@ -25,12 +25,12 @@ def _reference(ctx):
     ctx.actions.write(script, """#!/bin/sh
 set -eu
 export PYTHONPATH=tests
-exec python3 -B -m bazel_corpus '{exe}' "$@"
-""".format(exe = exe.short_path), is_executable = True)
+exec python3 -B -m {runner} '{exe}' "$@"
+""".format(runner = ctx.file.script.basename.removesuffix(".py"), exe = exe.short_path), is_executable = True)
     return [
         DefaultInfo(
             executable = script,
-            runfiles = ctx.runfiles(files = [exe] + ctx.files.inputs),
+            runfiles = ctx.runfiles(files = [exe, ctx.file.script] + ctx.files.inputs),
         ),
         RunEnvironmentInfo(inherited_environment = _NIX_ENV),
     ]
@@ -41,15 +41,22 @@ _reference_test = rule(
     attrs = {
         "applet": attr.label(allow_single_file = True, mandatory = True),
         "inputs": attr.label_list(allow_files = True),
+        "script": attr.label(allow_single_file = [".py"], mandatory = True),
     },
 )
 
+# Utilities covered by the combined sweep's fixed matrices or safe mutations.
+_DIFFERENTIAL = (
+    "base32 base64 basename basenc cat cksum cp cut dirname echo expand fmt fold " +
+    "head ln md5sum mkdir mv readlink rm sha224sum sha256sum sort tac tail tr " +
+    "truncate unexpand uniq wc"
+).split(" ")
+
 def applet_tests(applets):
-    """Expose //:NAME_test and //:corpus_tests independently of the full gate."""
+    """Expose individual corpus, differential and generated tests."""
     common = [
         "README.md",
         "tests/basic_cases.py",
-        "tests/bazel_corpus.py",
         "tests/command_cases/__init__.py",
         "tests/commands.py",
         "tests/corpus.py",
@@ -60,16 +67,53 @@ def applet_tests(applets):
     ]
     extra = native.glob(["tests/command_cases/*.py"])
     tests = []
+    differential = []
+    fuzz = []
     for command in applets:
         target = "bracket" if command == "[" else command
         case_file = "tests/command_cases/" + target + ".py"
-        name = target + "_test"
+        inputs = common + ([case_file] if case_file in extra else [])
+        tags = ["no-remote-exec"] + ([] if command in _CACHEABLE else ["external"])
         _reference_test(
-            name = name,
+            name = target + "_test",
             applet = ":" + target,
-            inputs = common + ([case_file] if case_file in extra else []),
+            script = "tests/bazel_corpus.py",
+            inputs = inputs,
             size = "small",
-            tags = ["no-remote-exec"] + ([] if command in _CACHEABLE else ["external"]),
+            tags = tags,
         )
-        tests.append(":" + name)
+        tests.append(":" + target + "_test")
+        if command in _DIFFERENTIAL:
+            _reference_test(
+                name = target + "_differential",
+                applet = ":" + target,
+                script = "tests/bazel_differential.py",
+                inputs = inputs + [
+                    "tests/differential.py",
+                    "tests/differential-gaps.txt",
+                    "tests/filesystem_probes.py",
+                    "tests/stream_probes.py",
+                    "tests/sweep.py",
+                ],
+                size = "small",
+                tags = tags,
+            )
+            differential.append(":" + target + "_differential")
+        if command in ("base32", "base64", "basenc"):
+            _reference_test(
+                name = target + "_fuzz",
+                applet = ":" + target,
+                script = "tests/encoding_fuzz.py",
+                inputs = [
+                    "tests/commands.py",
+                    "tests/corpus.py",
+                    "tests/differential.py",
+                    "tests/reference.py",
+                ],
+                size = "medium",
+                tags = ["external", "no-remote-exec"],
+            )
+            fuzz.append(":" + target + "_fuzz")
     native.test_suite(name = "corpus_tests", tests = tests)
+    native.test_suite(name = "differential_tests", tests = differential)
+    native.test_suite(name = "encoding_fuzz", tests = fuzz)

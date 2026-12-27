@@ -162,6 +162,23 @@ nix develop --command python3 tests/sweep.py --output /tmp/sweep --known tests/d
 nix develop --command python3 tests/differential.py --no-build --replay /tmp/sweep/0016-sort.json
 ```
 
+To isolate one command from the same sweep use `//:NAME_differential`.
+The suite `//:differential_tests` covers the 30 commands in the sweep.
+The three extra fuzz targets for `basenc`, `base32` and `base64` generate
+binary inputs, vary wrapping and check both directions against GNU and
+uutils. They also require an exact round trip. CI runs 54 iterations per
+command with seed 42. The fuzz targets always rerun.
+
+```sh
+nix develop --command bazel test //:cat_differential --test_output=all
+nix develop --command bazel test //:encoding_fuzz --test_output=all
+nix develop --command bazel test //:basenc_fuzz --test_arg=--seed=123 --test_arg=--iterations=500
+```
+
+Look in `bazel-testlogs/NAME_fuzz/test.outputs/` or the failed run's
+`bazel-reproductions` artifact for replay JSON. Unpack any output ZIP first.
+A mismatch on an agreed field triggers the same bounded reducer described below.
+
 For an independent mutation run with another seed, use these commands.
 
 ```sh
