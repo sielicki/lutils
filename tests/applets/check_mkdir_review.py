@@ -32,3 +32,11 @@ check("--mode", "700", "existing", "later")
 check("before", "-p", "-m", "888", "after/child")
 check("--mode=go-w", "public", mask=0o077)
 check("-vp", "-m", "u=rwx,g=rx,o=", "sealed/child", "sealed/next", mask=0o377)
+check("-m", "a=rwx,+t", "shared")
+
+# Linux mkdir can silently ignore set-ID requests. Reject them before
+# creating even the first parent of a verbose multi-operand invocation.
+for mode in ("g+s", "u+s", "u=rwx,g-s"):
+    status, out, err, modes = run([sys.argv[1], "mkdir"], ("-vp", "first/d", "-m", mode, "last"), 0)
+    assert status == 1 and not out and b"invalid mode" in err, (mode, status, out, err)
+    assert set(modes) == {"existing", "alias"}, (mode, modes)

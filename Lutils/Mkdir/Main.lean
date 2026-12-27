@@ -95,6 +95,9 @@ private def permissions (raw : String) (mask : Nat) : Option UInt32 := do
   guard (!raw.isEmpty)
   let digits := raw.toList
   if digits.all Char.isDigit then return (← readDigits 0 digits).toUInt32
+  -- mkdir cannot reliably control set-ID bits. Do not chmod a path that
+  -- could have been replaced between creation and the mode change.
+  guard (!raw.contains 's')
   -- Symbolic actions start at a=rwx. Only omitted classes consult the umask.
   let spec ← (Mode.parse raw).toOption
   return (spec.apply 0o777 mask true).toUInt32
@@ -129,6 +132,9 @@ private def parse (args : List String) (mask : Nat := 0) : Except ParseError Opt
 #guard parse ["--mode", "-vp", "d"] = .error (.invalidMode "-vp")
 #guard permissions "u=rwX,g=u,o=" 0o077 == some 0o770
 #guard permissions "=rwx" 0o027 == some 0o750
+#guard permissions "a=rwx,+t" 0o077 == some 0o1777
+#guard parse ["-pvmg+s", "new/child"] = .error (.invalidMode "g+s")
+#guard permissions "u-s" 0 == none
 
 /-- Intermediate directories allow their owner to create the next component. -/
 def parentMode (mask : Nat) : Nat :=
