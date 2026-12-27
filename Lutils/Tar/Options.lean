@@ -2,6 +2,8 @@
 import Lutils.Shared.UnixTime
 import Lutils.Shared.Substitution
 import Lutils.Shared.Compression
+import Lutils.Tar.Selection
+import Lutils.Tar.Path
 
 namespace Lutils.Tar
 
@@ -28,11 +30,23 @@ structure Options where
   auto : Bool := false
   writable : Bool := false
   mtime : Option Nat := none
-  names : List String := []
+  inputs : List (MatchMode × MemberInput) := []
+  matching : MatchMode := {}
+  strip : Nat := 0
+  top : Option MemberPath := none
+  extractOnly : Bool := false
+  showTransformed : Bool := false
   transforms : List Transform := []
   owner : Option Nat := none
   group : Option Nat := none
-  wildcards : Bool := false
+
+private def Options.addInput (opts : Options) (input : MemberInput) : Options :=
+  {opts with inputs := (opts.matching, input) :: opts.inputs}
+
+def Options.names (opts : Options) : List String :=
+  opts.inputs.filterMap fun
+    | (_, .name value) => some value
+    | _ => none
 
 def Options.transform (opts : Options) (original : String) : Except String String :=
   opts.transforms.foldlM (fun name t => do
@@ -61,6 +75,8 @@ private def shortOption (arg : String) : String :=
   | "--verbose" => "-v"
   | "--to-stdout" => "-O"
   | "--file" => "-f"
+  | "--files-from" => "-T"
+  | "--exclude-from" => "-X"
   | "--directory" => "-C"
   | "--gzip" => "-z"
   | "--bzip2" => "-j"
@@ -83,6 +99,7 @@ private def setSwitch (arg : String) (opts : Options) (c : Char) : Except String
 
 private def setPath (opts : Options) (c : Char) (value : String) : Except String Options :=
   if c == 'f' then .ok {opts with archive := value}
+  else if c == 'T' || c == 'X' then .ok (opts.addInput (.fromFile value (c == 'X')))
   else if opts.directory.isSome then .error "only one -C is supported"
   else .ok {opts with directory := some value}
 
@@ -92,7 +109,7 @@ private def parseFlags (arg : String) (traditional : Bool) (opts : Options)
     (args : List String) : List Char → Except String (Options × List String)
   | [] => .ok (opts, args)
   | c :: flags =>
-    if c == 'f' || c == 'C' then
+    if c == 'f' || c == 'C' || c == 'T' || c == 'X' then
       if !traditional && !flags.isEmpty then
         (setPath opts c (String.ofList flags)).map (·, args)
       else
@@ -175,16 +192,30 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
     let traditional := first && !arg.startsWith "-"
     first := false
     if arg == "--" then
-      opts := {opts with names := rest.reverse ++ opts.names}
+      for name in rest do opts := opts.addInput (.name name)
       break
     if arg == "-" || (!traditional && !arg.startsWith "-") then
-      opts := {opts with names := arg :: opts.names}
+      opts := opts.addInput (.name arg)
       continue
     if arg == "--warning=no-timestamp" || arg == "--sort=name" || arg == "--numeric-owner" then
       continue
-    if arg == "--wildcards" then
-      -- In create mode, expansion of file operands is performed by the shell.
-      opts := {opts with wildcards := true}
+    if arg == "--wildcards" || arg == "--no-wildcards" then
+      opts := {opts with matching.wildcards := some (arg == "--wildcards")}
+      continue
+    if arg == "--anchored" || arg == "--no-anchored" then
+      opts := {opts with matching.anchored := some (arg == "--anchored")}
+      continue
+    if arg == "--no-recursion" || arg == "--recursion" then
+      opts := {opts with matching.recursive := arg == "--recursion"}
+      continue
+    -- Extraction always uses the caller's ownership and umask. Only new
+    -- directories have their metadata restored, after all links and files.
+    if ["--no-same-owner", "--no-same-permissions", "--delay-directory-restore",
+        "--no-overwrite-dir"].contains arg then
+      opts := {opts with extractOnly := true}
+      continue
+    if arg == "--show-transformed-names" then
+      opts := {opts with extractOnly := true, showTransformed := true}
       continue
     if arg == "--mode=+w" then
       opts := {opts with writable := true}
@@ -193,10 +224,28 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
       opts := {opts with codec := .zstd}
       continue
     let mut option := arg
-    if ["--mtime", "--transform", "--owner", "--group"].contains arg then
+    if ["--mtime", "--transform", "--owner", "--group", "--strip-components",
+        "--strip", "--exclude"].contains arg then
       let value :: more := rest | throw s!"missing argument for {arg}"
       rest := more
       option := arg ++ "=" ++ value
+    if option.startsWith "--strip-components=" || option.startsWith "--strip=" then
+      let raw := (option.dropWhile (· != '=')).drop 1
+      let some count := raw.copy.toNat? | throw "invalid number of components"
+      opts := {opts with strip := count, extractOnly := true}
+      continue
+    if option.startsWith "--one-top-level=" then
+      let some dir ← memberPath (option.drop "--one-top-level=".length).copy |
+        throw "expected a top-level directory"
+      opts := {opts with top := some dir, extractOnly := true}
+      continue
+    if option.startsWith "--exclude=" then
+      opts := opts.addInput (.pattern (option.drop "--exclude=".length).copy)
+      continue
+    if option.startsWith "--files-from=" || option.startsWith "--exclude-from=" then
+      let path := ((option.dropWhile (· != '=')).drop 1).copy
+      opts := opts.addInput (.fromFile path (option.startsWith "--exclude-from="))
+      continue
     if option.startsWith "--transform=" then
       let rule ← parseTransform (option.drop "--transform=".length).copy
       opts := {opts with transforms := rule :: opts.transforms}
@@ -216,11 +265,16 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
     opts := next
     rest := remaining
   if opts.action == ' ' then throw "expected -c, -x or -t"
-  if opts.action != 'c' && (opts.wildcards || !opts.transforms.isEmpty || opts.owner.isSome ||
-      opts.group.isSome || opts.mtime.isSome) then
+  if opts.extractOnly && opts.action != 'x' then throw "expected extraction mode"
+  if opts.top.isSome && opts.stdout then throw "expected filesystem extraction"
+  if opts.action == 'c' && opts.inputs.any (fun
+      | (mode, .name _) => !mode.recursive || mode.anchored.isSome
+      | _ => true) then throw "unsupported member selection in creation mode"
+  if opts.action != 'c' && (opts.owner.isSome || opts.group.isSome || opts.mtime.isSome) then
     throw "unsupported options outside creation mode"
+  if opts.action == 't' && !opts.transforms.isEmpty then throw "unsupported transform in list mode"
   if opts.auto && opts.action == 'c' then opts := {opts with codec := archiveSuffix opts.archive}
-  return ⟨{opts with names := opts.names.reverse, transforms := opts.transforms.reverse}, none⟩
+  return ⟨{opts with inputs := opts.inputs.reverse, transforms := opts.transforms.reverse}, none⟩
 
 #guard match parse ["cf", "out", "--transform=s,a,b,g", "a", "--mtime=now",
     "b", "--transform", "s,b,c,", "--", "-t"] with
@@ -239,5 +293,15 @@ def parse (args : List String) (resume : Option (Options × UnixTime) := none) :
 #guard (parse ["-t", "--transform=s,a,b,"]).toOption.isNone
 #guard (parse ["-c", "--transform=s,a,\\1,"]).toOption.isNone
 #guard (parse ["-c", "--transform=s,a,b,p"]).toOption.isNone
+
+#guard match parse ["-xf", "a.tar", "--strip-components", "2", "-Tlist", "-X", "ignore"] with
+  | .ok ⟨opts, none⟩ => opts.strip == 2 && match opts.inputs with
+    | [(_, .fromFile "list" false), (_, .fromFile "ignore" true)] => true
+    | _ => false
+  | _ => false
+#guard (parse ["-x", "--strip=-1"]).toOption.isNone
+#guard (parse ["-x", "--one-top-level=../out"]).toOption.isNone
+#guard (parse ["-t", "-T"]).toOption.isNone
+#guard (parse ["-c", "--exclude=x", "dir"]).toOption.isNone
 
 end Lutils.Tar
