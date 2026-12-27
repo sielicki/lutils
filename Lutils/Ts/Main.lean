@@ -13,6 +13,17 @@ private def stampLine (us : Int) (fmt : String) : IO String := do
   let label ← formatDate (us / 1000000) (micros ++ "000") fmt
   return if frac then label ++ "." ++ micros else label
 
+private def readTsLine (input : IO.FS.Stream) : IO ByteArray := do
+  let mut line := ByteArray.empty
+  repeat
+    -- The underlying buffered fread can wait for the full request. Read one
+    -- byte at a time so a live writer need only supply a single line.
+    let chunk ← input.read 1
+    let some byte := chunk[0]? | break
+    line := line.push byte
+    if byte == 10 then break
+  return line
+
 /-- Prefix lines with UTC, time since startup, or time since the previous line. -/
 def runTs : Applet := TextApplet.run "ts [-is] [FORMAT]" fun args => do
   let opts ← TextApplet.parse args ["-i", "-s", "-is", "-si"] []
@@ -25,12 +36,12 @@ def runTs : Applet := TextApplet.run "ts [-is] [FORMAT]" fun args => do
   let stdin ← IO.getStdin
   let mut base ← microseconds
   repeat
-    let line ← stdin.getLine
+    let line ← readTsLine stdin
     if line.isEmpty then break
     let now ← microseconds
     let label ← stampLine (if relative then now - base else now) fmt
     if step then base := now
-    putStr (label ++ " " ++ line)
+    writeStdout ((label ++ " ").toUTF8 ++ line)
   return exitOk
 
 abbrev TsApplet := AppletTag "ts" runTs
