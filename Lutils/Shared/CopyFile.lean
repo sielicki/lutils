@@ -55,7 +55,7 @@ def stat (fd : UInt32) : IO Stat := Stat.ofSnapshot <$> FileStat.fstat fd
 @[extern "lu_cp_create"] opaque create (path : @& String) : IO (Option UInt32)
 @[extern "lu_cp_truncate"] opaque truncate (fd : UInt32) : IO Unit
 @[extern "lu_cp_read"] private opaque readChunk (fd : UInt32) : IO ByteArray
-@[extern "lu_cp_write"] private opaque writeChunk (fd : UInt32) (bytes : @& ByteArray) : IO Unit
+@[extern "lu_cp_write"] opaque writeChunk (fd : UInt32) (bytes : @& ByteArray) : IO Unit
 @[extern "lu_cp_clone"] opaque tryClone (input output : UInt32) : IO Bool
 @[extern "lu_cp_mode"] opaque setMode (fd mode : UInt32) : IO Unit
 

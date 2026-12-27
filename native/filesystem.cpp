@@ -105,12 +105,6 @@ extern "C" Result lu_mkdir_mode(Arg path, uint32_t mode) {
     return lean_io_result_mk_ok(some);
 }
 
-extern "C" Result lu_du_blocks(Arg path) {
-    struct stat s;
-    if (lstat(lean_string_cstr(path), &s)) return sys_error();
-    return lean_io_result_mk_ok(lean_box_uint64(s.st_blocks));
-}
-
 // None means stdin. Lean's IO.FS.Handle wraps a borrowed FILE *.
 extern "C" Result lu_cat_feeds_output(Arg handle) {
     int fd = lean_is_scalar(handle) ? STDIN_FILENO : handle_fd(lean_ctor_get(handle, 0));
@@ -120,19 +114,6 @@ extern "C" Result lu_cat_feeds_output(Arg handle) {
     // An empty file or an input already at EOF cannot feed its own output.
     return io_bool(S_ISREG(out.st_mode) && in.st_dev == out.st_dev && in.st_ino == out.st_ino
                    && lseek(fd, 0, SEEK_CUR) < in.st_size);
-}
-
-// A restrictive umask can remove owner bits. Restore them only via the fd.
-extern "C" Result lu_updatedb_write(Arg path, Arg entries) {
-    auto fd = OwnedFd::adopt(open(lean_string_cstr(path), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
-                                  0600));
-    if (!fd) return io_error(fd.error().code);
-    auto output = fd->borrow();
-    struct stat st;
-    if (fstat(output.value, &st) || ((st.st_mode & 0777) != 0600 && fchmod(output.value, 0600)))
-        return sys_error();
-    if (auto status = write_bytes(output, entries); !status) return io_done(status);
-    return io_done(fd->close());
 }
 
 // Match Df.Stats' four boxed Nat fields in declaration order.
@@ -145,14 +126,6 @@ extern "C" Result lu_statvfs(Arg path) {
     lean_ctor_set(stats, 2, lean_uint64_to_nat(s.f_bfree));
     lean_ctor_set(stats, 3, lean_uint64_to_nat(s.f_bavail));
     return lean_io_result_mk_ok(stats);
-}
-
-// Compare identities because a bind mount of / has its own canonical path.
-extern "C" Result lu_is_root_directory(Arg path) {
-    struct stat dir, root;
-    if (stat("/", &root) || lstat(lean_string_cstr(path), &dir)) return sys_error();
-    if (!S_ISDIR(dir.st_mode)) return failure("Not a directory");
-    return io_bool(dir.st_dev == root.st_dev && dir.st_ino == root.st_ino);
 }
 
 extern "C" Result lu_truncate(Arg path, uint64_t size, uint8_t no_create) {
