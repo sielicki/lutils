@@ -123,7 +123,7 @@ def runLogger : Applet :=
   let cmd ← IO.ofExcept (Logger.parse args)
   let tag ← match cmd.tag with
     | some tag => pure tag
-    | none => do IO.ofExcept (Logger.parseTag (← Posix.identity "user"))
+    | none => do IO.ofExcept (Logger.parseTag (← Posix.identity .user))
   let emit := logMessage cmd.socketPath tag cmd.level cmd.mirror
   if let some message := cmd.message then
     emit message

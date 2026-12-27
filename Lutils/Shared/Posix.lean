@@ -1,11 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
+import Lutils.Shared.Accounts
 import Lutils.Shared.Common
 import Lutils.Shared.ProofGuard
 
 namespace Lutils.Posix
-
-@[extern "lu_identity"] opaque identity (field : @& String) : IO String
 
 /-- Centralize help, version, and reporting of errors from the OS. -/
 def command (usage : String) (body : List String → IO Unit) : Applet := fun prog args => do
@@ -19,7 +18,7 @@ def command (usage : String) (body : List String → IO Unit) : Applet := fun pr
 
 def invalid {α : Type} (message : String) : IO α := throw (IO.userError message)
 
-def fieldCommand (name field : String) : Applet :=
+def fieldCommand (name : String) (field : IdentityField) : Applet :=
   command name fun args => do
     if !args.isEmpty then invalid "unexpected operand"
     IO.println (← identity field)
@@ -36,24 +35,9 @@ def forPaths (args : List String) (act : String → IO Unit) : IO Unit := do
     try act path
     catch e => invalid s!"{path}: {describeError e}"
 
-@[extern "lu_groups"] opaque groupIds : IO String
-@[extern "lu_group_name"] opaque groupName (id : UInt32) : IO String
 @[extern "lu_statvfs"] opaque fsInfo (path : @& String) : IO String
 @[extern "lu_sync_all"] opaque syncAll : IO Unit
 @[extern "lu_fsync"] opaque syncFile (path : @& String) : IO Unit
-
-@[extern "lu_account_info"] opaque accountInfo (name : @& String) : IO String
-@[extern "lu_sessions"] opaque readSessions (path : @& String) : IO (Array String)
-
-def sessions (args : List String) (history : Bool) : IO (List String) := do
-  let path ← match args with
-    | [] =>
-        let file : System.FilePath := if history then "/var/log/wtmp" else "/var/run/utmp"
-        if !(← file.pathExists) then return []
-        pure file.toString
-    | [file] => pure file
-    | _ => invalid "expected a single login database"
-  return (← readSessions path).toList
 
 @[extern "lu_kill"] opaque sendSignal (pid sig : UInt32) : IO Unit
 @[extern "lu_priority"] opaque setPriority (pid shifted : UInt32) : IO Unit
@@ -235,7 +219,5 @@ def launch (request : Launch) (args : List String) : IO Unit := do
 def replaceAcl (spec : String) (paths : List String) : IO Unit := do
   if spec.isEmpty || spec.startsWith "-" then invalid "expected a complete access ACL"
   forPaths paths fun path => discard (accessAcl path spec)
-
-@[extern "lu_account_shell"] opaque accountShell (mode name cmd : @& String) : IO Unit
 
 end Lutils.Posix

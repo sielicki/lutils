@@ -18,10 +18,10 @@ private def validNewgrpName (name : String) : Bool :=
 current account's primary group, subject to the caller's kernel permissions. -/
 def runNewgrp : Applet := command "newgrp [GROUP]" fun args => do
   match args with
-  | [] => accountShell "primary-group" "" ""
+  | [] => accountShell (.newgrp none)
   | [group] =>
       unless validNewgrpName group do invalid "provided group is not a valid group name"
-      accountShell "group" group ""
+      accountShell (.newgrp (some group))
   | _ => invalid "expected at most one group name"
 
 /-- Standalone entry point for `newgrp`. -/

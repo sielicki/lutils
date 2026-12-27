@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- users [--] [FILE] lists sorted login names from FILE or the system utmp database. -/
 import Lutils.Shared.Posix
+import Lutils.Shared.Sessions
 
 namespace Lutils
 
