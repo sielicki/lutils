@@ -2,21 +2,16 @@
 import Lutils.Shared.Linux
 import Lutils.Shared.Calendar
 import Lutils.Shared.Cli
-import Lutils.Shared.TimeUnits
+import Lutils.Shared.Sysstat
 
 namespace Lutils
 
 open Linux
-open Lutils.TimeUnits
 
 namespace Mpstat
 
 def reportTime (seconds : Int) : String × String :=
-  let date := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / Int.ofNat secondsPerDay))
-  let two := fun n : Nat => padLeft 2 '0' (toString n)
-  let day := two date.month.val.toNat ++ "/" ++ two date.day.val.toNat ++ "/" ++
-    two (date.year.toInt % 100).toNat
-  (day, (Calendar.clock seconds).render)
+  (Sysstat.reportDate seconds, (Calendar.clock seconds).render)
 
 open scoped TextApplet in
 def parseQuery (args : List String) : Except String (Option String) := do
@@ -108,8 +103,7 @@ theorem columns_sum (t : Ticks) (h : t.guest ≤ t.user) :
   simp only [Ticks.columns, List.sum_cons, List.sum_nil]
   omega
 
-def hundredths (total ticks : Nat) : Nat :=
-  (ticks * 10000 + total / 2) / max total 1
+export Sysstat (hundredths)
 
 /-- Each rounded percentage is at most 100.00, including on a zero-tick CPU. -/
 theorem column_bound (values : List Nat) (ticks : Nat) (h : ticks ∈ values) :
@@ -118,13 +112,10 @@ theorem column_bound (values : List Nat) (ticks : Nat) (h : ticks ∈ values) :
     obtain ⟨before, after, eq⟩ := List.append_of_mem h
     rw [eq, List.sum_append_nat, List.sum_cons]
     omega
-  have pos : 0 < max values.sum 1 := by omega
-  have bound : ticks * 10000 + values.sum / 2 < 10001 * max values.sum 1 := by omega
-  exact Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul pos).mpr bound)
+  exact Sysstat.hundredths_le le
 
 private def percent (total ticks : Nat) : String :=
-  let p := hundredths total ticks
-  padLeft 7 ' ' (toString (p / 100) ++ "." ++ padLeft 2 '0' (toString (p % 100)))
+  Sysstat.formatRate 7 (hundredths total ticks)
 
 def row (clock label : String) (fields : List String) : Except String String := do
   let values := (← parseTicks fields).columns
