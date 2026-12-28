@@ -1,5 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Chmod.Main
+import Lutils.Compression.Bzip2Format
+import Lutils.Compression.Gzip
+import Lutils.Compression.Zstd.FSE
 import Lutils.Compression.History
 import Lutils.Compression.LzmaModel
 import Lutils.Compression.Lzop
@@ -76,6 +79,11 @@ open scoped Lutils
 #guard_proofs Lutils.Getsebool.validNames_iff, Lutils.Getsebool.parseQuery_after_terminator, Lutils.Getsebool.parseBit_iff, Lutils.Getsebool.renderState_iff
 #guard_proofs Lutils.Install.permissions_override
 #guard_proofs Lutils.Install.comparable_regular
+#guard_proofs Lutils.Compression.Bzip2Format.msbShift_involutive
+#guard_proofs Lutils.Compression.Gzip.matchSlot_exact, Lutils.Compression.Deflate.byteAfterBits_bounds
+#guard_proofs Lutils.Compression.LzmaModel.directBits_split, Lutils.Compression.LzmaModel.distanceSlot_fits
+#guard_proofs Lutils.Compression.LzmaModel.distance_roundtrip, Lutils.Compression.Zstd.bytesForBits_bounds
+#guard_proofs Lutils.Compression.Lzo.offset_repack, Lutils.Compression.Lzop.block_index_valid
 #guard_proofs Lutils.Compression.copyMatch_size, Lutils.Compression.copyMatch_prefix
 #guard_proofs Lutils.Compression.copyMatch_repeats
 #guard_proofs Lutils.Compression.LzmaModel.adapt_bounds
