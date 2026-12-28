@@ -150,10 +150,8 @@ theorem january_fourth (year : Nat) :
   have jan : (grid true 1 year).weekday = januaryWeekday true year := by
     simp [grid, daysBeforeMonth, januaryWeekday]
   rw [jan]
-  dsimp only [isoWeek, firstIsoRow, daysPerWeek]
-  split
-  · omega
-  · split <;> omega
+  change isoWeek year (firstIsoRow (januaryWeekday true year)) = 1
+  simp [isoWeek]
 
 def Grid.row (g : Grid) (week : Nat) (offset : Nat := 0) (digits : Nat := 2) : String :=
   let cells := (List.range daysPerWeek).map fun column =>
