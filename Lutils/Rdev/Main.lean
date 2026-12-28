@@ -58,12 +58,15 @@ theorem blockNumber_requires_block_mode (mode : Nat) (numbers : Option (Nat × N
 
 end Rdev
 
--- Search in directory order. Every descent extends the path within the
--- existing 255-byte limit, so the remaining byte budget strictly decreases.
+/-- Bound the entire path under /dev, including the directory prefix. -/
+private def maxDevicePathBytes : Nat := 255
+
+-- Search in directory order. Each descent extends the path, so the
+-- remaining byte budget strictly decreases.
 private def rootDevice (dir : System.FilePath) (devno : String) : IO (Option String) := do
   let .ok nodes ← dir.readDir.toBaseIO | return none
   for node in nodes do
-    if _short : node.path.toString.utf8ByteSize < 256 then
+    if _short : node.path.toString.utf8ByteSize ≤ maxDevicePathBytes then
       let .ok info ← node.path.symlinkMetadata.toBaseIO | continue
       if info.type == .dir then
         if _deeper : dir.toString.utf8ByteSize < node.path.toString.utf8ByteSize then
@@ -73,7 +76,7 @@ private def rootDevice (dir : System.FilePath) (devno : String) : IO (Option Str
         let .ok st ← (FileStat.read path false).toBaseIO | continue
         if Rdev.blockNumber? st.mode st.rdev == some devno then return some path
   return none
-termination_by 256 - dir.toString.utf8ByteSize
+termination_by maxDevicePathBytes - dir.toString.utf8ByteSize
 decreasing_by omega
 
 def runRdev : Applet := linuxApplet "rdev" fun args => do
