@@ -2,6 +2,7 @@
 /- XZ container, https://tukaani.org/xz/xz-file-format.txt -/
 import Lutils.Compression.Bcj
 import Lutils.Compression.Lzma
+import Lutils.Compression.LzmaModel
 import Lutils.Shared.LegacySum
 import Lutils.Shared.Sha2
 
@@ -272,12 +273,6 @@ private def decodeStream (input : ByteArray) (start : Nat) : Except String (Byte
 private def maxPacketSize : Nat := 65536
 private def compressedHeaderSize : Nat := 6
 private def storedHeaderSize : Nat := 3
-private def minRangePayloadSize : Nat := 5
-private def compressedReset : UInt8 := 0xe0
-private def storedReset : UInt8 := 1
-private def storedContinue : UInt8 := 2
-private def endMarker : UInt8 := 0
-private def defaultProperties : UInt8 := 0x5d
 
 /-- Both LZMA2 sizes are one-based, with the low 16 bits in big-endian order. -/
 private def packetLength (size : Nat) : UInt8 × UInt8 :=
@@ -289,12 +284,13 @@ private theorem packetLength_exact (size : Nat) (lo : 1 ≤ size) (hi : size ≤
   change (size - 1) / 256 % 256 * 256 + (size - 1) % 256 + 1 = size
   omega
 
+open LzmaModel (rangeBytes compressedReset defaultProperties storedReset storedContinue) in
 /-- Each compressed packet starts a fresh dictionary and models with
 lc=3, lp=0, pb=2. Compare complete packet sizes before choosing. -/
 private def encodePacket (out input : ByteArray) (pos count : Nat) : ByteArray := Id.run do
   let (hi, lo) := packetLength count
   let storedSize := count + storedHeaderSize
-  if minRangePayloadSize + compressedHeaderSize < storedSize then
+  if rangeBytes + compressedHeaderSize < storedSize then
     let packed := lzmaEncodeChunk (input.extract pos (pos + count))
     if packed.size + compressedHeaderSize < storedSize then
       let (a, b) := packetLength packed.size
@@ -310,7 +306,7 @@ private def encodePackets (out input : ByteArray) : ByteArray := Id.run do
   for pos in [0:input.size:maxPacketSize] do
     let count := min maxPacketSize (input.size - pos)
     bytes := encodePacket bytes input pos count
-  return bytes.push endMarker
+  return bytes.push LzmaModel.endMarker
 
 /-- One LZMA2 filter with a 4 KiB dictionary, no optional sizes, and zero padding. -/
 private def defaultBlockHeader := withCRC (ByteArray.mk #[2, 0, lzma2FilterId, 1, 0, 0, 0, 0])

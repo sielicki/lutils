@@ -101,18 +101,7 @@ private def Writer.code (w : Writer) (value width : Nat) : Writer := Id.run do
     reversed := 2 * reversed + ((value >>> i) &&& 1)
   return w.bits reversed width
 
--- RFC 1951 §3.2.5. The longest match has its own symbol with no extra bits.
-private def endOfBlock : Nat := 256
-private def firstLengthCode : Nat := 257
-private def maxLengthCode : Nat := 285
-private def minMatchLength : Nat := 3
-private def maxMatchLength : Nat := 258
-private def maxMatchDistance : Nat := 32768
-
--- RFC 1951 §3.2.6 fixed literal and length alphabet.
-private def firstNineBitLiteral : Nat := 144
-private def firstEightBitLength : Nat := 280
-private def fixedDistanceBits : Nat := 5
+open Deflate
 
 private def Writer.symbol (w : Writer) (n : Nat) : Writer :=
   if n < firstNineBitLiteral then w.code (0b00110000 + n) 8
@@ -160,7 +149,7 @@ private def finalFixedBlockHeader : Nat := 0b011  -- BTYPE=01, BFINAL=1
 -- Keep only the latest candidate per three-byte hash. Verify the bytes
 -- before emitting a match, including overlaps such as a repeated byte.
 private def fixedBlock (data : ByteArray) : ByteArray := Id.run do
-  let mut w := ({} : Writer).bits finalFixedBlockHeader 3
+  let mut w := ({} : Writer).bits finalFixedBlockHeader blockHeaderBits
   let mut table : Vector Nat hashTableSize := Vector.replicate hashTableSize data.size
   let mut next := 0
   for h : i in [:data.size] do
@@ -184,8 +173,6 @@ private def fixedBlock (data : ByteArray) : ByteArray := Id.run do
   return if w.count == 0 then w.bytes else w.bytes.push w.pending.toUInt8
 
 -- RFC 1951 §3.2.4. A padded header byte precedes LEN and its complement NLEN.
-private def storedLengthBytes : Nat := 2
-private def maxStoredLength : Nat := 0xffff
 private def storedHeaderBytes : Nat := 1 + 2 * storedLengthBytes
 
 private def storedBlocks (data : ByteArray) (blocks : Nat) : ByteArray := Id.run do

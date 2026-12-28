@@ -79,6 +79,9 @@ private def reverseBits (byte : UInt8) : UInt8 := Id.run do
     out := (out <<< 1) ||| ((byte >>> UInt8.ofNat i) &&& 1)
   return out
 
+private def paddingByte : UInt8 := '='.toNat.toUInt8
+private def lineFeed : UInt8 := '\n'.toNat.toUInt8
+
 /-- Encode an arbitrary byte sequence without line wrapping. -/
 private def encodeBits (codec : Codec) (input : ByteArray) : ByteArray := Id.run do
   let width := codec.width
@@ -100,7 +103,7 @@ private def encodeBits (codec : Codec) (input : ByteArray) : ByteArray := Id.run
     let digit := ((carry <<< UInt32.ofNat (width - bits)) &&& UInt32.ofNat (radix - 1)).toNat % radix
     out := putDigit symbols digit (Nat.mod_lt _ (by cases codec <;> decide)) out
   while out.size % codec.quantum != 0 do
-    out := out.push 61
+    out := out.push paddingByte
   return out
 
 /-- Encode complete three-byte blocks directly into Base64 digits. -/
@@ -156,8 +159,8 @@ private def encode64 (symbols : Alphabet 6) (input : ByteArray) : ByteArray := I
     out := putDigit symbols ((word >>> 12).toNat % 64) (Nat.mod_lt _ (by decide)) out
     if tail == 2 then
       out := putDigit symbols ((word >>> 6).toNat % 64) (Nat.mod_lt _ (by decide)) out
-    else out := out.push 61
-    out := out.push 61
+    else out := out.push paddingByte
+    out := out.push paddingByte
   return out
 
 /-- Encode five-byte blocks into Base32 digits. -/
@@ -216,7 +219,7 @@ private def encode32 (symbols : Alphabet 5) (input : ByteArray) : ByteArray := I
       if k < digits then
         let digit := ((word >>> UInt64.ofNat (35 - 5 * k)).toNat) % 32
         out := putDigit symbols digit (Nat.mod_lt _ (by decide)) out
-      else out := out.push 61
+      else out := out.push paddingByte
   return out
 
 /-- Encode an arbitrary byte sequence without line wrapping. -/
@@ -234,27 +237,33 @@ structure DecodeResult where
   valid : Bool
 
 /-- A fixed-size byte lookup table for decoding one alphabet. -/
-private abbrev DigitTable := Vector (Option Nat) 256
+private abbrev DigitTable := Vector (Option Nat) UInt8.size
 
 private def digitTable (codec : Codec) : DigitTable := Id.run do
   let symbols := (alphabet codec).symbols
-  let mut table : DigitTable := Vector.replicate 256 none
+  let mut table : DigitTable := Vector.replicate UInt8.size none
   for index in List.finRange (2 ^ codec.width) do
     let byte := symbols[index.val]
-    table := table.set byte.toNat (some index.val)
-      (by have h := UInt8.toNat_lt byte; omega)
-    if h : codec = .base16 ∧ 65 ≤ byte.toNat ∧ byte.toNat ≤ 70 then
-      table := table.set (byte.toNat + 32) (some index.val)
-        (by omega)
+    table := table.set byte.toNat (some index.val) (UInt8.toNat_lt byte)
+    if h : codec = .base16 ∧ 'A'.toNat ≤ byte.toNat ∧ byte.toNat ≤ 'F'.toNat then
+      let offset := 'a'.toNat - 'A'.toNat
+      have lastFits : 'F'.toNat + offset < UInt8.size := by unfold offset; decide
+      table := table.set (byte.toNat + offset) (some index.val)
+        (Nat.lt_of_le_of_lt (Nat.add_le_add_right h.2.2 offset) lastFits)
   return table
 
--- Every alphabet digit is below 64, leaving 255 as an invalid marker.
+/-- Out-of-alphabet marker used by the byte-oriented fast paths. -/
+private def invalidDigit : UInt8 := 0xff
+
+theorem invalidDigit_outside_alphabet (codec : Codec) : 2 ^ codec.width ≤ invalidDigit.toNat := by
+  cases codec <;> decide
+
 @[inline] private def readDigit (table : DigitTable) (input : ByteArray)
     (i : Nat) (h : i < input.size) : UInt8 :=
   let byte := input[i]'h
-  match table[byte.toNat]'(by have h := UInt8.toNat_lt byte; omega) with
+  match table[byte.toNat]'(UInt8.toNat_lt byte) with
   | some digit => UInt8.ofNat digit
-  | none => 255
+  | none => invalidDigit
 
 private def expectedPadding (codec : Codec) (digits : Nat) : Nat :=
   match codec with
@@ -263,8 +272,6 @@ private def expectedPadding (codec : Codec) (digits : Nat) : Nat :=
     if digits == 2 then 6 else if digits == 4 then 4 else
     if digits == 5 then 3 else if digits == 7 then 1 else 0
   | _ => 0
-
-private def isNewline (byte : UInt8) : Bool := byte == 10
 
 private def validRemainder (codec : Codec) (digits : Nat) : Bool :=
   match codec with
@@ -288,12 +295,12 @@ private def decodeBits (codec : Codec) (ignoreGarbage : Bool) (input : ByteArray
   let mut groupStart := 0
   let mut valid := true
   for byte in input do
-    if isNewline byte then continue
-    if byte == 61 && codec.quantum > 1 then
+    if byte == lineFeed then continue
+    if byte == paddingByte && codec.quantum > 1 then
       seenPadding := true
       paddingCount := paddingCount + 1
       continue
-    match lookup[byte.toNat]'(by have h := UInt8.toNat_lt byte; omega) with
+    match lookup[byte.toNat]'(UInt8.toNat_lt byte) with
     | some digit =>
       if seenPadding then
         if paddingCount != expectedPadding codec digitsInGroup then
@@ -339,23 +346,23 @@ private def decode64Fast (codec : Codec) (input : ByteArray) : Option ByteArray 
       let d := input[i + 3]'h
       let x8 := readDigit lookup input i (by omega)
       let y8 := readDigit lookup input (i + 1) (by omega)
-      if x8 == 255 || y8 == 255 then return none
+      if x8 == invalidDigit || y8 == invalidDigit then return none
       let x := x8.toUInt64
       let y := y8.toUInt64
-      if c == 61 then
-        if d != 61 || i + 4 != input.size || y % 16 != 0 then return none
+      if c == paddingByte then
+        if d != paddingByte || i + 4 != input.size || y % 16 != 0 then return none
         out := out.push (x * 4 + y / 16).toUInt8
         return some out
       let z8 := readDigit lookup input (i + 2) (by omega)
-      if z8 == 255 then return none
+      if z8 == invalidDigit then return none
       let z := z8.toUInt64
-      if d == 61 then
+      if d == paddingByte then
         if i + 4 != input.size || z % 4 != 0 then return none
         out := out.push (x * 4 + y / 16).toUInt8
         out := out.push (y * 16 + z / 4).toUInt8
         return some out
       let w8 := readDigit lookup input (i + 3) (by omega)
-      if w8 == 255 then return none
+      if w8 == invalidDigit then return none
       let w := w8.toUInt64
       let word := (x <<< 18) ||| (y <<< 12) ||| (z <<< 6) ||| w
       out := out.push (word >>> 16).toUInt8
@@ -373,7 +380,7 @@ private def decode32Fast (codec : Codec) (input : ByteArray) : Option ByteArray 
   let mut i := 0
   while i < input.size do
     if h : i + 8 ≤ input.size then
-      if input[i + 7]'(by omega) == 61 then
+      if input[i + 7]'(by omega) == paddingByte then
         if i + 8 != input.size then return none
         let tail := decodeBits codec false (input.extract i input.size)
         if !tail.valid then return none
@@ -386,8 +393,9 @@ private def decode32Fast (codec : Codec) (input : ByteArray) : Option ByteArray 
       let f := readDigit lookup input (i + 5) (by omega)
       let g := readDigit lookup input (i + 6) (by omega)
       let z := readDigit lookup input (i + 7) (by omega)
-      if a == 255 || b == 255 || c == 255 || d == 255 ||
-          e == 255 || f == 255 || g == 255 || z == 255 then return none
+      if a == invalidDigit || b == invalidDigit || c == invalidDigit || d == invalidDigit ||
+          e == invalidDigit || f == invalidDigit || g == invalidDigit || z == invalidDigit then
+        return none
       let word := (a.toUInt64 <<< 35) ||| (b.toUInt64 <<< 30) |||
         (c.toUInt64 <<< 25) ||| (d.toUInt64 <<< 20) |||
         (e.toUInt64 <<< 15) ||| (f.toUInt64 <<< 10) |||
@@ -437,11 +445,11 @@ private def decodeBitsStreamChunk (codec : Codec) (ignoreGarbage : Bool)
   let radix := 2 ^ width
   for byte in input do
     if state.halted then break
-    if isNewline byte then continue
-    if byte == 61 && codec.quantum > 1 then
+    if byte == lineFeed then continue
+    if byte == paddingByte && codec.quantum > 1 then
       state := { state with seenPadding := true, paddingCount := state.paddingCount + 1 }
       continue
-    match state.table[byte.toNat]'(by have h := UInt8.toNat_lt byte; omega) with
+    match state.table[byte.toNat]'(UInt8.toNat_lt byte) with
     | some digit =>
       if state.seenPadding then
         if state.paddingCount != expectedPadding codec state.digitsInGroup then
@@ -573,7 +581,7 @@ def wrap (input : ByteArray) (columns : Nat) : ByteArray := Id.run do
   while offset < input.size do
     let count := min columns (input.size - offset)
     out := input.copySlice offset out out.size count false
-    out := out.push 10
+    out := out.push lineFeed
     offset := offset + count
   return out
 
@@ -600,7 +608,7 @@ private def wrapStreamChunk (columns column : Nat) (encoded : ByteArray) : Nat �
     offset := offset + count
     column := column + count
     if column == columns then
-      out := out.push 10
+      out := out.push lineFeed
       column := 0
   return (column, out)
 
@@ -631,7 +639,7 @@ def finishEncodeStream (codec : Codec) (columns : Nat)
     (state : EncodeStreamState codec columns) : ByteArray :=
   let encoded := encode codec state.pending
   let (column, output) := wrapStreamChunk columns state.column encoded
-  if columns > 0 && column > 0 then output.push 10 else output
+  if columns > 0 && column > 0 then output.push lineFeed else output
 
 theorem wrap_empty (columns : Nat) : wrap ByteArray.empty columns = ByteArray.empty := by
   simp [wrap, ByteArray.isEmpty]
@@ -696,9 +704,8 @@ private def base58Encode (input : ByteArray) : ByteArray := Id.run do
   for byte in input do
     if !nonzero && byte == 0 then leading := leading + 1
     else nonzero := true
-    number := number * 256 + byte.toNat
-  let digits := List.replicate leading (49 : UInt8) ++
-    base58Digits number
+    number := number * UInt8.size + byte.toNat
+  let digits := List.replicate leading base58Alphabet[0] ++ base58Digits number
   return ByteArray.mk digits.toArray
 
 structure Base58DecodeState where
@@ -714,7 +721,7 @@ def base58DecodeChunk (ignoreGarbage : Bool) (initial : Base58DecodeState)
   let mut state := initial
   for byte in input do
     if state.halted then break
-    if isNewline byte then continue
+    if byte == lineFeed then continue
     match base58Alphabet.toList.idxOf? byte with
     | some digit =>
       let leading := if !state.nonzero && digit == 0 then state.leading + 1 else state.leading
@@ -728,13 +735,26 @@ def finishBase58Decode (state : Base58DecodeState) : DecodeResult := Id.run do
   let mut number := state.number
   let mut bytes : List UInt8 := []
   while number > 0 do
-    bytes := UInt8.ofNat (number % 256) :: bytes
-    number := number / 256
+    bytes := UInt8.ofNat (number % UInt8.size) :: bytes
+    number := number / UInt8.size
   return ⟨ByteArray.mk ((List.replicate state.leading (0 : UInt8) ++ bytes).toArray), state.valid⟩
 
 private def base58Decode (input : ByteArray) (ignoreGarbage : Bool) : DecodeResult :=
   let (state, _) := base58DecodeChunk ignoreGarbage {} input
   finishBase58Decode state
+
+/-- Z85 interprets each block as a big-endian 32-bit integer. -/
+@[inline] private def packZ85 (a b c d : UInt8) : UInt32 :=
+  (a.toUInt32 <<< 24) ||| (b.toUInt32 <<< 16) ||| (c.toUInt32 <<< 8) ||| d.toUInt32
+
+theorem packZ85_roundtrip (a b c d : UInt8) :
+    ((packZ85 a b c d >>> 24).toUInt8,
+      (packZ85 a b c d >>> 16).toUInt8,
+      (packZ85 a b c d >>> 8).toUInt8,
+      (packZ85 a b c d).toUInt8) = (a, b, c, d) := by
+  simp only [Prod.mk.injEq, packZ85]
+  repeat' constructor
+  all_goals unpack_byte
 
 private def z85Encode (input : ByteArray) : Option ByteArray := Id.run do
   if input.size % 4 != 0 then return none
@@ -742,10 +762,9 @@ private def z85Encode (input : ByteArray) : Option ByteArray := Id.run do
   for index in List.finRange (input.size / 4) do
     let i := index.val
     let j := i * 4
-    let mut n := (input[j]'(by omega)).toNat * 16777216 +
-      (input[j + 1]'(by omega)).toNat * 65536 +
-      (input[j + 2]'(by omega)).toNat * 256 +
-      (input[j + 3]'(by omega)).toNat
+    let word := packZ85 (input[j]'(by omega)) (input[j + 1]'(by omega))
+      (input[j + 2]'(by omega)) (input[j + 3]'(by omega))
+    let mut n := word.toNat
     let mut block : Vector UInt8 5 := Vector.replicate 5 0
     for index in List.finRange 5 do
       let k := index.val
@@ -767,7 +786,7 @@ def z85DecodeChunk (ignoreGarbage : Bool) (initial : Z85DecodeState)
   let mut out := ByteArray.empty
   for byte in input do
     if state.halted then break
-    if isNewline byte then continue
+    if byte == lineFeed then continue
     match z85Alphabet.toList.idxOf? byte with
     | none =>
       if !ignoreGarbage then state := { state with valid := false, halted := true }
@@ -775,13 +794,14 @@ def z85DecodeChunk (ignoreGarbage : Bool) (initial : Z85DecodeState)
       let value := state.value * 85 + digit
       let count := state.count + 1
       if count == 5 then
-        if value >= 2 ^ 32 then
+        if value >= UInt32.size then
           state := { state with valid := false, halted := true }
           break
-        out := out.push (UInt8.ofNat (value / 16777216))
-        out := out.push (UInt8.ofNat (value / 65536))
-        out := out.push (UInt8.ofNat (value / 256))
-        out := out.push (UInt8.ofNat value)
+        let word := value.toUInt32
+        out := out.push (word >>> 24).toUInt8
+        out := out.push (word >>> 16).toUInt8
+        out := out.push (word >>> 8).toUInt8
+        out := out.push word.toUInt8
         state := { state with value := 0, count := 0 }
       else state := { state with value := value, count := count }
   return (state, out)
