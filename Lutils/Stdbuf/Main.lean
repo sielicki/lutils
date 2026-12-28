@@ -6,6 +6,7 @@ output or error, or a byte count with an optional size suffix (K, KB, KiB,
 etc.). A suffix alone means one unit. Requires Linux and the bundled stream hook.
 -/
 import Lutils.Shared.Common
+import Lutils.Shared.ExecStatus
 
 namespace Lutils
 
@@ -169,8 +170,7 @@ private def runBuffered (prog : String) (command : Stdbuf.Command) : IO UInt32 :
     child.wait
   catch e =>
     reportFileError prog cmd e
-    if let .noFileOrDirectory .. := e then return 127
-    return 126
+    return ExecStatus.ofError e
 
 def runStdbuf : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "stdbuf [-i MODE] [-o MODE] [-e MODE] COMMAND [ARG]..."
@@ -179,11 +179,11 @@ def runStdbuf : Applet := fun prog args => do
     match Stdbuf.parse args with
     | .error e =>
       reportError prog e.message
-      return 125
+      return ExecStatus.wrapperFailed
     | .ok c => runBuffered prog c
   catch e =>
     reportError prog (describeError e)
-    return 125
+    return ExecStatus.wrapperFailed
 
 /-- Standalone entry point for `stdbuf`. -/
 abbrev StdbufApplet := AppletTag "stdbuf" runStdbuf

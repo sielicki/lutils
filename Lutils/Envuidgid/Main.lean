@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ExecStatus
 import Lutils.Shared.Linux
 
 namespace Lutils
@@ -101,8 +102,7 @@ def runEnvuidgid : Applet := fun prog args => do
     child.wait
   catch e =>
     reportFileError prog c.cmd e
-    if let .noFileOrDirectory .. := e then return 127
-    return 126
+    return ExecStatus.ofError e
 
 abbrev EnvuidgidApplet := AppletTag "envuidgid" runEnvuidgid
 

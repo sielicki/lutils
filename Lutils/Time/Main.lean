@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ExecStatus
 import Lutils.Shared.Common
 
 namespace Lutils
@@ -51,20 +52,19 @@ def runTime : Applet := fun prog args => do
     reportError prog "unsupported option or format"
     return exitUsage
   let start ← IO.monoMsNow
-  let result ← (IO.Process.spawn { cmd, args := params.toArray }).toBaseIO
-  let .ok child := result | do
-    if let .error e := result then
-      reportFileError prog cmd e
-      if let .noFileOrDirectory .. := e then return 127
-    return 126
-  let code ← child.wait
-  let elapsed := (← IO.monoMsNow) - start
-  -- A standalone time process waits for exactly one child.
-  let (user, system) ← childCpuMs
-  if code != 0 then IO.eprintln s!"Command exited with non-zero status {code}"
-  let some line := timeFormat fmt argv code elapsed user.toNat system.toNat | return exitUsage
-  IO.eprintln line
-  return code
+  match ← (IO.Process.spawn { cmd, args := params.toArray }).toBaseIO with
+  | .error e =>
+    reportFileError prog cmd e
+    return ExecStatus.ofError e
+  | .ok child =>
+    let code ← child.wait
+    let elapsed := (← IO.monoMsNow) - start
+    -- A standalone time process waits for exactly one child.
+    let (user, system) ← childCpuMs
+    if code != 0 then IO.eprintln s!"Command exited with non-zero status {code}"
+    let some line := timeFormat fmt argv code elapsed user.toNat system.toNat | return exitUsage
+    IO.eprintln line
+    return code
 
 abbrev TimeApplet := AppletTag "time" runTime
 

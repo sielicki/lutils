@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ExecStatus
 import Lutils.Shared.Linux
 
 namespace Lutils
@@ -114,8 +115,7 @@ private def lockedCommand (cmd : String) (argv : List String) : IO UInt32 := do
     return ← child.wait
   catch e =>
     reportFileError "flock" cmd e
-    if let .noFileOrDirectory .. := e then return 127
-    return 126
+    return ExecStatus.ofError e
 
 def runFlock : Applet := linuxApplet
     "flock [-sxun] (FD | FILE COMMAND [ARG]... | FILE -c SCRIPT)" fun args => do
