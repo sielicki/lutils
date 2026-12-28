@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "../ffi.hpp"
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 
 // Std.Async.UDP creates its own sockets. An inetd service must consume a
 // datagram from an already bound descriptor. Leave the wire bytes intact.
 extern "C" lean_obj_res lu_tftpd_receive() noexcept {
     sockaddr_storage peer {};
     socklen_t length = sizeof(peer);
-    constexpr std::size_t capacity = 65536;
-    auto bytes = lean_alloc_sarray(1, 0, capacity);
+    constexpr std::size_t datagramCapacity = 1u << 16;
+    auto bytes = lean_alloc_sarray(1, 0, datagramCapacity);
     ssize_t n;
     do {
-        n = ::recvfrom(STDIN_FILENO, lean_sarray_cptr(bytes), capacity, 0,
+        n = ::recvfrom(STDIN_FILENO, lean_sarray_cptr(bytes), datagramCapacity, 0,
                        reinterpret_cast<sockaddr*>(&peer), &length);
     } while (n < 0 && errno == EINTR);
     if (n < 0) {
@@ -53,7 +57,8 @@ extern "C" lean_obj_res lu_tftpd_openat(std::uint32_t parent, b_lean_obj_arg nam
     if (directory) flags |= O_RDONLY | O_DIRECTORY;
     else if (create) flags |= O_WRONLY | O_CREAT | O_EXCL;
     else flags |= O_RDONLY | O_NONBLOCK | O_NOCTTY;
-    const int fd = ::openat(static_cast<int>(parent), lean_string_cstr(name), flags, 0600);
+    constexpr mode_t ownerReadWrite = S_IRUSR | S_IWUSR;
+    const int fd = ::openat(static_cast<int>(parent), lean_string_cstr(name), flags, ownerReadWrite);
     if (fd < 0) {
         const int code = errno;
         auto error = lean_alloc_ctor(0, 1, 0); // Except.error OpenFailure
