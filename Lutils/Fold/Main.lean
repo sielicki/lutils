@@ -2,16 +2,23 @@
 /- fold utility implementation. -/
 import Lutils.Shared.TextApplet
 import Lutils.Shared.Locale
+import Lutils.Shared.TabStops
 import Lutils.Shared.UnicodeWidth
 
 namespace Lutils
 
+-- Every single-byte character except these cursor controls occupies one cell.
 private def foldColumn (column : Nat) (c : Char) : Nat :=
   match c with
-  | '\t' => (column / 8 + 1) * 8
+  | '\t' => TabWidth.eight.next column
   | '\r' => 0
   | '\x08' => column - 1
-  | _ => column + (if c.toNat < 128 then 1 else unicodeScalarCells c.toNat)
+  | _ => column + (if c.utf8Size == 1 then 1 else unicodeScalarCells c.toNat)
+
+private theorem foldColumn_tab (column : Nat) :
+    foldColumn column '\t' = (column / 8 + 1) * 8 := by
+  change TabWidth.eight.next column = _
+  exact (TabWidth.eight.next_eq_mul column).trans (Nat.mul_comm _ _)
 
 private def foldColumnStep (width : Nat) (s : String × Nat) (c : Char) : String × Nat :=
   if c = '\n' then (s.1.push c, 0)
@@ -61,18 +68,22 @@ theorem foldColumns_idempotent (text : String) (width : Nat) :
 
 #guard foldColumns "ab\n\ncde" 2 == "ab\n\ncd\ne"
 #guard foldColumns "a\tb" 4 == "a\n\t\nb"
+#guard foldColumns "1234567\tX" 8 == "1234567\t\nX"
+#guard foldColumns "12345678\t" 8 == "12345678\n\t"
 #guard foldColumns "ab\x08c\rd" 2 == "ab\x08c\rd"
 #guard foldColumns "e\u0301界x" 3 == "e\u0301界\nx"
+
+private def lineFeed : UInt8 := '\n'.toNat.toUInt8
 
 private def foldBytes (data : ByteArray) (width : Nat) : ByteArray := Id.run do
   let mut output := ByteArray.empty
   let mut column := 0
   for byte in data do
-    if byte == 10 then
+    if byte == lineFeed then
       column := 0
     else
       if column == width then
-        output := output.push 10
+        output := output.push lineFeed
         column := 0
       column := column + 1
     output := output.push byte
@@ -120,6 +131,10 @@ private def isBlank (c : Char) : Bool :=
   c == ' ' || c == '\t' || n == 0x1680 || (0x2000 ≤ n && n ≤ 0x200a && n != 0x2007) ||
     n == 0x205f || n == 0x3000
 
+-- Only valid leading bytes can begin a scalar spanning two input chunks.
+private def startsMultibyte (b : UInt8) : Bool := 0xc2 ≤ b && b ≤ 0xf4
+private def maxScalarBytes : Nat := 4
+
 /-- Preserve the original bytes, including invalid UTF-8. A character may straddle two reads. -/
 private def spacesChunk (width : Nat) (bytes unicode eof : Bool) (s : State)
     (input : ByteArray) : State × ByteArray := Id.run do
@@ -134,11 +149,11 @@ private def spacesChunk (width : Nat) (bytes unicode eof : Bool) (s : State)
     let b := data[i]
     let mut c := Char.ofNat b.toNat
     let mut size := 1
-    if unicode && b ≥ 0xc2 && b ≤ 0xf4 then
+    if unicode && startsMultibyte b then
       if let some decoded := data.utf8DecodeChar? i then
         c := decoded
         size := c.utf8Size
-      else if !eof && i + 4 > data.size then break
+      else if !eof && i + maxScalarBytes > data.size then break
     offset := i + size
     let emit := fun (buf : ByteArray) =>
       if size == 1 then buf.push b else data.copySlice i buf buf.size size false
@@ -147,10 +162,10 @@ private def spacesChunk (width : Nat) (bytes unicode eof : Bool) (s : State)
     let decision := wrap width column wordColumn advance
     column := decision.column
     if decision.afterBlank then
-      out := (out.push 10).fastAppend word
+      out := (out.push lineFeed).fastAppend word
       word := ByteArray.empty
       wordColumn := none
-    if decision.beforeChar then out := out.push 10
+    if decision.beforeChar then out := out.push lineFeed
     if c == '\n' || isBlank c then
       out := emit (out.fastAppend word)
       word := ByteArray.empty
@@ -177,12 +192,16 @@ private def expandShort (arg : String) : List String := Id.run do
   let expanded := flags.map (fun c => "-".push c)
   return if rest.isEmpty then expanded else expanded ++ [String.ofList ('-' :: rest)]
 
+private def defaultWidth : Nat := 80
+
 private def options (args : List String) : Except String (TextApplet.Args × Nat) := do
   let (before, positional) := splitDoubleDash args
   let opts ← TextApplet.parseArgs (before.flatMap expandShort)
     ["-b", "--bytes", "-s", "--spaces"] ["-w", "--width"]
-  return ({ opts with operands := opts.operands ++ positional }, ← TextApplet.parseWidth opts "80")
+  let width ← TextApplet.parseWidth opts (toString defaultWidth)
+  return ({ opts with operands := opts.operands ++ positional }, width)
 
+#guard (options []).toOption.map Prod.snd == some 80
 #guard (options ["-bsw4", "--", "-sw"]).toOption.any fun (opts, width) =>
   opts.has "-b" && opts.has "-s" && width == 4 && opts.operands == ["-sw"]
 #guard (options ["-sw", "0"]).toOption.isNone

@@ -10,21 +10,23 @@ open UuFormat
 
 private def stdinMode : UInt32 := 0o666
 
-private def uuDigit (value : Nat) : UInt8 :=
-  let digit := value % digitRadix
-  if digit == 0 then zeroDigit.toNat.toUInt8 else (digit + digitOffset).toUInt8
+private def appendGroup (line : ByteArray) (a b c : UInt8) : ByteArray :=
+  let (x, y, z, w) := toSextets a b c
+  let line := line.push (encodeDigit x)
+  let line := line.push (encodeDigit y)
+  let line := line.push (encodeDigit z)
+  line.push (encodeDigit w)
 
 private def uuLine (data : ByteArray) : ByteArray := Id.run do
-  let mut line := ByteArray.empty.push (uuDigit data.size)
-  for i in [0:data.size:3] do
-    let a := ((data[i]?).getD 0).toNat
-    let b := ((data[i+1]?).getD 0).toNat
-    let c := ((data[i+2]?).getD 0).toNat
-    line := line.push (uuDigit (a / 4))
-    line := line.push (uuDigit (a * 16 + b / 16))
-    line := line.push (uuDigit (b * 4 + c / digitRadix))
-    line := line.push (uuDigit c)
+  let mut line := ByteArray.empty.push (encodeDigit (BitVec.ofNat digitBits data.size))
+  -- The line count lets the reader discard padding from the final triplet.
+  for i in [0:data.size:bytesPerGroup] do
+    line := appendGroup line (data[i]?.getD 0) (data[i+1]?.getD 0) (data[i+2]?.getD 0)
   return line
+
+#guard uuLine "a".toUTF8 == "!80``".toUTF8
+#guard uuLine "ab".toUTF8 == "\"86(`".toUTF8
+#guard uuLine "abc".toUTF8 == "#86)C".toUTF8
 
 def runUuencode : Applet := TextApplet.run "uuencode [-m] [FILE] STORED_NAME" fun args => do
   let opts ← TextApplet.parse args ["-m"] []

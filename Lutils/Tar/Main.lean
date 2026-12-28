@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Octal
 import Lutils.Tar.Create
 import Lutils.Tar.Format
 import Lutils.Tar.Member
@@ -13,13 +14,12 @@ private def tarText (header : ByteArray) (field : Tar.HeaderField) : Except Stri
   return value
 
 private def tarOctal (raw : String) : Except String Nat := do
-  let mut n := 0
   let digits := raw.trimAscii.copy
   if digits.isEmpty then throw "empty numeric field"
-  for c in digits.toList do
-    if c < '0' || c > '7' then throw "invalid octal tar field"
-    n := n * 8 + (c.toNat - '0'.toNat)
-  return n
+  (Octal.parse digits.toList).mapError fun _ => "invalid octal tar field"
+
+#guard (tarOctal " 000011 ").toOption == some 9
+#guard (tarOctal "018").toOption.isNone
 
 private def checkTarHeader (header : ByteArray) : Except String Unit := do
   let field := Tar.HeaderField.checksum
@@ -49,6 +49,12 @@ private def tarSelection (opts : Tar.Options) : IO Tar.Selection := do
     throw (IO.userError "refusing unrestricted extraction with an empty member list")
   return {result with members := result.members.reverse}
 
+-- Use all three digits so a following digit in the filename is unambiguous.
+private def tarEscapedByte (byte : UInt8) : String :=
+  "\\" ++ padLeft Octal.byteDigits '0' (String.ofList (Nat.toDigits Octal.radix byte.toNat))
+
+#guard ([0, 31, 127, 255] : List UInt8).map tarEscapedByte == ["\\000", "\\037", "\\177", "\\377"]
+
 /-- Keep each listed member on one line and escape terminal controls. -/
 private def tarDisplayName (name : String) : String := Id.run do
   let mut out := ""
@@ -65,8 +71,7 @@ private def tarDisplayName (name : String) : String := Id.run do
     | n =>
       if n < 32 || (127 ≤ n && n < 160) then
         for byte in (String.singleton c).toUTF8.toList do
-          let b := byte.toNat
-          out := out ++ "\\" ++ toString (b / 64) ++ toString (b / 8 % 8) ++ toString (b % 8)
+          out := out ++ tarEscapedByte byte
       else out := out.push c
   return out
 

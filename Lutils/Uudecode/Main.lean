@@ -3,6 +3,7 @@ import Batteries.Data.Except
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Cli
 import Lutils.Shared.CopyFile
+import Lutils.Shared.Octal
 import Lutils.Shared.TextApplet
 import Lutils.Uuencode.Format
 
@@ -20,25 +21,18 @@ private def parse (args : List String) : Except String TextApplet.Args := do
 
 private def uuMode (raw : String) : Except String UInt32 := do
   if raw.isEmpty then throw "missing mode"
-  let mut mode := 0
-  for c in raw.toList do
-    unless '0' ≤ c && c ≤ '7' do throw "invalid mode"
-    mode := mode * 8 + (c.toNat - '0'.toNat)
-    if mode > maxHeaderMode then throw "invalid mode"
+  let mode ← (Octal.parse raw.toList (some maxHeaderMode)).mapError fun _ => "invalid mode"
   return (mode &&& permissionMask).toUInt32
 
-private def uuValue (c : Char) : Except String Nat := do
-  unless digitOffset ≤ c.toNat && c ≤ zeroDigit do throw "invalid encoded character"
-  return (c.toNat - digitOffset) % digitRadix
+private def uuValue (c : Char) : Except String Sextet := do
+  let some digit := decodeDigit? c.toNat | throw "invalid encoded character"
+  return digit
 
 -- Even a partial final group requires four valid characters.
 private def decodeGroup (chars : List Char) : Except String (UInt8 × UInt8 × UInt8 × List Char) := do
   let a :: b :: c :: d :: more := chars | throw "short file"
-  let x ← uuValue a
-  let y ← uuValue b
-  let z ← uuValue c
-  let w ← uuValue d
-  return ((x * 4 + y / 16).toUInt8, (y * 16 + z / 4).toUInt8, (z * digitRadix + w).toUInt8, more)
+  let (x, y, z) := fromSextets (← uuValue a) (← uuValue b) (← uuValue c) (← uuValue d)
+  return (x, y, z, more)
 
 /-- Decode the payload of a classic line, stopping at its declared byte count. -/
 def decodeGroups (out : ByteArray) (count : Nat) (chars : List Char) :
@@ -81,7 +75,7 @@ decreasing_by omega
 
 private def decodeUuLine (out : ByteArray) (line : String) : Except String ByteArray := do
   let head :: rest := line.toList | throw "short file"
-  let count ← uuValue head
+  let count := (← uuValue head).toNat
   if count > maxLineBytes then throw "line too long"
   decodeGroups out count rest
 

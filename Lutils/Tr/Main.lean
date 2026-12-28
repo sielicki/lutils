@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Tr utility implementation. -/
 import Lutils.Shared.Common
+import Lutils.Shared.Octal
 import Lutils.Tr.Stream
 
 namespace Lutils
@@ -83,10 +84,9 @@ private def parseElem (spec : String) : List Char → Except String (TrElem × L
       match rest with
       | [] => .ok (.single 92, [])
       | c :: more =>
-          if '0' ≤ c && c ≤ '7' then
-            let octals := (c :: more).takeWhile (fun d => '0' ≤ d && d ≤ '7') |>.take 3
-            let value := octals.foldl (fun acc d => acc * 8 + (d.toNat - 48)) 0
-            .ok (.single (UInt8.ofNat value), (c :: more).drop octals.length)
+          if Octal.isDigit c then
+            let (byte, consumed) := Octal.escapeByte rest
+            .ok (.single byte, rest.drop consumed)
           else
             .ok (.single (escapeByte c), more)
   | '[' :: ':' :: rest =>
@@ -108,8 +108,7 @@ private def parseElem (spec : String) : List Char → Except String (TrElem × L
       else
         let countStr := String.ofList countChars
         let parsed := if countStr.startsWith "0" && countStr.length > 1 then
-          countStr.toList.foldl (fun acc d =>
-            acc.bind fun a => if '0' ≤ d && d ≤ '7' then some (a * 8 + (d.toNat - 48)) else none) (some 0)
+          (Octal.parse countChars).toOption
         else countStr.toNat?
         match parsed with
         | some n => .ok (.many (List.replicate n (UInt8.ofNat c.toNat)), remaining)
@@ -144,6 +143,10 @@ def parseTrSet (spec : String) : Except String TrSet := do
     | .many bs => out := out ++ bs
     | .fill b => fill := some (out.length, b)
   return ⟨out, fill⟩
+
+#guard (parseTrSet "\\1017").toOption.map (·.elems) == some [65, 55]
+#guard (parseTrSet "[x*010]").toOption.map (·.length) == some 8
+#guard (parseTrSet "[x*018]").toOption.isNone
 
 private def boolTable (bytes : List UInt8) : Array Bool := Id.run do
   let mut table := Array.replicate 256 false
