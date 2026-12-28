@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Cat utility implementation. -/
+import Lutils.Shared.Caret
 import Lutils.Shared.Common
 
 namespace Lutils
@@ -46,14 +47,7 @@ private def catOpen (path : String) : IO IO.FS.Stream := do
   checkCatInput (some handle)
   return IO.FS.Stream.ofHandle handle
 
-/-- Render a byte in cat -v notation. Tabs and newlines are handled by the caller. -/
-private def catVisible (output : ByteArray) (byte : UInt8) : ByteArray :=
-  let (out, low) := if byte >= 128 then
-      ((output.push 77).push 45, byte - 128) -- M-
-    else (output, byte)
-  if low < 32 then (out.push 94).push (low + 64)
-  else if low == 127 then (out.push 94).push 63 -- ^?
-  else out.push low
+private def lineNumberWidth : Nat := 6
 
 /-- File and read boundaries can split a line, a run of blanks, or even a CRLF. -/
 private def catChunk (opts : CatOptions) (state : CatState) (input : ByteArray) :
@@ -64,30 +58,33 @@ private def catChunk (opts : CatOptions) (state : CatState) (input : ByteArray) 
   let mut pendingCR := state.pendingCR
   let mut out := ByteArray.empty
   for byte in input do
-    let newline := byte == 10
+    let newline := byte == Ascii.Control.lf.byte
     if pendingCR then
-      out := if newline then (out.push 94).push 77 else out.push 13
+      out := if newline then Caret.append out Ascii.Control.cr.byte else out.push Ascii.Control.cr.byte
       pendingCR := false
     if atStart then
       if newline && opts.squeeze && prevBlank then continue
       prevBlank := newline
       if opts.numbering == .all || (opts.numbering == .nonblank && !newline) then
-        out := out.fastAppend (padLeft 6 ' ' (toString lineNo)).toUTF8
-        out := out.push 9
+        out := out.fastAppend (padLeft lineNumberWidth ' ' (toString lineNo)).toUTF8
+        out := out.push Ascii.Control.ht.byte
         lineNo := lineNo + 1
     atStart := newline
     if newline then
-      if opts.showEnds then out := out.push 36
-      out := out.push 10
-    else if byte == 13 && opts.showEnds && !opts.showNonprinting then
+      if opts.showEnds then out := out.push '$'.toNat.toUInt8
+      out := out.push byte
+    else if byte == Ascii.Control.cr.byte && opts.showEnds && !opts.showNonprinting then
       pendingCR := true
-    else if byte == 9 then
-      out := if opts.showTabs then (out.push 94).push 73 else out.push byte
+    else if byte == Ascii.Control.ht.byte then
+      out := if opts.showTabs then Caret.append out byte else out.push byte
     else if opts.showNonprinting then
-      out := catVisible out byte
+      out := Caret.append out byte
     else
       out := out.push byte
   return (⟨lineNo, atStart, prevBlank, pendingCR⟩, out)
+
+#guard (catChunk { showNonprinting := true } {} "\t\n\r".toUTF8).2 == "\t\n^M".toUTF8
+#guard (catChunk { showTabs := true, showEnds := true } {} "\t\r\n".toUTF8).2 == "^I^M$\n".toUTF8
 
 private def catUsageError (prog message : String) : IO UInt32 := do
   reportError prog message
@@ -198,7 +195,7 @@ private def catFiles (prog : String) (opts : CatOptions) (files : List String) :
       status := exitFail
   if state.pendingCR then
     try
-      writeStdout (ByteArray.empty.push 13)
+      writeStdout (ByteArray.empty.push Ascii.Control.cr.byte)
     catch e =>
       if isBrokenPipe e then return exitOk
       reportError prog (describeError e)

@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Bytewise comparison of bounded input streams. -/
+import Lutils.Shared.Caret
 import Lutils.Shared.HeadTail
 
 namespace Lutils
@@ -12,8 +13,8 @@ structure CmpPosition where
 
 def CmpPosition.advance (position : CmpPosition) (leftByte : UInt8) : CmpPosition :=
   { byte := position.byte + 1,
-    line := position.line + if leftByte == 10 then 1 else 0,
-    lastNewline := leftByte == 10 }
+    line := position.line + if leftByte == Ascii.Control.lf.byte then 1 else 0,
+    lastNewline := leftByte == Ascii.Control.lf.byte }
 
 theorem CmpPosition.advance_byte (position : CmpPosition) (byte : UInt8) :
     (position.advance byte).byte = position.byte + 1 := rfl
@@ -146,31 +147,29 @@ private def cmpReportFileError (prog path : String) (error : IO.Error) : IO Unit
 
 /-- ASCII rendering of a byte in GNU's `-b` notation. -/
 def cmpByteDisplay (byte : UInt8) : String :=
-  let n := byte.toNat
-  let low := n % 128
-  let marker := if n ≥ 128 then "M-" else ""
-  if low < 32 then marker ++ "^" ++ String.singleton (Char.ofNat (low + 64))
-  else if low == 127 then marker ++ "^?"
-  else marker ++ String.singleton (Char.ofNat low)
+  decodeLossy (Caret.append ByteArray.empty byte)
 
-private def cmpOctal (byte : UInt8) : String := Id.run do
-  let n := byte.toNat
-  let digits := if n ≥ 64 then toString (n / 64) else ""
-  let digits := digits ++ (if n ≥ 8 then toString ((n / 8) % 8) else "")
-  let digits := digits ++ toString (n % 8)
-  return String.ofList (List.replicate (3 - digits.length) ' ') ++ digits
+private def octalByteWidth : Nat := 3
+
+private def cmpOctal (byte : UInt8) : String :=
+  padLeft octalByteWidth ' ' (String.ofList (Nat.toDigits 8 byte.toNat))
+
+#guard ([0, 7, 8, 63, 64, 255] : List UInt8).map cmpOctal ==
+  ["  0", "  7", " 10", " 77", "100", "377"]
 
 private def cmpDiffLine (opts : CmpOptions) (numberWidth : Nat) (position : CmpPosition)
     (left right : UInt8) : String :=
   if opts.mode == .verbose then
-    let number := toString position.byte
-    let number := String.ofList (List.replicate (numberWidth - number.length) ' ') ++ number
+    let number := padLeft numberWidth ' ' (toString position.byte)
     if opts.printBytes then
-      let leftPart := s!"{number} {cmpOctal left} {cmpByteDisplay left}"
-      let spaces := String.ofList (List.replicate (number.length + 10 - leftPart.length) ' ')
-      leftPart ++ spaces ++ s!"{cmpOctal right} {cmpByteDisplay right}\n"
+      let label := cmpByteDisplay left
+      let padding := String.ofList (List.replicate (Caret.maxWidth - label.length) ' ')
+      s!"{number} {cmpOctal left} {label}{padding} {cmpOctal right} {cmpByteDisplay right}\n"
     else s!"{number} {cmpOctal left} {cmpOctal right}\n"
   else ""
+
+#guard cmpDiffLine { mode := .verbose, printBytes := true } 2 {} 9 255 == " 1  11 ^I   377 M-^?\n"
+#guard cmpDiffLine { mode := .verbose, printBytes := true } 1 {} 128 10 == "1 200 M-^@  12 ^J\n"
 
 /-- Compare one aligned segment. The output is pure and stops at the first
 mismatch unless verbose mode requires all differences. -/
@@ -182,9 +181,10 @@ def cmpScan (opts : CmpOptions) (left right : ByteArray)
     let rightPart := right.extract startRight (startRight + count)
     if leftPart == rightPart then
       let newlines := if opts.mode == .first then
-        leftPart.data.foldl (fun n byte => n + if byte == 10 then 1 else 0) 0
+        leftPart.data.foldl (fun n byte => n + if byte == Ascii.Control.lf.byte then 1 else 0) 0
         else 0
-      let lastNewline := opts.mode == .first && left[startLeft + count - 1]? == some 10
+      let lastNewline := opts.mode == .first &&
+        left[startLeft + count - 1]? == some Ascii.Control.lf.byte
       return ({ byte := position.byte + count, line := position.line + newlines,
                 lastNewline := lastNewline }, false, none, "")
   let mut pos := position
