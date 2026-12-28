@@ -1,26 +1,34 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Calendar
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
+open TimeUnits
+
+-- Signed 64-bit seconds on the native timestamp boundary.
+private abbrev minUnixSeconds : Int := -9_223_372_036_854_775_808
+private abbrev maxUnixSeconds : Int := 9_223_372_036_854_775_807
+private abbrev maxSecondsDigits : Nat := 19
 
 /-- A POSIX timestamp. The fraction is nonnegative even before the epoch. -/
 structure UnixTime where
   seconds : Int
-  nanos : Fin 1000000000
-  fits : -9223372036854775808 ≤ seconds ∧ seconds ≤ 9223372036854775807
+  nanos : Fin nanosPerSecond
+  fits : minUnixSeconds ≤ seconds ∧ seconds ≤ maxUnixSeconds
 
 namespace UnixTime
 
 def ofNanos? (total : Int) : Option UnixTime :=
-  let s := total / 1000000000
-  if h : -9223372036854775808 ≤ s ∧ s ≤ 9223372036854775807 then
-    some ⟨s, ⟨(total % 1000000000).toNat, by omega⟩, h⟩
+  let s := total / nanosPerSecond
+  if h : minUnixSeconds ≤ s ∧ s ≤ maxUnixSeconds then
+    some ⟨s, ⟨(total % nanosPerSecond).toNat, by unfold nanosPerSecond; omega⟩, h⟩
   else none
 
 /-- Before the epoch, seconds still round down and the fraction is the remainder. -/
 theorem ofNanos_fields (total : Int) (stamp : UnixTime) :
     ofNanos? total = some stamp ↔
-      stamp.seconds = total / 1000000000 ∧ stamp.nanos.val = (total % 1000000000).toNat := by
+      stamp.seconds = total / nanosPerSecond ∧
+      stamp.nanos.val = (total % nanosPerSecond).toNat := by
   constructor
   · intro h
     dsimp only [ofNanos?] at h
@@ -34,23 +42,26 @@ theorem ofNanos_fields (total : Int) (stamp : UnixTime) :
     rw [dite_eq_left fits]
 
 theorem ofNanos_exact (total : Int) (t : UnixTime) (h : ofNanos? total = some t) :
-    t.seconds * 1000000000 + t.nanos.val = total := by
+    t.seconds * nanosPerSecond + t.nanos.val = total := by
   obtain ⟨hs, hn⟩ := (ofNanos_fields total t).mp h
   rw [hs, hn]
+  unfold nanosPerSecond
   omega
 
 theorem ofNanos_defined (total : Int) :
     (ofNanos? total).isSome = true ↔
     -9223372036854775808000000000 ≤ total ∧ total < 9223372036854775808000000000 := by
-  dsimp only [ofNanos?]
+  dsimp only [ofNanos?, minUnixSeconds, maxUnixSeconds, nanosPerSecond]
   split <;> simp <;> omega
 
 def toNanos (stamp : UnixTime) : Int :=
-  stamp.seconds * 1000000000 + stamp.nanos.val
+  stamp.seconds * nanosPerSecond + stamp.nanos.val
 
 theorem ofNanos_toNanos (stamp : UnixTime) : ofNanos? stamp.toNanos = some stamp := by
   rw [ofNanos_fields]
   unfold toNanos
+  have bound := stamp.nanos.isLt
+  unfold nanosPerSecond at bound ⊢
   omega
 
 /-- A normalized timestamp is the unique representation of its nanosecond count. -/
@@ -63,12 +74,18 @@ private def digits (cs : List Char) (width : Nat) : Option (Nat × List Char) :=
   guard (!part.isEmpty && part.length ≤ width)
   return (← (String.ofList part).toNat?, rest)
 
+private abbrev fractionalDigits : Nat := 9
+
+#guard 10 ^ fractionalDigits == nanosPerSecond
+#guard (toString minUnixSeconds.natAbs).length == maxSecondsDigits
+#guard (toString maxUnixSeconds).length == maxSecondsDigits
+
 private def fraction (cs : List Char) : Option (Nat × List Char) := do
   let '.' :: tail := cs | return (0, cs)
   let (part, rest) := tail.span Char.isDigit
-  guard (!part.isEmpty && part.length ≤ 9)
+  guard (!part.isEmpty && part.length ≤ fractionalDigits)
   let n ← (String.ofList part).toNat?
-  return (n * 10 ^ (9 - part.length), rest)
+  return (n * 10 ^ (fractionalDigits - part.length), rest)
 
 private def sign : List Char → Int × List Char
   | '-' :: rest => (-1, rest)
@@ -80,10 +97,10 @@ private def epoch (cs : List Char) : Option UnixTime := do
   let (whole, tail) := cs.span Char.isDigit
   guard (!whole.isEmpty)
   let significant := whole.dropWhile (· == '0')
-  guard (significant.length ≤ 19)
+  guard (significant.length ≤ maxSecondsDigits)
   let seconds := (String.ofList significant).toNat?.getD 0
   let (ns, []) ← fraction tail | none
-  ofNanos? (direction * Int.ofNat (seconds * 1000000000 + ns))
+  ofNanos? (direction * Int.ofNat (seconds * nanosPerSecond + ns))
 
 private def zone (cs : List Char) : Option Int := do
   let cs := cs.dropWhile (· == ' ')
@@ -95,15 +112,15 @@ private def zone (cs : List Char) : Option Int := do
     | xs => xs) | none
   let hour ← (String.ofList [a,b]).toNat?
   let minute ← (String.ofList [c,d]).toNat?
-  guard (hour < 24 && minute < 60)
-  return direction * Int.ofNat (hour * 3600 + minute * 60)
+  guard (hour < hoursPerDay && minute < minutesPerHour)
+  return direction * Int.ofNat (hour * secondsPerHour + minute * secondsPerMinute)
 
 private def clock (cs : List Char) : Option (Nat × List Char) := do
   let (hour, ':' :: cs) ← digits cs 2 | none
   let (minute, ':' :: cs) ← digits cs 2 | none
   let (second, cs) ← digits cs 2
-  guard (hour < 24 && minute < 60 && second < 60)
-  return (hour * 3600 + minute * 60 + second, cs)
+  guard (hour < hoursPerDay && minute < minutesPerHour && second < secondsPerMinute)
+  return (hour * secondsPerHour + minute * secondsPerMinute + second, cs)
 
 private def calendar (cs : List Char) : Option UnixTime := do
   let slash := cs.contains '/'
@@ -122,8 +139,8 @@ private def calendar (cs : List Char) : Option UnixTime := do
         | _ => some (0, cs)
       let (ns, rest) ← fraction rest
       let offset ← zone rest
-      let seconds := date.toEpochDay.toInt * 86400 + time - offset
-      ofNanos? (seconds * 1000000000 + ns)
+      let seconds := date.toEpochDay.toInt * secondsPerDay + time - offset
+      ofNanos? (seconds * nanosPerSecond + ns)
     else none
   else none
 

@@ -2,6 +2,7 @@
 import Batteries.Data.Except
 import Lutils.Shared.Linux
 import Lutils.Shared.Calendar
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
 
@@ -33,17 +34,24 @@ private def cpuCount (stat : List String) : Nat := Id.run do
   return cpus
 
 private def reportDate (seconds : Int) : String :=
-  let day := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / 86400))
+  let day := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / Int.ofNat TimeUnits.secondsPerDay))
   let two := fun n : Nat => padLeft 2 '0' (toString n)
   two day.month.val.toNat ++ "/" ++ two day.day.val.toNat ++ "/" ++
     two (day.year.toInt % 100).toNat
 
--- Both percentages and rates per second scale by 100 before rounding to hundredths.
+private def centisecondsPerSecond : Nat := 100
+private def displayScale : Nat := 100
+
+-- Converting a fraction to a percentage and a per-centisecond rate to a
+-- per-second rate both multiply by 100 before rounding to hundredths.
+private def rateScale : Nat := centisecondsPerSecond * displayScale
+
 def hundredths (divisor count : Nat) : Nat :=
-  (count * 10000 + divisor / 2) / max 1 divisor
+  (count * rateScale + divisor / 2) / max 1 divisor
 
 private def formatRate (width value : Nat) : String :=
-  padLeft width ' ' (toString (value / 100) ++ "." ++ padLeft 2 '0' (toString (value % 100)))
+  let fraction := padLeft 2 '0' (toString (value % displayScale))
+  padLeft width ' ' (toString (value / displayScale) ++ "." ++ fraction)
 
 def percentages (ticks : List Nat) : List Nat :=
   ticks.map (hundredths ticks.sum)
@@ -55,10 +63,11 @@ private theorem rounding_error (ticks : List Nat) {d : Nat} (positive : 0 < d) :
   induction ticks with
   | nil => simp
   | cons x xs ih =>
-    have rounded : hundredths d x = (x * 10000 + d / 2) / d := by
-      rw [hundredths, show max 1 d = d by omega]
-    have lo := Nat.div_mul_le_self (x * 10000 + d / 2) d
-    have hi := (Nat.div_lt_iff_lt_mul positive).mp (Nat.lt_succ_self ((x * 10000 + d / 2) / d))
+    let numerator := x * 10000 + d / 2
+    have rounded : hundredths d x = numerator / d := by
+      rw [hundredths, show rateScale = 10000 by rfl, show max 1 d = d by omega]
+    have lo := Nat.div_mul_le_self numerator d
+    have hi := (Nat.div_lt_iff_lt_mul positive).mp (Nat.lt_succ_self (numerator / d))
     rw [Nat.succ_mul] at hi
     simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul, rounded]
     omega
@@ -81,12 +90,15 @@ private def cpuRow (line : String) : Except String String := do
 
 private def uptime (text : String) : Except String Nat := do
   let [seconds, fraction] := ((wordsOf text).headD "").splitOn "." | throw "missing uptime"
-  return (← parseNumber seconds) * 100 + (← parseNumber fraction)
+  return (← parseNumber seconds) * centisecondsPerSecond + (← parseNumber fraction)
 
 private def diskHeading (flags : String) : String × Nat :=
-  -- Linux diskstats counts sectors of 512 bytes even on 4K devices.
-  let (label, divisor) := if flags.contains 'k' then ("kB", 2)
-    else if flags.contains 'm' then ("MB", 2048) else ("Blk", 1)
+  -- Linux diskstats uses fixed accounting sectors even on 4K devices.
+  let sectorBytes := 512
+  let sectorsPerKiB := 1024 / sectorBytes
+  let sectorsPerMiB := 1024 * sectorsPerKiB
+  let (label, divisor) := if flags.contains 'k' then ("kB", sectorsPerKiB)
+    else if flags.contains 'm' then ("MB", sectorsPerMiB) else ("Blk", 1)
   let unitLabel := padLeft 6 ' ' label
   ("Device:" ++ padLeft 15 ' ' "tps" ++ unitLabel ++ "_read/s" ++
     unitLabel ++ "_wrtn/s" ++ unitLabel ++ "_read" ++ unitLabel ++ "_wrtn", divisor)
@@ -128,6 +140,7 @@ private def Disk.row (disk : Disk) (elapsed divisor : Nat) (skipIdle : Bool) :
 #guard cpuRow "cpu 1 bad" = .error "invalid number: bad"
 #guard uptime "2.01 4.00" = .ok 201
 #guard uptime "2 4.00" = .error "missing uptime"
+#guard (diskHeading "m").2 == 2048 && (diskHeading "").2 == 1
 #guard match disk? "8 0 sda 3 0 5 0 1 0 7 0" with
   | some disk => ((disk.row 200 (diskHeading "k").2 false).toOption.getD none).map wordsOf ==
       some ["sda", "2.00", "1.25", "1.75", "2", "3"]

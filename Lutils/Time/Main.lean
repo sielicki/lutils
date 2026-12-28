@@ -1,17 +1,30 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Common
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
+
+open Lutils.TimeUnits
 
 @[extern "lu_child_cpu_ms"] private opaque childCpuMs : IO (UInt64 × UInt64)
 
 private def hundredths (ms : Nat) : String :=
-  s!"{ms / 1000}.{padLeft 2 '0' (toString (ms / 10 % 100))}"
+  let fraction := ms % millisPerSecond / (millisPerSecond / 100)
+  s!"{ms / millisPerSecond}.{padLeft 2 '0' (toString fraction)}"
 
 private def clockTime (ms : Nat) : String :=
-  let sec := ms / 1000
-  if sec < 3600 then s!"{sec / 60}m {hundredths (ms % 60000)}s"
-  else s!"{sec / 3600}h {sec / 60 % 60}m {padLeft 2 '0' (toString (sec % 60))}s"
+  let seconds := ms / millisPerSecond
+  let minutes := seconds % secondsPerHour / secondsPerMinute
+  if seconds < secondsPerHour then
+    let millisPerMinute := secondsPerMinute * millisPerSecond
+    s!"{minutes}m {hundredths (ms % millisPerMinute)}s"
+  else
+    let secs := padLeft 2 '0' (toString (seconds % secondsPerMinute))
+    s!"{seconds / secondsPerHour}h {minutes}m {secs}s"
+
+#guard clockTime 3599999 == "59m 59.99s"
+#guard clockTime 3600000 == "1h 0m 00s"
+#guard clockTime 90061000 == "25h 1m 01s"
 
 private def timeFormat (fmt : String) (argv : List String) (code : UInt32)
     (elapsed user system : Nat) : Option String := do
