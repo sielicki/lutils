@@ -1,6 +1,17 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Zstandard bit streams and finite state entropy, RFC 8878 §4.1. -/
+import Lutils.Shared.RoundUp
+
 namespace Lutils.Compression.Zstd
+
+def bitsPerByte : Nat := 8
+
+/-- Include the last byte even if only its low bits belong to the field. -/
+@[inline] def bytesForBits (bits : Nat) : Nat := ceilDiv bits bitsPerByte
+
+theorem bytesForBits_bounds (bits : Nat) :
+    bits ≤ bytesForBits bits * 8 ∧ bytesForBits bits * 8 < bits + 8 :=
+  ceilDiv_bounds bits (d := 8) (by decide)
 
 private def precisionBits : Nat := 4
 private def minPrecision : Nat := 5
@@ -16,20 +27,21 @@ private def maxWeightPrecision : Nat := 6
 input yields zeroes. Callers validate the number of bits actually consumed. -/
 def bitField (data : ByteArray) (bitPos width : Nat) : Nat := Id.run do
   if width == 0 then return 0
-  let shift := bitPos % 8
+  let first := bitPos / bitsPerByte
+  let shift := bitPos % bitsPerByte
   let mut word := 0
-  for i in [:(shift + width + 7) / 8] do
-    if h : bitPos / 8 + i < data.size then
-      word := word + (data[bitPos / 8 + i].toNat <<< (8 * i))
+  for i in [:bytesForBits (shift + width)] do
+    if h : first + i < data.size then
+      word := word + (data[first + i].toNat <<< (bitsPerByte * i))
   return (word >>> shift) &&& ((1 <<< width) - 1)
 
 def readLE (data : ByteArray) (pos count : Nat) : Except String Nat := do
   if pos + count > data.size then throw "truncated zstd field"
-  return bitField data (8 * pos) (8 * count)
+  return bitField data (bitsPerByte * pos) (bitsPerByte * count)
 
 def writeLE (out : ByteArray) (value count : Nat) : ByteArray := Id.run do
   let mut bytes := out
-  for i in [:count] do bytes := bytes.push (value >>> (8 * i)).toUInt8
+  for i in [:count] do bytes := bytes.push (value >>> (bitsPerByte * i)).toUInt8
   return bytes
 
 /-- The high one bit of the last byte terminates a backwards stream. -/
@@ -37,7 +49,7 @@ def streamEnd (data : ByteArray) (start stop : Nat) : Except String Nat := do
   if start >= stop || stop > data.size then throw "invalid zstd bit stream"
   let last ← readLE data (stop - 1) 1
   if last == 0 then throw "missing zstd stream terminator"
-  return (stop - 1) * 8 + last.log2
+  return (stop - 1) * bitsPerByte + last.log2
 
 def readBack (data : ByteArray) (floorBit pos width : Nat) : Except String (Nat × Nat) :=
   if floorBit + width ≤ pos then .ok (bitField data (pos - width) width, pos - width)
@@ -67,6 +79,17 @@ def Table.lookup (table : Table) (state : Nat) : Except String Cell :=
   | some cell => .ok cell
   | none => .error "invalid zstd FSE state"
 
+/-- The FSE spread step is fixed by the format. Adding three makes it odd,
+so cycling through a power-of-two table visits every slot. -/
+private def spreadStride (size : Nat) : Nat := size / 2 + size / 8 + 3
+
+-- Every distribution table has precision ≥ 5, hence a size divisible by 16.
+private theorem spreadStride_odd (n : Nat) : spreadStride (16 * n) % 2 = 1 := by
+  unfold spreadStride
+  omega
+
+#guard [32, 64, 256, 512].map spreadStride == [23, 43, 163, 323]
+
 /-- The negative frequencies occupy the last slots in descending order.
 The other occurrences follow an odd stride modulo the power-of-two size. -/
 def buildTable (precision : Nat) (freq : Array Int) : Except String Table := do
@@ -81,7 +104,7 @@ def buildTable (precision : Nat) (freq : Array Int) : Except String Table := do
       for _ in [:n.toNat] do symbols := symbols.push sym
   if symbols.size + rare.size != size then throw "incomplete zstd FSE distribution"
   let mut slots := Array.replicate size 0
-  let stride := size / 2 + size / 8 + 3
+  let stride := spreadStride size
   let mut used := 0
   for i in [:size] do
     let j := i * stride % size
@@ -119,7 +142,7 @@ def readTable (data : ByteArray) (start maxSymbol maxPrecision : Nat) :
     Except String (Table × Nat) := do
   let precision := (← readLE data start 1) % (1 <<< precisionBits) + minPrecision
   if precision > maxPrecision then throw "zstd FSE table too large"
-  let mut pos := start * 8 + precisionBits
+  let mut pos := start * bitsPerByte + precisionBits
   let mut remaining := 1 <<< precision
   let mut counts : Array Int := #[]
   for _ in [:maxSymbol + 1] do
@@ -137,14 +160,14 @@ def readTable (data : ByteArray) (start maxSymbol maxPrecision : Nat) :
         if counts.size + run > maxSymbol then throw "invalid zstd FSE zero run"
         for _ in [:run] do counts := counts.push 0
         if run < zeroRunContinuation then break
-  if remaining != 0 || pos > data.size * 8 then throw "truncated zstd FSE distribution"
-  return (← buildTable precision counts, (pos + 7) / 8)
+  if remaining != 0 || pos > data.size * bitsPerByte then throw "truncated zstd FSE distribution"
+  return (← buildTable precision counts, bytesForBits pos)
 
 /-- Huffman weights use two alternating states. When a transition would
 overrun the stream, both current states supply their final symbols. -/
 def decodeWeights (data : ByteArray) : Except String (Array Nat) := do
   let (table, start) ← readTable data 0 maxHuffmanBits maxWeightPrecision
-  let floorBit := start * 8
+  let floorBit := start * bitsPerByte
   let endBit ← streamEnd data start data.size
   let (first, pos) ← readBack data floorBit endBit table.precision
   let (second, pos) ← readBack data floorBit pos table.precision
