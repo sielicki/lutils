@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Linux
 import Lutils.Shared.LinuxLoad
 import Lutils.Shared.LinuxProcess
@@ -7,10 +8,28 @@ namespace Lutils
 
 open Linux
 
--- A process controls its own name. Keep C0, DEL and C1 controls out of terminal output.
+private def c1ControlLimit := 0xa0
+
+/-- A process controls its own name. Keep C0, DEL and C1 controls out of terminal output. -/
 private def displayProcessName (name : String) : String :=
-  String.ofList (name.toList.map fun c =>
-    if c.toNat < 32 || (127 ≤ c.toNat && c.toNat ≤ 159) then '?' else c)
+  name.map fun c =>
+    if c < ' ' || (Ascii.Control.del.char ≤ c && c.toNat < c1ControlLimit) then '?' else c
+
+/-- A terminal belongs in the report only when its foreground group matches
+the process group. The process name may itself contain a closing parenthesis. -/
+private def foregroundLine (row : ProcessRow) (stat : String) : Option String := do
+  let fields := wordsOf ((stat.splitOn ") ").getLast?.getD "")
+  let _ :: _ :: group :: session :: tty :: foreground :: _ := fields | none
+  guard (tty != "0" && group == foreground)
+  return s!"{row.uid} {tty} {session} {row.pid} {displayProcessName row.name}"
+
+#guard displayProcessName "\x1f ~\x7f\x80\x9f\xa0λ" == "? ~???\xa0λ"
+#guard
+  let row : ProcessRow := ⟨42, "job\n", "S", "1", "1000", 0⟩
+  foregroundLine row "42 (a) b) S 1 5 7 12 5" == some "1000 12 7 42 job?" &&
+    (foregroundLine row "42 (job) S 1 5 7 0 5").isNone &&
+    (foregroundLine row "42 (job) S 1 5 7 12 6").isNone &&
+    (foregroundLine row "42 (job) S 1").isNone
 
 private def wUsage := "w [-h|--no-header] [--]"
 
@@ -41,10 +60,7 @@ def runW : Applet := linuxApplet wUsage fun args => do
     IO.println "UID TTY_NR SESSION PID WHAT"
   for row in ← processes do
     let .ok stat ← (textAt s!"/proc/{row.pid}/stat").toBaseIO | continue
-    let fields := wordsOf ((stat.splitOn ") ").getLast?.getD "")
-    let _ :: _ :: group :: session :: tty :: foreground :: _ := fields | continue
-    if tty != "0" && group == foreground then
-      IO.println s!"{row.uid} {tty} {session} {row.pid} {displayProcessName row.name}"
+    if let some line := foregroundLine row stat then IO.println line
   return exitOk
 
 abbrev WApplet := AppletTag "w" runW
