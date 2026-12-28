@@ -84,8 +84,7 @@ def word (hi lo : UInt8) : Word :=
 theorem word_roundtrip (w : Word) : word (high w) (low w) = w := by
   apply Fin.ext
   change w.val / 256 % 256 * 256 + w.val % 256 = w.val
-  have bound := w.isLt
-  simp [UInt16.size] at bound
+  have : w.val < 65536 := w.isLt
   omega
 
 theorem fault_code_injective (x y : Fault) : x.code = y.code ↔ x = y := by
