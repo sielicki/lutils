@@ -125,6 +125,10 @@ theorem exact_iff (c : Codec α) (bs : Bytes) (x : α) :
     simp only [List.append_nil] at h
     simp [exact?, h]
 
+theorem narrow8 (n : Nat) : (UInt8.ofNat n).toNat = n % 256 := rfl
+theorem narrow16 (n : Nat) : (UInt16.ofNat n).toNat = n % 65536 := rfl
+theorem narrow32 (n : Nat) : (UInt32.ofNat n).toNat = n % 4294967296 := rfl
+
 def word16 : Codec UInt16 :=
   (byte.pair byte).iso
     (fun (a, b) => UInt16.ofNat (256 * a.toNat + b.toNat))
@@ -132,13 +136,13 @@ def word16 : Codec UInt16 :=
     (by
       intro x
       have := x.toNat_lt
-      simp only [← UInt16.toNat_inj, UInt16.toNat_ofNat, UInt8.toNat_ofNat]
+      simp only [← UInt16.toNat_inj, narrow16, narrow8]
       omega)
     (by
       rintro ⟨a, b⟩
       have ha := a.toNat_lt
       have hb := b.toNat_lt
-      simp only [Prod.mk.injEq, ← UInt8.toNat_inj, UInt8.toNat_ofNat, UInt16.toNat_ofNat]
+      simp only [Prod.mk.injEq, ← UInt8.toNat_inj, narrow8, narrow16]
       omega)
 
 def word32 : Codec UInt32 :=
@@ -148,13 +152,13 @@ def word32 : Codec UInt32 :=
     (by
       intro x
       have := x.toNat_lt
-      simp only [← UInt32.toNat_inj, UInt32.toNat_ofNat, UInt16.toNat_ofNat]
+      simp only [← UInt32.toNat_inj, narrow32, narrow16]
       omega)
     (by
       rintro ⟨a, b⟩
       have ha := a.toNat_lt
       have hb := b.toNat_lt
-      simp only [Prod.mk.injEq, ← UInt16.toNat_inj, UInt16.toNat_ofNat, UInt32.toNat_ofNat]
+      simp only [Prod.mk.injEq, ← UInt16.toNat_inj, narrow16, narrow32]
       omega)
 
 end Codec

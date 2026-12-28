@@ -27,7 +27,8 @@ import Lutils.Xxd.Main
 the standalone commands. The theorems themselves live beside their code. -/
 open scoped Lutils
 
-#guard_proofs Lutils.Dhcp.Codec.exact_iff, Lutils.Dhcp.Header.size, Lutils.Dhcp.Header.roundtrip,
+#guard_proofs Lutils.Dhcp.Codec.narrow8, Lutils.Dhcp.Codec.narrow16, Lutils.Dhcp.Codec.narrow32,
+  Lutils.Dhcp.Codec.exact_iff, Lutils.Dhcp.Header.size, Lutils.Dhcp.Header.roundtrip,
   Lutils.Dhcp.Header.consumed, Lutils.Dhcp.Header.hardware_length
 #guard_proofs Lutils.Dhcp.Item.positive, Lutils.Dhcp.Step.roundtrip, Lutils.Dhcp.Step.lossless,
   Lutils.Dhcp.Step.truncated, Lutils.Dhcp.Field.body_bound, Lutils.Dhcp.Field.size,
