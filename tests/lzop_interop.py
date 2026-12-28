@@ -4,8 +4,10 @@
 import os
 from pathlib import Path
 import random
+import struct
 import subprocess
 import tempfile
+import zlib
 
 ours = [str(Path("bazel-bin/bin/lzop").resolve())]
 busybox = [os.path.join(os.environ["LUTILS_BUSYBOX_BIN"], "busybox"), "lzop"]
@@ -17,6 +19,29 @@ def run(cmd, *args, data=b"", cwd=None, ok=True):
     if not ok:
         assert result.stderr and not result.stdout
     return result.stdout
+
+
+def checked_member(raw, packed):
+    # Independently frame a block with a CRC header, an extra field and all
+    # four data checksums. BusyBox's normal encoder doesn't select these.
+    fields = struct.pack(">HHHBBIIIIB", 0x1030, 0x20A0, 0x940, 1, 5, 0x03001343, 0, 0, 0, 0)
+    extra = struct.pack(">I", 4) + b"abcd"
+    header = b"\x89LZO\0\r\n\x1a\n" + fields + struct.pack(">I", zlib.crc32(fields))
+    header += extra + struct.pack(">I", zlib.crc32(extra))
+    sizes = struct.pack(">II", len(raw), len(packed))
+    checks = struct.pack(">IIII", zlib.adler32(raw), zlib.crc32(raw),
+                         zlib.adler32(packed), zlib.crc32(packed))
+    return header + sizes + checks + packed + bytes(4), len(header) + len(sizes)
+
+
+# One literal, a long overlapping match, then two trailing literals.
+raw = b"A" * 41 + b"XY"
+member, checks_start = checked_member(raw, bytes([18, 65, 32, 7, 2, 0, 88, 89, 17, 0, 0]))
+assert run(ours, "-dc", data=member * 2) == raw * 2
+for offset in [-12, 0, 4, 8, 12]:
+    mutated = bytearray(member)
+    mutated[checks_start + offset] ^= 1
+    run(ours, "-dc", data=mutated, ok=False)
 
 
 rng = random.Random(0x1A0)
