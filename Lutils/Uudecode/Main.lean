@@ -3,6 +3,7 @@ import Batteries.Data.Except
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Cli
 import Lutils.Shared.CopyFile
+import Lutils.Shared.Octal
 import Lutils.Shared.TextApplet
 import Lutils.Uuencode.Format
 
@@ -20,11 +21,7 @@ private def parse (args : List String) : Except String TextApplet.Args := do
 
 private def uuMode (raw : String) : Except String UInt32 := do
   if raw.isEmpty then throw "missing mode"
-  let mut mode := 0
-  for c in raw.toList do
-    unless '0' ≤ c && c ≤ '7' do throw "invalid mode"
-    mode := mode * 8 + (c.toNat - '0'.toNat)
-    if mode > maxHeaderMode then throw "invalid mode"
+  let mode ← (Octal.parse raw.toList (some maxHeaderMode)).mapError fun _ => "invalid mode"
   return (mode &&& permissionMask).toUInt32
 
 private def uuValue (c : Char) : Except String Nat := do

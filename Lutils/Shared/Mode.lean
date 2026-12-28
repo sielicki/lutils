@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Octal
 import Lutils.Shared.PermissionBits
 /- Numeric and symbolic file permissions shared by chmod and install. -/
 
@@ -113,11 +114,9 @@ private def maxDigitsPreservingIds : Nat := 4
 def parse (raw : String) : Except String Spec := do
   if raw.isEmpty then throw "empty mode"
   if raw.toList.all Char.isDigit then
-    let mut bits := 0
-    for digit in raw.toList do
-      if digit > '7' then throw "invalid octal mode"
-      bits := bits * 8 + (digit.toNat - '0'.toNat)
-      if bits > permissionMask then throw "mode out of range"
+    let bits ← (Octal.parse raw.toList (some permissionMask)).mapError fun
+      | .invalidDigit => "invalid octal mode"
+      | .overflow => "mode out of range"
     return .numeric bits (raw.length <= maxDigitsPreservingIds)
   return .symbolic (← (raw.splitOn ",").foldlM parseClause #[])
 
