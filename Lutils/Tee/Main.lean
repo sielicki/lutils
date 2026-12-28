@@ -3,7 +3,6 @@
 import Batteries.Data.Except
 import Lutils.Shared.Common
 import Lutils.Shared.PathQuote
-import Std.Async.Signal
 
 namespace Lutils
 namespace Tee
@@ -152,7 +151,7 @@ private def teeFiles (prog : String) (opts : Tee.Options) (files : List String) 
       if opts.mode.onError false = .fail then return exitFail
       status := exitFail
   while !outputs.isEmpty do
-    let chunk ← match ← (stdin.read 8192).toBaseIO with
+    let chunk ← match ← (stdin.read ByteChunkSize.eightKiB.value).toBaseIO with
       | .ok data => pure data
       | .error (.interrupted ..) => continue
       | .error e =>
@@ -181,6 +180,10 @@ private def teeFiles (prog : String) (opts : Tee.Options) (files : List String) 
         outputs := outputs.eraseIdx i h
   return status
 
+-- Discard SIGINT in the kernel for the lifetime of this standalone process.
+-- A repeating asynchronous waiter can still have callbacks pending at exit.
+@[extern "lu_tee_ignore_interrupts"] private opaque ignoreInterrupts : IO Unit
+
 /-- Copy stdin to stdout and each file, stopping when no destinations remain. -/
 def runTee : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog
@@ -193,10 +196,10 @@ def runTee : Applet := fun prog args => do
     return exitFail
   | .ok (opts, files) =>
     if opts.ignoreInterrupts then
-      -- The standalone command ignores SIGINT through process exit. Stopping
-      -- at EOF can restore the default action while a signal is still pending.
-      let waiter ← Std.Async.Signal.Waiter.mk .sigint true
-      discard waiter.wait
+      try ignoreInterrupts
+      catch e =>
+        reportError prog s!"cannot ignore SIGINT: {describeError e}"
+        return exitFail
     teeFiles prog opts files
 
 /-- Standalone entry point for `tee`. -/
