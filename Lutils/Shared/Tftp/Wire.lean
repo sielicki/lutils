@@ -167,15 +167,15 @@ def decodeList : List UInt8 → Except Fault Packet
 def decode (bytes : ByteArray) : Except Fault Packet := decodeList bytes.data.toList
 
 theorem decode_encode_ack (n : Word) : decode (Packet.ack n).encode = .ok (.ack n) := by
-  simp [decode, Packet.encode, Packet.encodeList, decodeList, word_roundtrip]
+  simp [decode, Packet.encode, Packet.encodeList, decodeList, Opcode.ack, word_roundtrip]
 
 theorem decode_encode_data (n : Word) (bytes : ByteArray) (h : bytes.size ≤ 65464) :
     decode (Packet.data n bytes).encode = .ok (.data n bytes) := by
-  simp [decode, Packet.encode, Packet.encodeList, decodeList, word_roundtrip, maxBlockBytes, h]
+  simp [decode, Packet.encode, Packet.encodeList, decodeList, Opcode.data, word_roundtrip, maxBlockBytes, h]
 
 theorem ack_exact_length (n : Word) (extra : UInt8) (more : List UInt8) :
     decodeList ((Packet.ack n).encodeList ++ extra :: more) = .error .illegal := by
-  simp [Packet.encodeList, decodeList]
+  simp [Packet.encodeList, decodeList, Opcode.ack]
 
 #guard validField " ~" && !validField "\x1f" && !validField "\x7f"
 -- The opcode, "octet" and two NULs add nine bytes to the filename.
