@@ -42,8 +42,6 @@ private def offsetWord (src : ByteArray) : Parser Nat := do
   let lo ← byte src
   return lo + 256 * (← byte src)
 
-def mediumMatch (len offset : Nat) : Match := ⟨offset / 4 + 1, len + 2⟩
-
 private def medium (src : ByteArray) (op : Nat) : Parser Instruction := do
   let len ← lengthField src (op % 32) 31
   let offset ← offsetWord src

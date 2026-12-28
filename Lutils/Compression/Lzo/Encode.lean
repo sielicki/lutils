@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Lutils.Compression.Lzo.Decode
+import Lutils.Compression.Lzo.Instruction
 
 namespace Lutils.Compression.Lzo
 
@@ -59,12 +59,55 @@ private def equalRun (src : ByteArray) (left right : Nat) : Nat → Nat → Nat
     if src[left + count]? == src[right + count]? then equalRun src left right rest (count + 1)
     else count
 
-private def candidate (src : ByteArray) (i : Nat) (prior : Option Nat) : Option Match := do
-  let j ← prior
-  guard (j < i && i - j ≤ 16384)
-  let count := equalRun src j i (src.size - i) 0
-  guard (4 ≤ count)
-  return ⟨i - j, count⟩
+private theorem equalRun_sound (src : ByteArray) (left right fuel count : Nat) :
+    let stop := equalRun src left right fuel count
+    count ≤ stop ∧ stop ≤ count + fuel ∧
+      ∀ i, count ≤ i → i < stop → src[left + i]? = src[right + i]? := by
+  induction fuel generalizing count with
+  | zero =>
+    rw [equalRun, Nat.add_zero]
+    exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ h k => False.elim (Nat.not_lt_of_ge h k)⟩
+  | succ fuel ih =>
+    rw [equalRun]
+    split
+    next same =>
+      have ⟨lo, hi, agree⟩ := ih (count + 1)
+      refine ⟨by omega, by omega, ?_⟩
+      intro i lower upper
+      by_cases first : i = count
+      · subst i
+        exact eq_of_beq same
+      · exact agree i (by omega) upper
+    next => exact ⟨Nat.le_refl _, Nat.le_add_right _ _, fun _ h k => False.elim (Nat.not_lt_of_ge h k)⟩
+
+/-- A dictionary hit is a hint. Never trust a hash without comparing the
+corresponding input bytes. -/
+def findMatch (src : ByteArray) (i j : Nat) : Option Match :=
+  if j < i ∧ i - j ≤ 16384 then
+    let count := equalRun src j i (src.size - i) 0
+    if 4 ≤ count then some ⟨i - j, count⟩ else none
+  else none
+
+theorem findMatch_sound (src : ByteArray) (i j : Nat) (ref : Match)
+    (h : findMatch src i j = some ref) :
+    1 ≤ ref.distance ∧ ref.distance ≤ 16384 ∧ 4 ≤ ref.count ∧
+    i + ref.count ≤ src.size ∧
+    ∀ k, k < ref.count → src[i + k - ref.distance]? = src[i + k]? := by
+  unfold findMatch at h
+  split at h
+  next near =>
+    split at h
+    next long =>
+      cases h
+      have ⟨_, bound, same⟩ := equalRun_sound src j i (src.size - i) 0
+      dsimp only
+      refine ⟨by omega, near.2, long, by omega, ?_⟩
+      intro k hk
+      change src[i + k - (i - j)]? = src[i + k]?
+      rw [show i + k - (i - j) = j + k by omega]
+      exact same k (Nat.zero_le k) hk
+    next => contradiction
+  next => contradiction
 
 private def bucket (src : ByteArray) (i : Nat) : Nat :=
   let byteAt := fun j => (src[j]?.getD 0).toNat
@@ -90,7 +133,7 @@ private def scan (src : ByteArray) : Nat → Nat → Dictionary → Encoder → 
       let key := bucket src i
       let prior := dictionary.getD key none
       let dict := dictionary.setIfInBounds key (some i)
-      match candidate src i prior with
+      match prior.bind (findMatch src i) with
       | none => scan src fuel (i + 1) dict enc
       | some ref =>
         let next := i + ref.count

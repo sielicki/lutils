@@ -8,6 +8,8 @@ structure Match where
   count : Nat
   deriving BEq
 
+def mediumMatch (len offset : Nat) : Match := ⟨offset / 4 + 1, len + 2⟩
+
 /-- The four contexts in which the low opcodes have distinct meanings.
 Only the distinction between zero, one to three, and four or more
 preceding literals survives an instruction boundary. -/
