@@ -12,6 +12,7 @@ import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
 import Lutils.Shared.Dhcp.Field
 import Lutils.Shared.Dhcp.Lease
+import Lutils.Shared.Dhcp.Message
 import Lutils.Shared.Dhcp.Options
 import Lutils.Shared.Dhcp.Packet
 import Lutils.Shared.Dhcp.Wire
@@ -47,6 +48,10 @@ open scoped Lutils
 #guard_proofs Lutils.Dhcp.Kind.roundtrip, Lutils.Dhcp.Kind.unique, Lutils.Dhcp.Kind.reply_iff,
   Lutils.Dhcp.optional_absent, Lutils.Dhcp.optional_exact, Lutils.Dhcp.readIPs_encode,
   Lutils.Dhcp.addresses_roundtrip, Lutils.Dhcp.maxSize_iff
+#guard_proofs Lutils.Dhcp.selecting_iff, Lutils.Dhcp.rebooting_iff, Lutils.Dhcp.extending_iff,
+  Lutils.Dhcp.Parameters.request_iff, Lutils.Dhcp.Parameters.offer_requires_lease,
+  Lutils.Dhcp.Message.checked, Lutils.Dhcp.Message.roundtrip, Lutils.Dhcp.Message.parse_iff,
+  Lutils.Dhcp.Message.wire_bounds, Lutils.Dhcp.Message.server_iff
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
