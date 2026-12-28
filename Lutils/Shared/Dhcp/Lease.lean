@@ -39,7 +39,7 @@ def make (sent : Nat) (duration : UInt32) (t1 t2 : Option UInt32) : Option Sched
 
 theorem forever_iff (sent : Nat) (n : UInt32) (a b : Option UInt32) :
     make sent n a b = some .forever ↔ n = 0xffffffff := by
-  unfold make
+  simp only [make]
   split
   · simp_all
   · split <;> simp_all
@@ -47,9 +47,9 @@ theorem forever_iff (sent : Nat) (n : UInt32) (a b : Option UInt32) :
 theorem exact_expiration (sent : Nat) (n : UInt32) (a b : Option UInt32) (d : Deadlines)
     (ok : make sent n a b = some (.finite d)) :
     d.sent = sent ∧ d.expire = sent + n.toNat * 1000 ∧ n ≠ 0xffffffff := by
-  unfold make at ok
+  simp only [make] at ok
   split at ok
-  · contradiction
+  · simp at ok
   · rename_i hn
     split at ok
     · cases ok
