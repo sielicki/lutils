@@ -80,3 +80,5 @@ assert b"libpcre" not in probe.stderr, probe.stderr
 print("Verified grep -P byte offsets without loading libpcre")
 
 print(f"Verified {len(commands)} independent executables")
+
+subprocess.run([sys.executable, "tests/source_probe.py"], check=True)
