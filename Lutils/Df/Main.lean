@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- df utility. -/
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Common
 import Lutils.Shared.RoundUp
 
@@ -24,7 +25,7 @@ theorem percent_lt_succ_iff (used available limit : Nat) (h : 0 < used + availab
 
 def row (path : String) (stats : Stats) : String :=
   let used := stats.total - stats.free
-  let kib := fun (n : Nat) => n * stats.unit / 1024
+  let kib := fun (n : Nat) => n * stats.unit / ByteUnits.bytesPerKiB
   s!"{kib stats.total} {kib used} {kib stats.available} {percent used stats.available}% {path}"
 
 #guard row "a b" ⟨4096, 5, 4, 2⟩ == "20 4 8 34% a b"

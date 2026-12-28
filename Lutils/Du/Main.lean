@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.FileStat
 import Lutils.Shared.Glob
 import Lutils.Shared.HeadTail
@@ -7,6 +8,8 @@ import Std.Data.HashSet
 
 namespace Lutils
 namespace Du
+
+open ByteUnits
 
 inductive Mode where
   | allocated
@@ -98,8 +101,8 @@ def parseArgs (args : List String) : Except String (Options × List String) := d
       | "-D" | "-H" | "--dereference-args" => o := { o with followRoots := true }
       | "-P" | "--no-dereference" => o := { o with followRoots := false }
       | "-0" | "--null" => o := { o with zero := true }
-      | "-k" => o := { o with scale := some (.blocks 1024 "") }
-      | "-m" => o := { o with scale := some (.blocks (1024 * 1024) "") }
+      | "-k" => o := { o with scale := some (.blocks bytesPerKiB "") }
+      | "-m" => o := { o with scale := some (.blocks bytesPerMiB "") }
       | "-h" | "--human-readable" => o := { o with scale := some (.human false) }
       | "--si" => o := { o with scale := some (.human true) }
       | _ => throw s!"unsupported option '{word}'"
@@ -113,12 +116,13 @@ def parseArgs (args : List String) : Except String (Options × List String) := d
 def apparentBytes (kind : Char) (size : Nat) : Nat :=
   if kind == '-' || kind == 'l' then size else 0
 
-/-- Round only after summing. Allocated totals count 512-byte blocks, apparent totals count bytes. -/
+/-- Allocated totals count st_blocks. The other modes already count bytes. -/
+private def Mode.totalBytes (mode : Mode) (total : Nat) : Nat :=
+  if mode == .allocated then total * FileStat.bytesPerBlock else total
+
+/-- Round only after summing. -/
 def Mode.display (mode : Mode) (total : Nat) : Nat :=
-  match mode with
-  | .allocated => (total + 1) / 2
-  | .apparent => (total + 1023) / 1024
-  | .bytes => total
+  if mode == .bytes then total else ceilDiv (mode.totalBytes total) bytesPerKiB
 
 /-- The displayed count is the least number of output units covering the total. -/
 theorem Mode.display_le_iff (mode : Mode) (total limit : Nat) :
@@ -127,10 +131,15 @@ theorem Mode.display_le_iff (mode : Mode) (total limit : Nat) :
       | .allocated => total * 512 ≤ limit * 1024
       | .apparent => total ≤ limit * 1024
       | .bytes => total ≤ limit := by
-  cases mode <;> simp [Mode.display] <;> omega
+  have bounds (n : Nat) : ceilDiv n bytesPerKiB ≤ limit ↔ n ≤ limit * bytesPerKiB :=
+    Nat.lt_succ_iff.symm.trans (ceilDiv_lt_succ_iff n limit (d := bytesPerKiB) (by decide))
+  cases mode with
+  | allocated => exact bounds (total * FileStat.bytesPerBlock)
+  | apparent => exact bounds total
+  | bytes => exact Iff.rfl
 
 private def humanSize (bytes : Nat) (decimal : Bool) : String := Id.run do
-  let base := if decimal then 1000 else 1024
+  let base := if decimal then decimalStep else binaryStep
   if bytes < base then return toString bytes
   let mut unit := 1
   for suffix in [if decimal then "k" else "K", "M", "G", "T", "P", "E", "Z", "Y", "R", "Q"] do
@@ -143,7 +152,7 @@ private def humanSize (bytes : Nat) (decimal : Bool) : String := Id.run do
   return toString bytes
 
 def Options.row (o : Options) (path : String) (n : Nat) : String :=
-  let bytes := if o.mode == .allocated then n * 512 else n
+  let bytes := o.mode.totalBytes n
   let size := match o.scale with
     | none => toString (o.mode.display n)
     | some (.blocks unit suffix) => toString (ceilDiv bytes unit) ++ suffix
@@ -159,7 +168,7 @@ private def Options.excluded (o : Options) (path : String) : Bool := Id.run do
   if o.exclude.any (·.matches name) then return true
   -- Unanchored patterns can start after any slash in the operand.
   for h : i in [:name.size] do
-    if name[i] == 47 && o.exclude.any (·.matches (name.extract (i + 1) name.size)) then
+    if name[i] == '/'.toNat.toUInt8 && o.exclude.any (·.matches (name.extract (i + 1) name.size)) then
       return true
   return false
 
@@ -193,6 +202,8 @@ private def selection (args : List String) :=
 #guard Mode.bytes.display (apparentBytes 'd' 4096 + apparentBytes '-' 7) == 7
 #guard humanSize 4096 false == "4.0K"
 #guard humanSize 10241 false == "11K"
+#guard humanSize 1000 true == "1.0k"
+#guard (parseArgs ["-m"]).toOption.any fun (o, _) => o.row "x" 2049 == "2\tx\n"
 #guard (record (({} : Seen).insert (1, 2)) true (2, 2)).1
 #guard (record (({} : Seen).insert (1, 2)) false (1, 2)).1
 
