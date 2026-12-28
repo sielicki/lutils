@@ -4,6 +4,8 @@ import Lutils.Shared.TextApplet
 
 namespace Lutils.Pr
 
+open TextApplet (parseDimension)
+
 structure Options where
   columns : Nat := 1
   across : Bool := false
@@ -19,10 +21,18 @@ structure Options where
   numbered : Bool := false
   files : List String := []
 
-def Options.headers (o : Options) : Bool := !o.omitHeader && o.height > 10
+private def defaultPageWidth : Nat := 72
+private def lineNumberWidth : Nat := 5
+
+-- The header includes the title. The footer is blank.
+private def headerLines : Nat := 5
+def footerLines : Nat := 5
+private def reservedLines : Nat := headerLines + footerLines
+
+def Options.headers (o : Options) : Bool := !o.omitHeader && o.height > reservedLines
 
 def Options.rows (o : Options) : Nat :=
-  let body := if o.headers then o.height - 10 else o.height
+  let body := if o.headers then o.height - reservedLines else o.height
   if o.doubleSpace then max 1 (body / 2) else body
 
 /-- A bare -s joins full lines with a tab. An explicit -w restores fixed
@@ -38,12 +48,7 @@ private def Options.divider (o : Options) : String :=
   | some s => s
 
 private def Options.columnWidth (o : Options) : Nat :=
-  (o.width.getD 72 - (o.columns - 1) * o.divider.utf8ByteSize) / o.columns
-
-private def dimension (value error : String) (minimum : Nat := 1) : Except String Nat := do
-  let n ← TextApplet.parseNatural value
-  if n < minimum || n > 1048576 then throw error
-  return n
+  (o.width.getD defaultPageWidth - (o.columns - 1) * o.divider.utf8ByteSize) / o.columns
 
 /-- Numeric short options name the column count. Only -s takes an optional
 attached separator, so it must never consume the next file operand. -/
@@ -63,7 +68,7 @@ def parse (args : List String) : Except String Options := do
       chars := more
       if c.isDigit then
         let (digits, tail) := more.span Char.isDigit
-        let columns ← dimension (String.ofList (c :: digits)) "invalid number of columns"
+        let columns ← parseDimension (String.ofList (c :: digits)) "invalid number of columns"
         opts := { opts with columns }
         chars := tail
         continue
@@ -83,9 +88,9 @@ def parse (args : List String) : Except String Options := do
           remaining := tail
           value := v
         match c with
-        | 'w' => opts := { opts with width := some (← dimension value "invalid page width") }
-        | 'o' => opts := { opts with margin := ← dimension value "invalid margin" 0 }
-        | 'l' => opts := { opts with height := ← dimension value "invalid page length" }
+        | 'w' => opts := { opts with width := some (← parseDimension value "invalid page width") }
+        | 'o' => opts := { opts with margin := ← parseDimension value "invalid margin" 0 }
+        | 'l' => opts := { opts with height := ← parseDimension value "invalid page length" }
         | _ => opts := { opts with title := some value }
         break
       | _ => throw s!"unsupported option: '{arg}'"
@@ -94,7 +99,7 @@ def parse (args : List String) : Except String Options := do
 
 def header (o : Options) (timestamp title : String) (page : Nat) : String :=
   let label := s!"Page {page}"
-  let spare := o.width.getD 72 - timestamp.length - title.length - label.length
+  let spare := o.width.getD defaultPageWidth - timestamp.length - title.length - label.length
   let left := TextApplet.spaces (max 1 (spare / 2))
   let right := TextApplet.spaces (max 1 (spare - spare / 2))
   let margin := TextApplet.spaces o.margin
@@ -194,8 +199,8 @@ def renderRow (o : Options) (lines : Array ByteArray) (first : Nat)
         out := out.fastAppend sep
         pos := pos + sep.size
     if o.numbered then
-      let digits := padLeft 5 ' ' (toString (first + i))
-      let label := (digits.drop (digits.length - 5)).copy
+      let digits := padLeft lineNumberWidth ' ' (toString (first + i))
+      let label := (digits.drop (digits.length - lineNumberWidth)).copy
       line := (label ++ if multi then "   " else "\t").toUTF8.fastAppend line
     if multi then
       let (bytes, next) := column o out line pos (col + 1 == count)
@@ -208,6 +213,9 @@ def renderRow (o : Options) (lines : Array ByteArray) (first : Nat)
     (fun o => (o.columns, o.across, o.columnWidth, o.margin, o.files)) ==
   some (2, true, 19, 4, ["-s"])
 #guard (parse ["-T", "-2", "-w2"]).toOption.isNone
+#guard (parse ["-o0", "-l10"]).toOption.any fun o => o.rows == 10 && !o.headers
+#guard (parse ["-l11"]).toOption.any fun o => o.rows == 1 && o.headers
+#guard (parse ["-l1048577"]).toOption.isNone
 #guard renderRow { columns := 2, width := some 40, across := true }
   #["beta 10".toUTF8, "alpha 2".toUTF8] 1 ⟨0, by decide⟩ == "beta 10\t\t    alpha 2\n".toUTF8
 #guard renderRow { columns := 2, separator := some "," }

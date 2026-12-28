@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
 import Lutils.Shared.Common
+import Lutils.Shared.TextArgs
 
 namespace Lutils.Diff
 
@@ -50,7 +51,7 @@ def parseFormat (format : String) : Except String LineFormat := do
         let conv :: 'n' :: tail := suffix | throw "unsupported line format"
         unless "doxX".contains conv do throw "unsupported line number format"
         let width := (String.ofList digits).toNat?.getD 0
-        if width > 1048576 then throw "field width out of range"
+        if width > TextApplet.maxLayoutDimension then throw "field width out of range"
         parts := parts.push (.number conv width (digits.head? == some '0'))
         rest := tail
     | c :: tail =>
@@ -76,5 +77,7 @@ def formatLine (parts : LineFormat) (line : String) (number : Nat) : String := I
 #guard (parseFormat "%% %03dn:%l|%L").toOption.any fun fmt =>
   formatLine fmt "%L\n" 7 == "% 007:%L|%L\n" && formatLine fmt "x" 1 == "% 001:x|x"
 #guard (parseFormat "%xn%c':'%Xn").toOption.any fun fmt => formatLine fmt "" 31 == "1f:1F"
+#guard (parseFormat "%1048576dn").toOption.isSome
+#guard (parseFormat "%1048577dn").toOption.isNone
 
 end Lutils.Diff
