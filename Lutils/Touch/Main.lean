@@ -99,7 +99,8 @@ def options (args : List String) : Except String Options := do
 
 /-- The syscall's nanosecond field receives the full normalized fraction. -/
 theorem nanos_exact (stamp : UnixTime) : stamp.nanos.val.toUInt32.toNat = stamp.nanos.val :=
-  Nat.mod_eq_of_lt (show stamp.nanos.val < 2 ^ 32 by omega)
+  Nat.mod_eq_of_lt (Nat.lt_trans stamp.nanos.isLt
+    (by decide : TimeUnits.nanosPerSecond < 2 ^ 32))
 
 private def touchTimes (reference date : String) (noFollow : Bool) : IO (UnixTime × UnixTime) := do
   let relative := date.startsWith "+" || date.startsWith "-" || date.startsWith "now "
