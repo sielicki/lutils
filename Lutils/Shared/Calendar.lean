@@ -19,16 +19,23 @@ structure Clock where
   minute : Fin 60
   second : Fin 60
 
+/-- Take the remainder before converting to a natural number so negative
+readings wrap to the previous cycle. -/
+private def clockField (period : Nat) [NeZero period] (total : Int) : Fin period :=
+  let positive := Nat.pos_of_neZero period
+  ⟨(total % period).toNat,
+    (Int.toNat_lt' positive).mpr (Int.emod_lt_of_pos total (Int.natCast_pos.mpr positive))⟩
+
 /-- Euclidean division keeps pre-epoch time within the same UTC day. -/
 def clock (seconds : Int) : Clock :=
-  ⟨⟨(seconds / secondsPerHour % hoursPerDay).toNat, by unfold hoursPerDay; omega⟩,
-   ⟨(seconds / secondsPerMinute % minutesPerHour).toNat, by unfold minutesPerHour; omega⟩,
-   ⟨(seconds % secondsPerMinute).toNat, by unfold secondsPerMinute; omega⟩⟩
+  ⟨clockField hoursPerDay (seconds / secondsPerHour),
+   clockField minutesPerHour (seconds / secondsPerMinute),
+   clockField secondsPerMinute seconds⟩
 
 theorem clock_exact (seconds : Int) :
     let t := clock seconds
     seconds / 86400 * 86400 + t.hour.val * 3600 + t.minute.val * 60 + t.second.val = seconds := by
-  dsimp [clock, secondsPerHour, hoursPerDay, secondsPerMinute, minutesPerHour]
+  dsimp [clock, clockField, secondsPerHour, hoursPerDay, secondsPerMinute, minutesPerHour]
   omega
 
 /-- Clocks agree exactly when the timestamps differ by whole days.
@@ -41,13 +48,17 @@ theorem clock_eq_iff (a b : Int) : clock a = clock b ↔ (a - b) % 86400 = 0 := 
     rw [h] at ha
     omega
   · intro h
-    simp only [clock, Clock.mk.injEq, Fin.mk.injEq, secondsPerHour, hoursPerDay,
+    simp only [clock, clockField, Clock.mk.injEq, Fin.mk.injEq, secondsPerHour, hoursPerDay,
       secondsPerMinute, minutesPerHour]
     omega
 
 def Clock.render (t : Clock) : String :=
   let two := fun n : Nat => padLeft 2 '0' (toString n)
   two t.hour.val ++ ":" ++ two t.minute.val ++ ":" ++ two t.second.val
+
+#guard (clock (-86401)).render == "23:59:59"
+#guard (clock (-3601)).render == "22:59:59"
+#guard (clock 90061).render == "01:01:01"
 
 /-- UTC file timestamps used by stat and unified diff headers. -/
 def fileTime (time : IO.FS.SystemTime) : String :=
