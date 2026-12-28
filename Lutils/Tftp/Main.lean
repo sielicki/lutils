@@ -80,7 +80,7 @@ def Client.run (c : Client) : IO Unit := do
   let payload ← source c
   let req ← IO.ofExcept (c.makeRequest payload.size)
   let ips ← (Std.Async.DNS.getAddrInfo c.host (toString c.port)).block
-  let some ip := ips.head? | throw (IO.userError "no address for host")
+  let some ip := ips[0]? | throw (IO.userError "no address for host")
   let socket ← Socket.mk
   let (peer, response) ← exchange socket (address c.port ip) (.request req) none (first req) false
   match response with
