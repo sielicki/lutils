@@ -1,5 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
+import Lutils.Shared.ByteUnits
+import Lutils.Shared.Hex
 import Lutils.Shared.Linux
 import Lutils.Shared.ProcessId
 
@@ -10,11 +12,7 @@ open Linux
 namespace Pmap
 
 private def mapAddress (hex : String) : Except String Nat := do
-  let mut value := 0
-  for c in hex.toList do
-    let digit := "0123456789abcdef".toList.idxOf c
-    if digit >= 16 then throw "invalid mapping address"
-    value := value * 16 + digit
+  let some value := Hex.parseLower? hex | throw "invalid mapping address"
   return value
 
 def addRange (total lo hi : Nat) : Nat := total + (hi - lo)
@@ -31,14 +29,18 @@ def addRow (total : Nat) (line : String) : Except String Nat := do
   let stop ← mapAddress hi
   return addRange total (← mapAddress lo) stop
 
+private def totalWidth := 16
+
 def totalLine (bytes : Nat) : String :=
-  s!" total {padLeft 16 ' ' (toString (bytes / 1024))}K"
+  let kib := bytes / ByteUnits.bytesPerKiB
+  s!" total {padLeft totalWidth ' ' (toString kib)}K"
 
 #guard ["00a0-02a0 rw-p 0000 /a-b", "02a0-04a0 r--p"].foldlM addRow 0 = .ok 1024
 #guard addRow 7 "20-10" = .ok 7
 #guard addRow 0 "1-2-3 rw-p" = .error "invalid mapping range"
 #guard addRow 0 "FF-100" = .error "invalid mapping address"
 #guard totalLine 2047 == " total                1K"
+#guard totalLine 2048 == " total                2K"
 
 end Pmap
 
