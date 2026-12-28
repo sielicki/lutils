@@ -90,7 +90,7 @@ private theorem complete_le (state : TabColumnState) (decoded : Option Char) :
 open ByteArray.utf8DecodeChar? in
 def advance (state : TabColumnState) (byte : UInt8) (unicode : Bool) : TabColumnState :=
   if !unicode || byte.toNat < TabUtf8.asciiLimit then state.countByte
-  else if isInvalidContinuationByte byte then
+  else if !byte.isUTF8ContinuationByte then
     { state.countByte with utf8 := TabUtf8.start byte }
   else
     match state.utf8.pending with
