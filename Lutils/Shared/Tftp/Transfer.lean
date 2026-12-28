@@ -16,7 +16,7 @@ theorem serial_periodic (i : Nat) : serial (i + 65536) = serial i := by
 theorem serial_successor_ne (i : Nat) : serial (i + 1) ≠ serial i := by
   intro h
   have same := congrArg Fin.val h
-  simp only [serial, UInt16.size] at same
+  simp [serial, UInt16.size] at same
   omega
 
 /-- Even an exact multiple requires a final short packet, possibly empty. -/

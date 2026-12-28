@@ -78,12 +78,14 @@ def word (hi lo : UInt8) : Word :=
   ⟨hi.toNat * UInt8.size + lo.toNat, by
     have := UInt8.toNat_lt hi
     have := UInt8.toNat_lt lo
+    simp [UInt8.size, UInt16.size]
     omega⟩
 
 theorem word_roundtrip (w : Word) : word (high w) (low w) = w := by
   apply Fin.ext
   change w.val / 256 % 256 * 256 + w.val % 256 = w.val
-  have := w.isLt
+  have bound := w.isLt
+  simp [UInt16.size] at bound
   omega
 
 theorem fault_code_injective (x y : Fault) : x.code = y.code ↔ x = y := by
