@@ -2,6 +2,17 @@
 
 namespace Lutils.Signals
 
+-- Linux real-time endpoints displayed by kill. Only the standard
+-- names and their aliases below are accepted as spelling alternatives.
+def realtimeMin : Nat := 34
+def maxNumber : Nat := 64
+
+/-- Remove a single SIG prefix from a normalized operand. -/
+def withoutPrefix (name : String) : String :=
+  match name.dropPrefix? "SIG" with
+  | some rest => rest.copy
+  | none => name
+
 -- An alias shares its entry's number. Adding one cannot renumber later signals.
 declare_syntax_cat signalEntry
 syntax str ("|" str)? : signalEntry

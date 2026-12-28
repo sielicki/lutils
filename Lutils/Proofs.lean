@@ -36,6 +36,8 @@ import Lutils.Shared.Dhcp.Packet
 import Lutils.Shared.Dhcp.Wire
 import Lutils.Shared.Octal
 import Lutils.Shared.Mode
+import Lutils.Kill.Main
+import Lutils.Shared.Hex
 import Lutils.Shared.Posix
 import Lutils.Shared.ProcessId
 import Lutils.Shared.ProofGuard
@@ -126,6 +128,7 @@ open scoped Lutils
 #guard_proofs Lutils.Mode.Spec.outside_scope
 #guard_proofs Lutils.Calculator.validExponent_toNat, Lutils.TextApplet.parseDimension_bounds
 #guard_proofs Lutils.ProcessId.valid_iff
+#guard_proofs Lutils.Kill.listedName_status, Lutils.Hex.parseLower_valid
 #guard_proofs Lutils.Posix.parseProcessId_iff, Lutils.Posix.parsePriority_iff, Lutils.Posix.parseSignalNumber_iff
 #guard_proofs Lutils.Posix.Launch.argv_nonempty
 #guard_proofs Lutils.Rpm.Table.entry_bounds

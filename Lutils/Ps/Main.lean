@@ -62,11 +62,13 @@ def parse (args : List String) : Except String Options := do
     | _ => throw invalid
   return ⟨ids, column, label, opts.has "--no-headers"⟩
 
-/-- pid_max is exclusive. Like procps, reserve five digits if it is unavailable. -/
+private def fallbackPidDigits : Nat := 5
+
+/-- pid_max is exclusive. Use the procps fallback if it is unavailable. -/
 def pidWidth (limit : Option String) (heading label : String) : Nat :=
   let digits := match limit.bind String.toNat? with
     | some (n + 1) => (toString n).length
-    | _ => 5
+    | _ => fallbackPidDigits
   max digits (max heading.utf8ByteSize label.utf8ByteSize)
 
 def align (width : Nat) (s : String) : String :=
@@ -83,6 +85,7 @@ theorem align_length (width : Nat) (s : String) (ascii : s.utf8ByteSize = s.leng
 #guard parse ["-o", "pid", "-o", "comm"] = .error invalid
 #guard pidWidth (some "100000") "PID" "" == 5
 #guard pidWidth (some "4194304") "PID" "ID" == 7
+#guard pidWidth none "PID" "" == 5
 #guard pidWidth none "PPID" "PARENT" == 6
 #guard align 5 "ID" == "   ID"
 #guard align 5 "1" == "    1"
