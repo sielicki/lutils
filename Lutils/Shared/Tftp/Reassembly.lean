@@ -16,12 +16,10 @@ def deliver (cfg : Settings) (src : ByteArray) (i : Nat) : Option ByteArray :=
 theorem deliver_exact (cfg : Settings) (src : ByteArray) (i : Nat) :
     deliver cfg src i =
       some (src.extract (i * cfg.block.val) ((i + 1) * cfg.block.val)) := by
-  have fits : (src.extract (i * cfg.block.val) ((i + 1) * cfg.block.val)).size ≤ cfg.block.val := by
-    rw [ByteArray.size_extract, Nat.add_mul, Nat.one_mul]
-    omega
+  have fits := blockPayload_fits cfg.block src i
+  change deliver cfg src i = some (blockPayload cfg.block src i)
   unfold deliver dataAt
   rw [decode_encode_data _ _ (Nat.le_trans fits cfg.block.property.2)]
-  rw [ByteArray.size_extract] at fits
   simp [Receiver.inspect, classify, Nat.not_lt_of_ge fits]
 
 /-- Receive the first n DATA packets, preserving failure at any position. -/

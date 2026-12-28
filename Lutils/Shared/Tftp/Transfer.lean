@@ -5,10 +5,12 @@ import Lutils.Shared.Tftp.Netascii
 
 namespace Lutils.Tftp
 
-/-- Number full-size blocks from one. Keep the logical position unbounded
-even when the two wire bytes wrap from 65535 to zero. -/
+/-- Only the wire representation wraps at 16 bits. -/
 def serial (position : Nat) : Word :=
   ⟨position % UInt16.size, Nat.mod_lt _ (by decide)⟩
+
+/-- DATA starts at one, so both peers expect this number after `done` blocks. -/
+def nextDataNumber (done : Nat) : Word := serial (done + 1)
 
 theorem serial_periodic (i : Nat) : serial (i + 65536) = serial i := by
   apply Fin.ext
@@ -34,8 +36,23 @@ theorem last_block_bounds (size : BlockSize) (length : Nat) :
   rw [Nat.mul_comm size.val] at identity
   omega
 
+/-- Index the encoded source from zero, even when the wire number wraps. -/
+def blockOffset (size : BlockSize) (index : Nat) : Nat := index * size.val
+
+def blockPayload (size : BlockSize) (source : ByteArray) (index : Nat) : ByteArray :=
+  source.extract (blockOffset size index) (blockOffset size (index + 1))
+
+theorem blockPayload_fits (size : BlockSize) (source : ByteArray) (index : Nat) :
+    (blockPayload size source index).size ≤ size.val := by
+  unfold blockPayload blockOffset
+  rw [ByteArray.size_extract, Nat.add_mul, Nat.one_mul]
+  omega
+
 def dataAt (size : BlockSize) (source : ByteArray) (index : Nat) : Packet :=
-  .data (serial (index + 1)) (source.extract (index * size.val) ((index + 1) * size.val))
+  .data (nextDataNumber index) (blockPayload size source index)
+
+/-- A short DATA payload signals EOF. Count wire bytes before netascii decoding. -/
+def isShortBlock (size : BlockSize) (count : Nat) : Bool := decide (count < size.val)
 
 inductive Delivery where
   | accept (final : Bool)
@@ -48,14 +65,14 @@ inductive Delivery where
 ACK without a second write. Block zero before any DATA is not a duplicate. -/
 def classify (size : BlockSize) (done : Nat) (number : Word) (count : Nat) : Delivery :=
   if size.val < count then .oversized
-  else if number = serial (done + 1) then .accept (decide (count < size.val))
+  else if number = nextDataNumber done then .accept (isShortBlock size count)
   else if 0 < done ∧ number = serial done then .duplicate
   else .ignore
 
 theorem accept_iff (size : BlockSize) (done : Nat) (n : Word) (count : Nat) (final : Bool) :
     classify size done n count = .accept final ↔
       count ≤ size.val ∧ n = serial (done + 1) ∧ decide (count < size.val) = final := by
-  unfold classify
+  unfold classify nextDataNumber isShortBlock
   split
   next h => simp [Nat.not_le_of_lt h]
   next h =>
@@ -65,7 +82,7 @@ theorem accept_iff (size : BlockSize) (done : Nat) (n : Word) (count : Nat) (fin
 
 theorem duplicate_acked (size : BlockSize) (i count : Nat) (h : count ≤ size.val) :
     classify size (i + 1) (serial (i + 1)) count = .duplicate := by
-  simp [classify, Nat.not_lt_of_ge h, Ne.symm (serial_successor_ne (i + 1))]
+  simp [classify, nextDataNumber, Nat.not_lt_of_ge h, Ne.symm (serial_successor_ne (i + 1))]
 
 theorem final_short (size : BlockSize) (i count : Nat) :
     classify size i (serial (i + 1)) count = .accept true ↔ count < size.val := by
@@ -75,7 +92,26 @@ theorem final_short (size : BlockSize) (i count : Nat) :
 
 theorem full_not_final (size : BlockSize) (i : Nat) :
     classify size i (serial (i + 1)) size.val = .accept false := by
-  simp [classify]
+  simp [classify, nextDataNumber, isShortBlock]
+
+/-- The receiver sees EOF exactly on the last packet the sender generates,
+including the empty terminator after an exact multiple of the block size. -/
+theorem payload_final_iff (size : BlockSize) (source : ByteArray) (i : Nat)
+    (sent : i < packetCount size source.size) :
+    classify size i (nextDataNumber i) (blockPayload size source i).size = .accept true ↔
+      i + 1 = packetCount size source.size := by
+  have ⟨lo, hi⟩ := last_block_bounds size source.size
+  rw [nextDataNumber, final_short]
+  unfold blockPayload blockOffset
+  rw [ByteArray.size_extract, Nat.add_mul, Nat.one_mul]
+  by_cases lastPacket : i + 1 = packetCount size source.size
+  · rw [← lastPacket, Nat.add_sub_cancel] at lo
+    rw [← lastPacket, Nat.add_mul, Nat.one_mul] at hi
+    omega
+  · have earlier : i + 1 ≤ packetCount size source.size - 1 := by omega
+    have fits := Nat.le_trans (Nat.mul_le_mul_right size.val earlier) lo
+    rw [Nat.add_mul, Nat.one_mul] at fits
+    omega
 
 /-- Sender progress is driven by an ACK of this block only. Never resend
 DATA in response to a duplicate ACK (RFC 1350, Sorcerer's Apprentice fix). -/
@@ -174,6 +210,7 @@ theorem write_fallback (name : String) (mode : Mode) (options : Fields) :
 #guard classify ⟨8, by decide⟩ 65536 0 8 == .duplicate
 #guard classify ⟨8, by decide⟩ 0 0 0 == .ignore
 #guard classify ⟨8, by decide⟩ 0 1 9 == .oversized
+#guard dataAt ⟨8, by decide⟩ "123456789".toUTF8 1 == .data 2 "9".toUTF8
 #guard dataAt ⟨8, by decide⟩ "12345678".toUTF8 1 == .data 2 ByteArray.empty
 #guard start ⟨.read, "x", .octet, []⟩ (.oack [("blksize", "512")]) == .failed .negotiation
 
