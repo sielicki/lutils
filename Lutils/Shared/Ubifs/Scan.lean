@@ -109,8 +109,8 @@ where
     else .ok out
   termination_by bytes.size - pos
   decreasing_by
-    · omega
     · exact item.progress
+    · omega
 
 private def sampleSuper : Superblock :=
   ⟨0, 8, ⟨2048, 16384, 17, 32, 49152, 2, 2, 1, 1, 8, 256⟩, 5, 1, 0, 0, 0, 1,
