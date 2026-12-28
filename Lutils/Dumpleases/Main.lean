@@ -1,29 +1,35 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Calendar
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
+
+open Lutils.TimeUnits
 
 private def leaseNumber (bytes : ByteArray) : Nat :=
   bytes.toList.foldl (fun n b => n * 256 + b.toNat) 0
 
 private def leaseClock (seconds : Nat) : String :=
-  let fields := [seconds / 3600 % 24, seconds / 60 % 60, seconds % 60]
-  ":".intercalate (fields.map fun n => padLeft 2 '0' (toString n))
+  (Calendar.clock (Int.ofNat seconds)).render
 
 private def leaseTime (expires now : Nat) (absolute decimal : Bool) : String := Id.run do
   if expires <= now then return "expired"
   let left := expires - now
   if decimal then return toString (if absolute then expires else left)
   if !absolute then
-    let days := left / 86400
+    let days := left / secondsPerDay
     return (if days == 0 then "" else s!"{days} days ") ++ leaseClock left
-  let days := expires / 86400
+  let days := expires / secondsPerDay
   let date := Std.Time.PlainDate.ofEpochDay (.ofInt (Int.ofNat days))
   let weekdays := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
   let weekday := (weekdays[(days + 4) % 7]?).getD ""
   let month := ((Calendar.monthName date.month.val.toNat).take 3).copy
   let day := padLeft 2 ' ' (toString date.day.val)
   return s!"{weekday} {month} {day} {leaseClock expires} {date.year.toInt}"
+
+#guard leaseTime 86401 2 false false == "23:59:59"
+#guard leaseTime 86401 1 false false == "1 days 00:00:00"
+#guard leaseTime 86400 0 true false == "Fri Jan  2 00:00:00 1970"
 
 private def leaseColumn (width : Nat) (s : String) : String :=
   s ++ TextApplet.spaces (width - s.length)

@@ -2,15 +2,17 @@
 import Lutils.Shared.Linux
 import Lutils.Shared.Calendar
 import Lutils.Shared.Cli
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
 
 open Linux
+open Lutils.TimeUnits
 
 namespace Mpstat
 
 def reportTime (seconds : Int) : String × String :=
-  let date := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / 86400))
+  let date := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / Int.ofNat secondsPerDay))
   let two := fun n : Nat => padLeft 2 '0' (toString n)
   let day := two date.month.val.toNat ++ "/" ++ two date.day.val.toNat ++ "/" ++
     two (date.year.toInt % 100).toNat
