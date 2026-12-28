@@ -20,6 +20,39 @@ standard input or output. The client opens the destination for writing
 only after receiving and validating the final block. A successful download
 replaces the local file. A write error can leave partial output.
 
+## Daemon
+
+```sh
+tftpd --listen -p 1069 /srv/tftp
+tftpd --listen -a 127.0.0.1 -p 1069 --once -c /srv/incoming
+```
+
+By default `tftpd [-r|-c] [DIR]` takes a single request from a UDP
+socket on standard input, as supplied by inetd. It opens a fresh socket
+for the transfer. The default root is the current directory. Use a dedicated,
+unprivileged account and a root containing only files meant for transfer.
+Configure the account and logging in the supervisor. The BusyBox `-u`
+and `-l` flags are unsupported.
+
+`--listen` provides a serial standalone listener. Its default endpoint is
+`127.0.0.1:69`. Use `-a` for a numeric bind address and `-p` for the port.
+Port zero selects an ephemeral port and prints it on standard error.
+`--once` exits after the first request. A long transfer holds the listener
+until that session finishes.
+
+The default and `-r` are read-only. `-c` also accepts uploads of new files.
+The daemon rejects absolute paths, empty components, names starting with
+a dot, backslashes and nonprintable characters. It opens one component
+at a time relative to the pinned directory descriptor without following
+symlinks. Downloads require a regular file with one hard link. Uploads
+create a private file exclusively after the final block is validated.
+There is no overwrite mode. A storage error can leave a partial file.
+
+The path checks and read-only policy have Lean proofs. The two native
+bindings implement the inherited socket read and descriptor-relative open.
+Loopback tests cover symlinks, hard links, directory traversal, a competing
+file creation during upload, duplicate blocks and cross-command transfers.
+
 ## Wire protocol
 
 The shared Lean modules under [Lutils/Shared/Tftp](../Lutils/Shared/Tftp)

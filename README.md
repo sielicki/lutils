@@ -735,7 +735,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `telnetd` | No | — |
 | BusyBox | `test` | Yes | Basic case |
 | BusyBox | `tftp` | Yes | Behavior cases |
-| BusyBox | `tftpd` | No | — |
+| BusyBox | `tftpd` | Yes | Behavior cases |
 | BusyBox | `time` | Yes | Behavior cases |
 | BusyBox | `timeout` | Yes | Behavior cases |
 | BusyBox | `top` | Yes | Basic case |

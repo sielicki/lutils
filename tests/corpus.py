@@ -39,6 +39,7 @@ class Case:
     mtimes_ns: tuple[tuple[str, int], ...] = ()
     tcp: tuple[tuple[bytes, bytes], ...] = ()  # (request line, response) per connection
     udp: tuple[tuple[tuple[bytes, ...], bytes | None], ...] = ()  # accepted datagrams and reply
+    inetd: tuple[tuple[bytes, bytes | None], ...] = ()  # request and expected datagram
     check_mtimes: tuple[str, ...] = ()  # Only compare deterministic timestamps.
 
 

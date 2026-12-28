@@ -16,6 +16,7 @@ import Lutils.Shared.ProofGuard
 import Lutils.Shared.Rpm
 import Lutils.Shared.Tftp.Reassembly
 import Lutils.Tar.Member
+import Lutils.Tftpd.Access
 import Lutils.Unzip.Main
 import Lutils.Shared.Ubifs.Scan
 import Lutils.Uudecode.Main
@@ -94,3 +95,6 @@ open scoped Lutils
 #guard_proofs Lutils.Tftp.deliver_exact
 #guard_proofs Lutils.Tftp.reassemble_prefix
 #guard_proofs Lutils.Tftp.transfer_roundtrip
+#guard_proofs Lutils.Tftp.path_components_safe
+#guard_proofs Lutils.Tftp.no_parent_reference
+#guard_proofs Lutils.Tftp.read_only

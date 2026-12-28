@@ -213,6 +213,37 @@ def execute_udp(binary, case, timeout, elapsed_out):
         return result
 
 
+def execute_inetd(binary, case, timeout, work, env):
+    """Supply an inetd socket on stdin and check each datagram from the daemon."""
+    cmd = [*binary, *case.args]
+    with socket.socket(type=socket.SOCK_DGRAM) as server, socket.socket(type=socket.SOCK_DGRAM) as peer:
+        # BusyBox rebinds the inetd port on a connected socket. lutils picks a fresh TID.
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", 0))
+        peer.bind(("127.0.0.1", 0))
+        peer.settimeout(timeout)
+        listener = server.getsockname()
+        endpoint = None
+        with subprocess.Popen(cmd, cwd=work, stdin=server, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env) as process:
+            try:
+                for request, expected in case.inetd:
+                    peer.sendto(request, endpoint or listener)
+                    if expected is None:
+                        continue
+                    reply, addr = peer.recvfrom(65536)
+                    if addr[0] != listener[0] or endpoint not in (None, addr):
+                        raise RuntimeError(f"unexpected transfer endpoint {addr!r}")
+                    if reply != expected:
+                        raise RuntimeError(f"expected {expected!r} on UDP, got {reply!r}")
+                    endpoint = addr
+                out, err = process.communicate(timeout=timeout)
+                return subprocess.CompletedProcess(cmd, process.returncode, out, err)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+
 def execute(binary: list[str], case, *, timeout: float = 10,
             elapsed_out: list[float] | None = None) -> tuple:
     """Run a case in a fresh directory; return status, streams, and tree."""
@@ -291,9 +322,12 @@ def execute(binary: list[str], case, *, timeout: float = 10,
                     process.stdout.close()
         started = time.monotonic()
         try:
-            result = subprocess.run([*binary, *case.args], cwd=work,
-                                    input=case.stdin, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, env=env, timeout=timeout)
+            if getattr(case, "inetd", ()):
+                result = execute_inetd(binary, case, timeout, work, env)
+            else:
+                result = subprocess.run([*binary, *case.args], cwd=work,
+                                        input=case.stdin, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, env=env, timeout=timeout)
             if elapsed_out is not None:
                 elapsed_out.append(time.monotonic() - started)
             return (result.returncode, normalize(result.stdout),
