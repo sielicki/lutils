@@ -9,8 +9,6 @@ namespace Dd
 
 open ByteUnits
 
--- The default dd record and the 'b' suffix both use a 512-byte block.
-private def blockBytes : Nat := 512
 private def maxRecordBytes : Nat := 16 * bytesPerMiB
 
 structure Options where

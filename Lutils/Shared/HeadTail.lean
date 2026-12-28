@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Shared head/tail support. -/
 import Batteries.Data.Except
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Common
 
 namespace Lutils
@@ -15,16 +16,20 @@ decimal multiplier with `B` and the binary multiplier alone or with `iB`. -/
 def sizeSuffixMultiplier (suffix : String) : Option Nat :=
   match suffix with
   | "" => some 1
-  | "b" => some 512
-  | "k" | "K" | "kiB" | "KiB" => some 1024
-  | "kB" | "KB" => some 1000
-  | "M" | "MiB" | "m" => some (1024 * 1024)
-  | "MB" => some (1000 * 1000)
-  | "G" | "GiB" | "g" => some (1024 * 1024 * 1024)
-  | "GB" => some (1000 * 1000 * 1000)
-  | "T" | "TiB" | "t" => some (1024 * 1024 * 1024 * 1024)
-  | "TB" => some (1000 * 1000 * 1000 * 1000)
+  | "b" => some ByteUnits.blockBytes
+  | "k" | "K" | "kiB" | "KiB" => some ByteUnits.bytesPerKiB
+  | "kB" | "KB" => some ByteUnits.bytesPerKB
+  | "M" | "MiB" | "m" => some ByteUnits.bytesPerMiB
+  | "MB" => some ByteUnits.bytesPerMB
+  | "G" | "GiB" | "g" => some ByteUnits.bytesPerGiB
+  | "GB" => some ByteUnits.bytesPerGB
+  | "T" | "TiB" | "t" => some ByteUnits.bytesPerTiB
+  | "TB" => some ByteUnits.bytesPerTB
   | _ => none
+
+#guard ["b", "k", "KB", "MiB", "GB", "TiB", "TB"].map sizeSuffixMultiplier ==
+  [some 512, some 1024, some 1000, some 1048576, some 1000000000,
+   some 1099511627776, some 1000000000000]
 
 /-- The three distinct forms of a `head`/`tail` count. -/
 inductive SliceCount where
@@ -66,8 +71,8 @@ def obsoleteHeadByteCount? (arg : String) : Option Nat := do
       else
         let count ← (String.ofList digits).toNat?
         let multiplier ← match suffix with
-          | ['b'] => some 512
-          | ['k'] => some 1024
+          | ['b'] => some ByteUnits.blockBytes
+          | ['k'] => some ByteUnits.bytesPerKiB
           | ['c'] => some 1
           | _ => none
         some (count * multiplier)

@@ -119,7 +119,7 @@ structure CmpSource where
 
 private def CmpSource.fill (source : CmpSource) : IO CmpSource := do
   if source.cursor < source.buffer.size || source.ended then return source
-  let bytes ← source.handle.read (64 * 1024)
+  let bytes ← source.handle.read ByteChunkSize.sixtyFourKiB.value
   return { source with buffer := bytes, cursor := 0, ended := bytes.isEmpty }
 
 private def CmpSource.skip (source : CmpSource) (count : Nat) : IO CmpSource := do
