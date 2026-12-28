@@ -71,15 +71,20 @@ theorem advance_progress (rx next : Receiver) (mode : Mode) (config : Settings)
     (h : rx.advance mode config b = .ok (next, out, final)) :
     next.done = rx.done + 1 ∧ next.used = rx.used + b.size ∧
       (final = true ↔ b.size < config.block.val) := by
-  simp only [Receiver.advance, isShortBlock] at h
+  simp only [Receiver.advance] at h
   split at h
   · contradiction
-  split at h
-  · split at h
-    · contradiction
-    · cases h
-      simp
-  · contradiction
+  by_cases valid : sizeCheck config.size (rx.used + b.size) (isShortBlock config.block b.size) = true
+  · rw [ite_eq_left valid] at h
+    cases decoded : fromWire mode rx.pendingCR (isShortBlock config.block b.size) b with
+    | error e => rw [decoded] at h; contradiction
+    | ok result =>
+      rcases result with ⟨pending, chunk⟩
+      rw [decoded] at h
+      cases h
+      simp [isShortBlock]
+  · rw [ite_eq_right valid] at h
+    contradiction
 
 def acknowledge (block : Word) (packet : Packet) : Response Unit :=
   if acknowledges block packet then .take ()
