@@ -7,16 +7,26 @@ namespace Lutils
 @[extern "lu_mktemp_exclusive"] private opaque createPrivate (path : @& String)
     (directory : Bool) : IO Bool
 
+private def nameAlphabet : Array Char :=
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toList.toArray
+
+/-- Reject the final incomplete cycle so every character has equally many source bytes. -/
+private def nameByteLimit : Nat := UInt8.size / nameAlphabet.size * nameAlphabet.size
+
+private def nameChar? (byte : UInt8) : Option Char :=
+  if byte.toNat < nameByteLimit then nameAlphabet[byte.toNat % nameAlphabet.size]? else none
+
+#guard nameChar? 0 == some 'a' && nameChar? 247 == some '9' && nameChar? 248 == none
+#guard (let selected := (List.range UInt8.size).filterMap fun n => nameChar? n.toUInt8
+        selected.length == 248 && nameAlphabet.all (fun c => selected.count c == 4))
+
 private def randomNamePart (count : Nat) : IO String := do
-  let alphabet := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toList.toArray
   let mut name := ""
   while name.length < count do
     let bytes ← IO.getRandomBytes (count - name.length).toUSize
     if bytes.isEmpty then throw (IO.userError "short random read")
     for byte in bytes do
-      -- Accept four complete sets of 62 values to avoid modulo bias.
-      if byte < 248 then
-        name := name.push (alphabet.getD (byte.toNat % 62) 'a')
+      if let some c := nameChar? byte then name := name.push c
   return name
 
 private structure TempTemplate where
@@ -60,6 +70,8 @@ private theorem parseTempTemplate_valid (template : String) (parts : TempTemplat
   | .error .tooFewXs => true
   | _ => false
 
+private def maxCreateAttempts : Nat := 128
+
 private def createFromTemplate (template : String) (directory : Bool) : IO String := do
   let parts ← match parseTempTemplate template with
     | .error (.invalidSuffix tail) =>
@@ -68,7 +80,7 @@ private def createFromTemplate (template : String) (directory : Bool) : IO Strin
       throw (IO.userError s!"too few X's in template {← linkQuote template}")
     | .ok parts => pure parts
   try
-    for _ in [:128] do
+    for _ in [:maxCreateAttempts] do
       let path := parts.start ++ (← randomNamePart parts.width) ++ parts.tail
       if ← createPrivate path directory then return path
     throw (IO.userError "File exists")
