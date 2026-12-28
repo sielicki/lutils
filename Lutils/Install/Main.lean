@@ -153,9 +153,10 @@ theorem comparable_regular (src dst : FileStat) (mode : UInt32)
     (h : comparable src dst mode = true) :
     FileStat.typeBits src.mode = 0o100000 ∧ FileStat.typeBits dst.mode = 0o100000 ∧
       dst.permissions = mode.toNat ∧ dst.permissions < 0o1000 ∧ src.size = dst.size := by
-  simp only [comparable, FileStat.regularType, specialModeThreshold, Mode.stickyMask,
-    Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-  omega
+  simp only [comparable, Bool.and_eq_true, beq_iff_eq, and_assoc] at h
+  obtain ⟨srcType, dstType, _, ordinary, perms, size⟩ := h
+  have bound : mode.toNat < specialModeThreshold := of_decide_eq_true ordinary
+  exact ⟨srcType, dstType, perms, perms.symm ▸ bound, size⟩
 
 #guard
   let file : FileStat := ⟨1, 2, 0o100755, 1, 0, 0, 42, 1, 0, none⟩
