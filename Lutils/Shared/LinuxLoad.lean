@@ -1,26 +1,29 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Calendar
 import Lutils.Shared.Linux
+import Lutils.Shared.TimeUnits
 
 namespace Lutils.Linux
 
+private def loadWindowCount := 3
+
 /-- Keep the kernel's spelling of the one-, five- and fifteen-minute averages. -/
 def parseLoads (text : String) : List String :=
-  (wordsOf text).take 3
+  (wordsOf text).take loadWindowCount
 
 /-- Only the whole seconds before the first decimal point in /proc/uptime matter. -/
 def parseUptimeSeconds (text : String) : Except String Nat :=
   parseNumber ((text.splitOn ".").headD "")
 
-def elapsedParts (seconds : Nat) : Nat × Fin 24 × Fin 60 :=
+def elapsedParts (seconds : Nat) : Nat × Fin TimeUnits.hoursPerDay × Fin TimeUnits.minutesPerHour :=
   let t := Calendar.clock seconds
-  (seconds / 86400, t.hour, t.minute)
+  (seconds / TimeUnits.secondsPerDay, t.hour, t.minute)
 
 /-- The displayed units account for every complete minute of uptime. -/
 theorem elapsedParts_exact (seconds : Nat) :
     let (days, hours, minutes) := elapsedParts seconds
     days * 1440 + hours.val * 60 + minutes.val = seconds / 60 := by
-  dsimp [elapsedParts]
+  dsimp [elapsedParts, TimeUnits.secondsPerDay]
   have h := Calendar.clock_exact seconds
   have hs := (Calendar.clock seconds).second.isLt
   omega

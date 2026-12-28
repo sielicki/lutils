@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.LinuxLoad
+import Lutils.Shared.TimeUnits
 import Lutils.Tload.Snapshot
 
 namespace Lutils
@@ -13,7 +14,7 @@ def runTload : Applet := Linux.linuxApplet
     let some delay := opts.delay | return exitOk
     (← IO.getStdout).flush
     -- Sleep in one-second steps to avoid narrowing the total milliseconds.
-    for _ in [:delay.val] do IO.sleep 1000
+    for _ in [:delay.val] do IO.sleep TimeUnits.millisPerSecond.toUInt32
 
 abbrev TloadApplet := AppletTag "tload" runTload
 
