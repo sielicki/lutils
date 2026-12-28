@@ -1,9 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.TextApplet
+import Lutils.Shared.TimeUnits
 import Std.Time.DateTime.Timestamp
 import Std.Time.Date.PlainDate
 
 namespace Lutils.Calendar
+open Lutils.TimeUnits
 
 def now : IO Int := do
   return (← Std.Time.Timestamp.now).toSecondsSinceUnixEpoch.toInt
@@ -19,14 +21,14 @@ structure Clock where
 
 /-- Euclidean division keeps pre-epoch time within the same UTC day. -/
 def clock (seconds : Int) : Clock :=
-  ⟨⟨(seconds / 3600 % 24).toNat, by omega⟩,
-   ⟨(seconds / 60 % 60).toNat, by omega⟩,
-   ⟨(seconds % 60).toNat, by omega⟩⟩
+  ⟨⟨(seconds / secondsPerHour % hoursPerDay).toNat, by unfold hoursPerDay; omega⟩,
+   ⟨(seconds / secondsPerMinute % minutesPerHour).toNat, by unfold minutesPerHour; omega⟩,
+   ⟨(seconds % secondsPerMinute).toNat, by unfold secondsPerMinute; omega⟩⟩
 
 theorem clock_exact (seconds : Int) :
     let t := clock seconds
     seconds / 86400 * 86400 + t.hour.val * 3600 + t.minute.val * 60 + t.second.val = seconds := by
-  dsimp [clock]
+  dsimp [clock, secondsPerHour, hoursPerDay, secondsPerMinute, minutesPerHour]
   omega
 
 /-- Clocks agree exactly when the timestamps differ by whole days.
@@ -39,7 +41,8 @@ theorem clock_eq_iff (a b : Int) : clock a = clock b ↔ (a - b) % 86400 = 0 := 
     rw [h] at ha
     omega
   · intro h
-    simp only [clock, Clock.mk.injEq, Fin.mk.injEq]
+    simp only [clock, Clock.mk.injEq, Fin.mk.injEq, secondsPerHour, hoursPerDay,
+      secondsPerMinute, minutesPerHour]
     omega
 
 def Clock.render (t : Clock) : String :=
@@ -48,7 +51,7 @@ def Clock.render (t : Clock) : String :=
 
 /-- UTC file timestamps used by stat and unified diff headers. -/
 def fileTime (time : IO.FS.SystemTime) : String :=
-  let day := Std.Time.PlainDate.ofEpochDay (.ofInt (time.sec / 86400))
+  let day := Std.Time.PlainDate.ofEpochDay (.ofInt (time.sec / secondsPerDay))
   let date := padLeft 4 '0' (toString day.year.toInt) ++ "-" ++
     padLeft 2 '0' (toString day.month.val) ++ "-" ++ padLeft 2 '0' (toString day.day.val)
   date ++ " " ++ (clock time.sec).render ++ "." ++ padLeft 9 '0' (toString time.nsec) ++ " +0000"
