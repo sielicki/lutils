@@ -49,6 +49,19 @@ def milliseconds (whole : List Char) (tenthsMs : Nat) : Interval :=
   let fraction := roundNearest tenthsMs tenthsPerMillisecond
   clampMillis (seconds * TimeUnits.millisPerSecond + fraction)
 
+/-- Whole seconds contribute an integral number of milliseconds, so rounding
+the fraction separately cannot lose a carry into the seconds field. -/
+private theorem round_seconds (s tenths : Nat) :
+    (s * 10000 + tenths + 5) / 10 = s * 1000 + (tenths + 5) / 10 := by
+  have scale : s * 10000 = 10 * (s * 1000) := by
+    rw [Nat.mul_comm 10, Nat.mul_assoc, show 1000 * 10 = 10000 by rfl]
+  rw [Nat.add_assoc, scale, Nat.mul_add_div (m := 10) (by decide)]
+
+private theorem cap_seconds (limit s frac : Nat) :
+    min (limit * 1000) (min limit s * 1000 + frac) =
+      min (limit * 1000) (s * 1000 + frac) := by
+  omega
+
 /-- Capping each prefix gives the same result as reading the full decimal number
 of tenths of a millisecond, rounding once, then applying the two limits. -/
 theorem milliseconds_spec (whole : List Char) (tenthsMs : Nat) :
@@ -66,8 +79,7 @@ theorem milliseconds_spec (whole : List Char) (tenthsMs : Nat) :
   have h := aux whole 0
   rw [Nat.min_eq_right (Nat.zero_le maxSeconds)] at h
   simp only [milliseconds, h, clampMillis, minMillis, maxMillis, TimeUnits.millisPerSecond,
-    roundNearest, tenthsPerMillisecond]
-  omega
+    roundNearest, tenthsPerMillisecond, round_seconds, cap_seconds]
 
 /-- Procps intervals are decimal seconds with either radix character. Validate the
 entire argument before rounding to milliseconds or allowing a command to run. -/
