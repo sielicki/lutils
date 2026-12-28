@@ -49,6 +49,22 @@ private def word (data : ByteArray) (start count : Nat) : Nat := Id.run do
       value := value + (data[start + i].toNat <<< (bitsPerByte * i))
   return value
 
+/-- The upper half of a two's-complement word encodes negative values.
+Subtract one full range to recover the signed integer before padding. -/
+def signedWord (bytes value : Nat) : Int :=
+  let modulus := UInt8.size ^ bytes
+  if 2 * value < modulus then Int.ofNat value
+  else Int.ofNat value - Int.ofNat modulus
+
+theorem signedWord_bounds (bytes value : Nat) (fits : value < UInt8.size ^ bytes) :
+    let modulus := Int.ofNat (UInt8.size ^ bytes)
+    -modulus ≤ 2 * signedWord bytes value ∧ 2 * signedWord bytes value < modulus := by
+  dsimp only [signedWord]
+  split <;> omega
+
+#guard [0, 127, 128, 255].map (signedWord 1) == [0, 127, -128, -1]
+#guard signedWord 2 0x8000 == -32768 && signedWord 8 0xffffffffffffffff == -1
+
 private def Field.cell (f : Field) (atByte : Nat) (data : ByteArray) (i : Nat) : String := Id.run do
   if f.bytes > 0 && i >= data.size then return TextApplet.spaces f.width
   let n := word data i f.bytes
@@ -57,9 +73,7 @@ private def Field.cell (f : Field) (atByte : Nat) (data : ByteArray) (i : Nat) :
     | .offset base => Dump.digits base 0 (atByte + i)
     | .unsigned base => Dump.digits base 0 n
     | .upperHex => (Dump.digits .hex 0 n).toUpper
-    | .signed =>
-      let modulus := UInt8.size ^ f.bytes
-      if 2 * n < modulus then toString n else "-" ++ toString (modulus - n)
+    | .signed => toString (signedWord f.bytes n)
     | .printable => String.singleton (Dump.printableChar n.toUInt8)
   if f.zero && raw.startsWith "-" then
     return "-" ++ padLeft (f.width - 1) '0' (raw.drop 1).copy
@@ -164,6 +178,8 @@ def custom (format : String) : Except String Display := do
   return { size, row := render fields }
 
 #guard (custom "1/1 \"%02x\"").toOption.any fun d => d.size == 1 && d.row 0 "a".toUTF8 == "61"
+#guard (custom "2/2 \"%06d \"").toOption.any fun d =>
+  d.row 0 (ByteArray.mk #[0xfe, 0xff, 0xff]) == "-00002 000255"
 #guard (custom "\"%04_ax \" 3/1 \"%02X \" \"\\n\"").toOption.any fun d =>
   d.row 15 (ByteArray.mk #[255, 10]) == "000f FF 0A   \n"
 #guard (custom "1/3 \"%x\"").toOption.isNone
