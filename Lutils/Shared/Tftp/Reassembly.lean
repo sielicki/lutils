@@ -21,6 +21,7 @@ theorem deliver_exact (cfg : Settings) (src : ByteArray) (i : Nat) :
     omega
   unfold deliver dataAt
   rw [decode_encode_data _ _ (Nat.le_trans fits cfg.block.property.2)]
+  rw [ByteArray.size_extract] at fits
   simp [Receiver.inspect, classify, Nat.not_lt_of_ge fits]
 
 /-- Receive the first n DATA packets, preserving failure at any position. -/
