@@ -1,5 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.LinuxProcess
+import Lutils.Shared.Octal
 import Lutils.Shared.TextApplet
 import Std.Data.HashMap
 
@@ -10,11 +12,15 @@ open Linux
 private def processLabel (row : ProcessRow) (showPid : Bool) : String := Id.run do
   let mut out := ""
   for b in row.name.toUTF8 do
-    let value := b.toNat
-    if value == 92 then out := out ++ "\\\\"
-    else if 32 ≤ value && value < 127 then out := out.push (Char.ofNat value)
-    else out := out ++ s!"\\{value / 64}{value / 8 % 8}{value % 8}"
+    if b == '\\'.toNat.toUInt8 then out := out ++ "\\\\"
+    else if Ascii.isPrintable b then out := out.push (Char.ofNat b.toNat)
+    else
+      let digits := String.ofList (Nat.toDigits Octal.radix b.toNat)
+      out := out.push '\\' ++ padLeft Octal.byteDigits '0' digits
   return if showPid then out ++ s!"({row.pid})" else out
+
+#guard processLabel ⟨7, "a\\b ~", "S", "1", "0", 0⟩ false == "a\\\\b ~"
+#guard processLabel ⟨42, "\t7\x7fé", "S", "1", "0", 0⟩ true == "\\0117\\177\\303\\251(42)"
 
 private structure ProcessBranch where
   row : ProcessRow
