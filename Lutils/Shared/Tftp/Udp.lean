@@ -26,9 +26,9 @@ private def untilDeadline (s : Socket) (deadline : Nat) :
   let now ← IO.monoMsNow
   if deadline ≤ now then return none
   let alarm ← (Selector.sleep (.ofNat (deadline - now))).block
-  let event : Std.Async (Option (ByteArray × Option SocketAddress)) :=
-    Selectable.one #[.case (s.recvSelector 65536) (fun msg => pure (some msg)),
-                     .case alarm (fun _ => pure none)]
+  let event := Selectable.one (α := Option (ByteArray × Option SocketAddress)) #[
+    .case (s.recvSelector 65536) (fun msg => pure (some msg)),
+    .case alarm (fun _ => pure none)]
   let some (bytes, some peer) ← event.block | return none
   return some (bytes, peer)
 
