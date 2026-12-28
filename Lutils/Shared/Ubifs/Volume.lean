@@ -4,6 +4,19 @@ import Lutils.Shared.Ubifs.Index
 namespace Lutils.Ubifs
 open Wire
 
+-- The superblock and two master copies precede the log. Linux ubifs-media.h
+-- gives separate minima for the following areas, all in logical eraseblocks.
+private def firstLogLeb := 1 + 2
+private def minLogLebs := 2
+private def minLptLebs := 2
+private def minOrphanLebs := 1
+private def dataHeads := 1
+private def minBudLebs := dataHeads + 2  -- Data, base and garbage collection heads.
+private def minMainLebs := minBudLebs + 6  -- Three index, GC, deletion and committed data.
+private def minLebBytes := 15 * 1024
+private def minFanout := 3
+private def defaultSaveCount := 256
+
 /-- Counts and sizes as stored in the superblock. journalHeads counts data
 heads only. Linux adds two internal heads to this number. -/
 structure Geometry where
@@ -20,27 +33,39 @@ structure Geometry where
   saveCount : Nat
   deriving BEq
 
-def Geometry.firstLpt (g : Geometry) := 3 + g.logLebs
+def Geometry.firstLpt (g : Geometry) := firstLogLeb + g.logLebs
 def Geometry.firstOrphan (g : Geometry) := g.firstLpt + g.lptLebs
 def Geometry.firstMain (g : Geometry) := g.firstOrphan + g.orphanLebs
 def Geometry.mainBytes (g : Geometry) := (g.lebCount - g.firstMain) * g.lebSize
 
-def Geometry.valid (g : Geometry) : Bool :=
-  8 ≤ g.minIO && (g.minIO &&& (g.minIO - 1)) == 0 &&
-  15 * 1024 ≤ g.lebSize && g.lebSize % g.minIO == 0 &&
-  g.logLebs ≥ 2 && g.lptLebs ≥ 2 && g.orphanLebs ≥ 1 &&
-  g.firstMain + 9 ≤ g.lebCount && g.lebCount ≤ g.maxLebCount &&
-  3 * g.lebSize ≤ g.maxBudBytes && g.maxBudBytes ≤ g.mainBytes &&
-  g.journalHeads == 1 && 3 ≤ g.fanout && g.fanout ≤ 65535 &&
-  28 + g.fanout * 20 ≤ g.lebSize &&
-  (g.saveCount ≤ 256 || g.firstMain + g.saveCount ≤ g.maxLebCount)
+/-- A LEB holds whole power-of-two I/O units large enough for node alignment. -/
+private def Geometry.validIO (g : Geometry) : Bool :=
+  Layout.nodeAlignment ≤ g.minIO && (g.minIO &&& (g.minIO - 1)) == 0 &&
+  minLebBytes ≤ g.lebSize && g.lebSize % g.minIO == 0
 
-def Geometry.inLog (g : Geometry) (n : Nat) : Bool := 3 ≤ n && n < g.firstLpt
+/-- Check the area counts before computing the space available for journal buds. -/
+private def Geometry.validAreas (g : Geometry) : Bool :=
+  g.logLebs ≥ minLogLebs && g.lptLebs ≥ minLptLebs && g.orphanLebs ≥ minOrphanLebs &&
+  g.firstMain + minMainLebs ≤ g.lebCount && g.lebCount ≤ g.maxLebCount
+
+/-- The basic fanout check uses the smallest branch width. Volume reads
+also check the extra space needed for authentication digests. -/
+private def Geometry.validFanout (g : Geometry) : Bool :=
+  minFanout ≤ g.fanout && g.fanout ≤ Layout.maxBranchCount &&
+  Layout.indexBytes g.fanout 0 ≤ g.lebSize
+
+def Geometry.valid (g : Geometry) : Bool :=
+  g.validIO && g.validAreas &&
+  minBudLebs * g.lebSize ≤ g.maxBudBytes && g.maxBudBytes ≤ g.mainBytes &&
+  g.journalHeads == dataHeads && g.validFanout &&
+  (g.saveCount ≤ defaultSaveCount || g.firstMain + g.saveCount ≤ g.maxLebCount)
+
+def Geometry.inLog (g : Geometry) (n : Nat) : Bool := firstLogLeb ≤ n && n < g.firstLpt
 def Geometry.inLpt (g : Geometry) (n : Nat) : Bool := g.firstLpt ≤ n && n < g.firstOrphan
 def Geometry.inMain (g : Geometry) (n : Nat) : Bool := g.firstMain ≤ n && n < g.lebCount
 
 def Geometry.contains (g : Geometry) (t : Target) : Bool :=
-  g.inMain t.address.leb && t.address.offset % 8 == 0 &&
+  g.inMain t.address.leb && t.address.offset % Layout.nodeAlignment == 0 &&
     t.address.offset + t.length ≤ g.lebSize
 
 /-- A target admitted in the main area neither aliases a metadata LEB nor
@@ -86,38 +111,81 @@ structure Superblock where
   masterHash : ByteArray
   deriving BEq
 
-def Superblock.authenticated (s : Superblock) : Bool := s.flags.testBit 5
-def Superblock.encrypted (s : Superblock) : Bool := s.flags.testBit 4
+-- Superblock feature bit positions in the on-flash flags word.
+private def bigLptBit := 1
+private def doubleHashBit := 3
+private def encryptionBit := 4
+private def authenticationBit := 5
+private def featureMask := 0x3e
+private def firstFormat := 4
+private def doubleHashFormat := 5
+private def readOnlyCompat := 0
+private def simpleKeyFormat := 0
+private def maxKeyHash := 1
+private def maxCompression := 3
+private def nanosPerSecond := 1000000000
+
+def Superblock.authenticated (s : Superblock) : Bool := s.flags.testBit authenticationBit
+def Superblock.encrypted (s : Superblock) : Bool := s.flags.testBit encryptionBit
+
+/-- Format 5 requires double hashing and introduced encrypted files. -/
+private def Superblock.validFlags (s : Superblock) : Bool :=
+  (s.flags &&& featureMask) == s.flags &&
+  (s.version != doubleHashFormat || s.flags.testBit doubleHashBit) &&
+  (s.version != firstFormat || !s.encrypted)
+
+/-- Both metadata nodes reserve three full hash or HMAC slots regardless of
+the selected digest algorithm. -/
+private def validDigestSlots (a b c : ByteArray) : Bool :=
+  a.size == Layout.maxDigestBytes && b.size == Layout.maxDigestBytes &&
+  c.size == Layout.maxDigestBytes
+
+private def readDigestSlot (b : ByteArray) (offset : Nat) : Result ByteArray :=
+  slice b offset Layout.maxDigestBytes
+
+-- Offsets are relative to the end of the common header. Derive the tail
+-- padding from the last slot so the reader and writer use the same extent.
+private def superBodyBytes := Layout.fixedSize .superblock - headerSize
+private def uuidBytes := 16
+private def uuidOffset := 84
+private def compatOffset := uuidOffset + uuidBytes
+private def hmacOffset := compatOffset + Width.bytes .u32
+private def wkmOffset := hmacOffset + Layout.maxDigestBytes
+private def algorithmOffset := wkmOffset + Layout.maxDigestBytes
+private def masterHashOffset := algorithmOffset + Width.bytes .u16
+private def superPaddingOffset := masterHashOffset + Layout.maxDigestBytes
+private def superPaddingBytes := superBodyBytes - superPaddingOffset
 
 def Superblock.check (s : Superblock) : Result Unit := do
-  if (s.version != 4 && s.version != 5) || s.roCompat != 0 then throw .version
-  if s.keyHash > 1 then throw .key
-  if s.flags > 0x3e || s.flags.testBit 0 || (s.version == 5 && !s.flags.testBit 3) ||
-      (s.version == 4 && s.encrypted) then throw .flags
+  if (s.version != firstFormat && s.version != doubleHashFormat) || s.roCompat != readOnlyCompat then
+    throw .version
+  if s.keyHash > maxKeyHash then throw .key
+  unless s.validFlags do throw .flags
   if !s.geometry.valid || s.reserveSize > s.geometry.mainBytes ||
-      s.timeGranularity == 0 || s.timeGranularity > 1000000000 then throw .geometry
-  if s.compression > 3 then throw .compression
-  if s.uuid.size != 16 || s.hmac.size != 64 || s.hmacWkm.size != 64 ||
-      s.masterHash.size != 64 then throw .length
+      s.timeGranularity == 0 || s.timeGranularity > nanosPerSecond then throw .geometry
+  if s.compression > maxCompression then throw .compression
+  if s.uuid.size != uuidBytes || !validDigestSlots s.hmac s.hmacWkm s.masterHash then throw .length
 
 def Superblock.encode (s : Superblock) : Result ByteArray := do
   s.check
-  fields [.ok (zeros 2), writeLE .u8 s.keyHash, writeLE .u8 0, writeLE .u32 s.flags,
+  fields [.ok (zeros 2), writeLE .u8 s.keyHash, writeLE .u8 simpleKeyFormat, writeLE .u32 s.flags,
     s.geometry.encode, writeLE .u32 s.version, writeLE .u16 s.compression, .ok (zeros 2),
     writeLE .u32 s.reserveUid, writeLE .u32 s.reserveGid, writeLE .u64 s.reserveSize,
     writeLE .u32 s.timeGranularity, .ok s.uuid, writeLE .u32 s.roCompat, .ok s.hmac,
-    .ok s.hmacWkm, writeLE .u16 s.hashAlgorithm, .ok s.masterHash, .ok (zeros 3774)]
+    .ok s.hmacWkm, writeLE .u16 s.hashAlgorithm, .ok s.masterHash, .ok (zeros superPaddingBytes)]
 
 def Superblock.decode (b : ByteArray) : Result Superblock := do
-  if b.size != 4072 then throw .length
+  if b.size != superBodyBytes then throw .length
   reserved b 0 2
-  if (← readLE b 3 .u8) != 0 then throw .key
+  if (← readLE b 3 .u8) != simpleKeyFormat then throw .key
   reserved b 62 2
-  reserved b 298 3774
+  reserved b superPaddingOffset superPaddingBytes
   let w (p : Nat) := readLE b p .u32
   let s : Superblock := ⟨← readLE b 2 .u8, ← w 4, ← Geometry.read b, ← w 56,
-    ← readLE b 60 .u16, ← w 64, ← w 68, ← readLE b 72 .u64, ← w 80, ← slice b 84 16,
-    ← w 100, ← slice b 104 64, ← slice b 168 64, ← readLE b 232 .u16, ← slice b 234 64⟩
+    ← readLE b 60 .u16, ← w 64, ← w 68, ← readLE b 72 .u64, ← w 80,
+    ← slice b uuidOffset uuidBytes, ← w compatOffset, ← readDigestSlot b hmacOffset,
+    ← readDigestSlot b wkmOffset, ← readLE b algorithmOffset .u16,
+    ← readDigestSlot b masterHashOffset⟩
   s.check
   return s
 
@@ -170,13 +238,25 @@ structure Master where
   hmac : ByteArray
   deriving BEq
 
+-- The inode and sequence watermarks are exclusive, as in Linux master.c.
+private def inodeWatermark := 0xffffff00
+private def sequenceWatermark := 0xffffffffff000000
+private def masterFlagMask := 0x07  -- Dirty, no orphans and recovery.
+
+private def masterBodyBytes := Layout.fixedSize .master - headerSize
+private def rootHashOffset := 144
+private def lptHashOffset := rootHashOffset + Layout.maxDigestBytes
+private def masterHmacOffset := lptHashOffset + Layout.maxDigestBytes
+private def masterPaddingOffset := masterHmacOffset + Layout.maxDigestBytes
+private def masterPaddingBytes := masterBodyBytes - masterPaddingOffset
+
 private def Master.check (m : Master) : Result Unit := do
-  if m.flags > 7 then throw .flags
-  if m.highestInum ≥ 0xffffff00 then throw .inode
+  if m.flags > masterFlagMask then throw .flags
+  if m.highestInum ≥ inodeWatermark then throw .inode
   unless Kind.index.validLength m.root.length do throw .length
-  if m.rootHash.size != 64 || m.lptHash.size != 64 || m.hmac.size != 64 then throw .length
+  unless validDigestSlots m.rootHash m.lptHash m.hmac do throw .length
   if [m.root.address.offset, m.indexHead.offset, m.indexSize, m.free, m.dirty, m.used,
-      m.dead, m.dark].any (fun n => n % 8 != 0) then throw .alignment
+      m.dead, m.dark].any (fun n => n % Layout.nodeAlignment != 0) then throw .alignment
 
 def Master.encode (m : Master) : Result ByteArray := do
   m.check
@@ -186,38 +266,53 @@ def Master.encode (m : Master) : Result ByteArray := do
     writeLE .u64 m.dead, writeLE .u64 m.dark, m.lptRoot.encode, m.lptHead.encode,
     m.lptTable.encode, m.lptSave.encode, writeLE .u32 m.scanLeb, writeLE .u32 m.emptyLebs,
     writeLE .u32 m.indexLebs, writeLE .u32 m.lebCount, .ok m.rootHash, .ok m.lptHash,
-    .ok m.hmac, .ok (zeros 152)]
+    .ok m.hmac, .ok (zeros masterPaddingBytes)]
 
 def Master.decode (b : ByteArray) : Result Master := do
-  if b.size != 488 then throw .length
-  reserved b 336 152
+  if b.size != masterBodyBytes then throw .length
+  reserved b masterPaddingOffset masterPaddingBytes
   let w (p : Nat) := readLE b p .u32
   let q (p : Nat) := readLE b p .u64
   let a := Address.readAt b
   let m : Master := ⟨← q 0, ← q 8, ← w 16, ← w 20, ← Target.readAt b 24, ← w 36,
     ← a 40, ← q 48, ← q 56, ← q 64, ← q 72, ← q 80, ← q 88, ← a 96, ← a 104, ← a 112,
-    ← a 120, ← w 128, ← w 132, ← w 136, ← w 140, ← slice b 144 64, ← slice b 208 64,
-    ← slice b 272 64⟩
+    ← a 120, ← w 128, ← w 132, ← w 136, ← w 140, ← readDigestSlot b rootHashOffset,
+    ← readDigestSlot b lptHashOffset, ← readDigestSlot b masterHmacOffset⟩
   m.check
   return m
+
+/-- A write head may sit at the end of a full LEB. A stored LPT object must
+start strictly inside its LEB. Only the big LPT model uses the save table. -/
+private def Master.validHeads (m : Master) (s : Superblock) : Bool :=
+  let g := s.geometry
+  let head (a : Address) := a.offset ≤ g.lebSize && a.offset % g.minIO == 0
+  let lpt (a : Address) := g.inLpt a.leb && a.offset < g.lebSize
+  g.inMain m.indexHead.leb && head m.indexHead && g.inLpt m.lptHead.leb &&
+    head m.lptHead && lpt m.lptRoot && lpt m.lptTable &&
+    (!s.flags.testBit bigLptBit || lpt m.lptSave)
+
+/-- The main area needs at least two occupied LEBs and one outside the
+index. Dead and dark space each draw from the free and dirty bytes. -/
+private def Master.validSpace (m : Master) (g : Geometry) : Bool :=
+  let main := g.lebCount - g.firstMain
+  let minOccupied := 2
+  let minOutsideIndex := 1
+  let reclaimable := m.free + m.dirty
+  m.emptyLebs + minOccupied ≤ main && m.indexLebs + minOutsideIndex ≤ main &&
+    m.indexSize < g.mainBytes && reclaimable + m.used ≤ g.mainBytes &&
+    m.dead + m.dark + m.used + m.indexSize ≤ g.mainBytes &&
+    m.dead ≤ reclaimable && m.dark ≤ reclaimable
 
 /-- Cross-check a decoded master against the same volume before resizing.
 LPT object sizes and the contents of the two master copies require more context. -/
 def Master.checkOn (m : Master) (s : Superblock) (sequence : Nat) : Result Unit := do
   let g := s.geometry
-  let main := g.lebCount - g.firstMain
-  if sequence ≥ 0xffffffffff000000 || m.commit ≥ sequence || m.lebCount != g.lebCount then
+  if sequence ≥ sequenceWatermark || m.commit ≥ sequence || m.lebCount != g.lebCount then
     throw .geometry
   if !g.inLog m.logLeb || !g.contains m.root || !g.inMain m.gcLeb || !g.inMain m.scanLeb then
     throw .reference
-  let validHead (a : Address) := a.offset ≤ g.lebSize && a.offset % g.minIO == 0
-  let validLpt (a : Address) := g.inLpt a.leb && a.offset < g.lebSize
-  if !g.inMain m.indexHead.leb || !validHead m.indexHead || !g.inLpt m.lptHead.leb ||
-      !validHead m.lptHead || !validLpt m.lptRoot || !validLpt m.lptTable ||
-      (s.flags.testBit 1 && !validLpt m.lptSave) then throw .reference
-  if m.emptyLebs + 2 > main || m.indexLebs + 1 > main || m.indexSize ≥ g.mainBytes ||
-      m.free + m.dirty + m.used > g.mainBytes || m.dead + m.dark + m.used + m.indexSize > g.mainBytes ||
-      m.dead > m.free + m.dirty || m.dark > m.free + m.dirty then throw .geometry
+  unless m.validHeads s do throw .reference
+  unless m.validSpace g do throw .geometry
 
 private def masterBody := ByteArray.mk #[
   64, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0,
