@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Echo utility implementation. -/
 import Lutils.Shared.Common
+import Lutils.Shared.Octal
 
 namespace Lutils
 
@@ -30,9 +31,8 @@ where
         | 'v' :: t => go t ('\x0b' :: acc)
         | '\\' :: t => go t ('\\' :: acc)
         | '0' :: t =>
-            let ds := t.takeWhile (fun c => '0' <= c && c <= '7') |>.take 3
-            let n := ds.foldl (fun a c => a * 8 + (c.toNat - '0'.toNat)) 0
-            go (t.drop ds.length) (Char.ofNat (n % 256) :: acc)
+            let (byte, consumed) := Octal.escapeByte t
+            go (t.drop consumed) (Char.ofNat byte.toNat :: acc)
         | 'x' :: t =>
             let ds := t.takeWhile (·.isHexDigit) |>.take 2
             if ds.isEmpty then
@@ -47,6 +47,9 @@ where
         | c :: t => go t (c :: '\\' :: acc)
     | c :: rest, acc => go rest (c :: acc)
   termination_by xs _ => xs.length
+
+#guard (expandEchoEscapes "\\01017".toList).text == "A7"
+#guard (expandEchoEscapes "\\0x".toList).text == "\x00x"
 
 private theorem echoGoNoSlash (xs acc : List Char) (h : '\\' ∉ xs) :
     expandEchoEscapes.go xs acc = ⟨String.ofList (acc.reverse ++ xs), false⟩ := by

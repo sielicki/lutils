@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.TabStops
 import Lutils.Shared.TextApplet
 
 namespace Lutils.Fmt
@@ -19,7 +20,7 @@ private structure Line where
   deriving Inhabited
 
 private def advance (column : Nat) (spaces : List Char) : Nat :=
-  spaces.foldl (fun col c => if c == '\t' then col + (8 - col % 8) else col + 1) column
+  spaces.foldl (fun col c => if c == '\t' then TabWidth.eight.next col else col + 1) column
 
 /-- The prefix may be indented. Its surrounding spaces specify minimum padding. -/
 private def content? (marker line : String) : Option Line := do
@@ -86,26 +87,49 @@ private structure Plan where
   cost : Nat
   deriving Inhabited
 
-private def distance (a b : Nat) : Nat := (a - b + (b - a)) ^ 2
+-- Leave a little slack so a good sentence break can beat a completely full line.
+private def preferredWidth (width : Nat) : Nat := width * 93 / 100
+
+private def squaredGap (a b : Nat) : Nat := (max a b - min a b) ^ 2
+
+-- Balance adjacent lines at half weight, but let the final line be short.
+private def suffixCost (length target totalWords : Nat) (suffix : Plan) : Nat :=
+  let imbalance := if suffix.stop < totalWords then squaredGap length suffix.length / 2 else 0
+  suffix.cost + squaredGap length target + imbalance
+
+#guard preferredWidth 75 == 69 && preferredWidth 100 == 93
+#guard suffixCost 10 12 8 ⟨7, 6, 1⟩ == 13 && suffixCost 10 12 8 ⟨8, 6, 1⟩ == 5
+
+-- Short isolated words are more conspicuous. Two extra columns temper the
+-- penalty for one-letter words. All weights are in squared columns.
+private def isolatedWordCost (weight : Nat) (word : Word) : Nat :=
+  weight ^ 2 / (word.text.length + 2)
+
+private def lineCost : Nat := 7 ^ 2
+private def sentenceDiscount : Nat := 5 ^ 2
+private def punctuationDiscount : Nat := 4 ^ 2
+private def firstWordWeight : Nat := 20
+private def lastWordWeight : Nat := 15
 
 /-- Score breaks in squared columns. Prefer sentence boundaries and avoid
 stranding a sentence's first or last word on a different line. -/
-private def breakCost (items : Array Word) (i : Nat) : Nat := Id.run do
+private def breakCost (items : Array Word) (i : Nat) : Nat :=
   let prev := items[i - 1]!
   let next := items[i]!
-  let mut cost := 49
-  if prev.sentence then cost := cost - 25
-  else if prev.text.toList.getLast?.any (fun c => isAsciiPunctuation c) then cost := cost - 16
-  else if i > 1 && items[i - 2]!.sentence then cost := cost + 400 / (prev.text.length + 2)
-  if i + 1 == items.size || next.sentence then cost := cost + 225 / (next.text.length + 2)
-  return cost
+  let cost :=
+    if prev.sentence then lineCost - sentenceDiscount
+    else if prev.text.toList.getLast?.any isAsciiPunctuation then lineCost - punctuationDiscount
+    else if i > 1 && items[i - 2]!.sentence then lineCost + isolatedWordCost firstWordWeight prev
+    else lineCost
+  if i + 1 == items.size || next.sentence then cost + isolatedWordCost lastWordWeight next
+  else cost
 where
-  isAsciiPunctuation (c : Char) := c.toNat < 128 && !c.isAlphanum
+  isAsciiPunctuation (c : Char) := c.utf8Size == 1 && !c.isAlphanum
 
 /-- Plan each suffix once, from the end. A single word always fits, even if
 it exceeds the width. Leave the final line free to be short. -/
 private def plan (width first other : Nat) (items : Array Word) : Array Plan := Id.run do
-  let target := width * 93 / 100
+  let target := preferredWidth width
   let mut plans := Array.replicate items.size (Plan.mk 0 0 0)
   let mut remaining := 0
   for n in [:items.size] do
@@ -122,21 +146,69 @@ private def plan (width first other : Nat) (items : Array Word) : Array Plan := 
       col := col + word.text.length
       if j > i && col > width then break
       let stop := j + 1
-      let mut cost := 0
-      if let some suffix := plans[stop]? then
-        cost := suffix.cost + distance col target
-        if suffix.stop < items.size then cost := cost + distance col suffix.length / 2
+      let cost := match plans[stop]? with
+        | some suffix => suffixCost col target items.size suffix
+        | none => 0
       if best.stop == 0 || cost < best.cost then best := ⟨stop, col, cost⟩
       col := col + word.gap
     plans := plans.set! i { best with cost := best.cost + cost }
   return plans
 
+private def stopAtOrBefore (target : Nat) : Nat :=
+  target / TabWidth.eight.value * TabWidth.eight.value
+
+/-- Each crossed boundary takes one tab, including a partial first interval. -/
+private def stopsCrossed (column target : Nat) : Nat :=
+  target / TabWidth.eight.value - column / TabWidth.eight.value
+
+-- Keep a single space before a stop when tabbing would save no characters.
 private def padding (tabs : Bool) (column count : Nat) : String :=
-  let stop := (column + count) / 8 * 8
-  if tabs && column + 1 < stop then
-    String.ofList (List.replicate (stop / 8 - column / 8) '\t') ++
-      TextApplet.spaces (column + count - stop)
+  let target := column + count
+  let stop := stopAtOrBefore target
+  if tabs ∧ column + 1 < stop then
+    String.ofList (List.replicate (stopsCrossed column target) '\t') ++
+      TextApplet.spaces (target - stop)
   else TextApplet.spaces count
+
+private theorem advance_spaces (column n : Nat) :
+    advance column (List.replicate n ' ') = column + n := by
+  have step (c : Nat) (rest : List Char) :
+      advance c (' ' :: rest) = advance (c + 1) rest := by rfl
+  induction n generalizing column with
+  | zero => rfl
+  | succ n ih => rw [List.replicate_succ, step, ih]; omega
+
+private theorem advance_tabs (column n : Nat) :
+    advance column (List.replicate (n + 1) '\t') = (column / 8 + (n + 1)) * 8 := by
+  have step (c : Nat) (rest : List Char) :
+      advance c ('\t' :: rest) = advance ((c / 8 + 1) * 8) rest := by
+    have nextStop : TabWidth.eight.next c = (c / 8 + 1) * 8 :=
+      (TabWidth.eight.next_eq_mul c).trans (Nat.mul_comm _ _)
+    change advance (TabWidth.eight.next c) rest = _
+    rw [nextStop]
+  induction n generalizing column with
+  | zero => exact step column []
+  | succ n ih => rw [List.replicate_succ, step, ih]; omega
+
+/-- Tab compression preserves the exact indentation from any starting column. -/
+private theorem padding_exact (tabs : Bool) (column count : Nat) :
+    advance column (padding tabs column count).toList = column + count := by
+  have append (c : Nat) (xs ys : List Char) :
+      advance c (xs ++ ys) = advance (advance c xs) ys := by simp [advance]
+  simp only [padding]
+  split
+  next useTabs =>
+    have before : column + 1 < (column + count) / 8 * 8 := useTabs.2
+    simp only [TextApplet.spaces, String.toList_append, String.toList_ofList,
+      append, advance_spaces, stopsCrossed, stopAtOrBefore, TabWidth.eight]
+    cases h : (column + count) / 8 - column / 8 with
+    | zero => omega
+    | succ n => rw [advance_tabs]; omega
+  next => simp [TextApplet.spaces, advance_spaces]
+
+#guard padding true 7 1 == " " && padding true 6 2 == "\t"
+#guard padding true 7 10 == "\t\t " && padding true 8 8 == "\t"
+#guard padding false 6 2 == "  " && padding true 8 0 == ""
 
 private def flush (opts : Options) (tabs : Bool) (width previous : Nat) (lines : Array Line)
     (output : String) : String × Nat := Id.run do

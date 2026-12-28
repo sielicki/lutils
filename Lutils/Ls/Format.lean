@@ -2,6 +2,7 @@
 import Lutils.Ls.Options
 import Lutils.Find.Listing
 import Lutils.Shared.PathQuote
+import Lutils.Shared.RoundUp
 import Lutils.Shared.TimeUnits
 import Lutils.Shared.VersionOrder
 
@@ -42,6 +43,16 @@ theorem columnCount_eq_entries {entryCount maxLen width : Nat}
     columnCount entryCount maxLen width = entryCount := by
   exact Nat.min_eq_left h
 
+/-- Fill columns downward, skipping one full column for each step to the right. -/
+private def columnIndex (rows col row : Nat) : Nat := col * rows + row
+
+/-- Looking one column ahead also detects the right edge of a full row. -/
+private theorem columnIndex_past_end (entries cols row : Nat) (positive : 0 < cols) :
+    entries ≤ columnIndex (ceilDiv entries cols) cols row := by
+  unfold columnIndex
+  rw [Nat.mul_comm cols]
+  exact Nat.le_trans (ceilDiv_bounds entries positive).1 (Nat.le_add_right _ _)
+
 /-- Format entries in columns fitting `width`, GNU-style down-columns order. -/
 def formatColumns (names : List String) (width : Nat) : String := Id.run do
   if names.isEmpty then
@@ -52,20 +63,25 @@ def formatColumns (names : List String) (width : Nat) : String := Id.run do
   let cols := columnCount entryCount maxLen width
   if cols <= 1 then
     return unlinesOf names true
-  let rows := (entryCount + cols - 1) / cols
+  let rows := ceilDiv entryCount cols
   let arr := names.toArray
   let mut linesRev : List String := []
   for r in List.range rows do
     let mut cellsRev : List String := []
     for c in List.range cols do
-      let idx := c * rows + r
+      let idx := columnIndex rows c r
       if h : idx < arr.size then
         let cell := arr[idx]
-        cellsRev := (
-          if c + 1 == cols || (c + 1) * rows + r >= arr.size then cell
-          else cell ++ String.ofList (List.replicate (colWidth - cell.length) ' ')) :: cellsRev
+        -- A short final column leaves some rows with no following cell.
+        let padded := if columnIndex rows (c + 1) r < arr.size then
+          cell ++ TextApplet.spaces (colWidth - cell.length)
+        else cell
+        cellsRev := padded :: cellsRev
     linesRev := String.join cellsRev.reverse :: linesRev
   return unlinesOf linesRev.reverse true
+
+#guard formatColumns ["a", "b", "c", "d", "e"] 9 == "a  c  e\nb  d\n"
+#guard formatColumns ["a", "b", "c", "d"] 6 == "a  c\nb  d\n"
 
 /-- A mode from stat or lstat already encodes whether this is a link or its target. -/
 def classifySuffix (style : LsIndicator) (mode : Nat) : String :=

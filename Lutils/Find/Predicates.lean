@@ -1,10 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.FileStat
 import Lutils.Shared.Filesystem
 import Lutils.Shared.Glob
 import Lutils.Shared.LocalTime
 import Lutils.Shared.Path
+import Lutils.Shared.PermissionBits
 import Lutils.Shared.Regex
+import Lutils.Shared.RoundUp
 import Lutils.Shared.TimeUnits
 import Lutils.Shared.UnixTime
 
@@ -105,18 +108,24 @@ def sizeMatches (order : Ordering) (scale limit : Nat) : Nat → Bool :=
 
 /-- Byte thresholds implement all three comparisons on the rounded-up unit count. -/
 theorem sizeMatches_iff (order : Ordering) (scale amount bytes : Nat) (pos : 0 < scale) :
-    let blocks := (bytes + scale - 1) / scale
+    let blocks := ceilDiv bytes scale
     sizeMatches order scale (amount * scale) bytes = true ↔
       match order with
       | .lt => blocks < amount
       | .eq => blocks = amount
       | .gt => blocks > amount := by
-  have lower : (bytes + scale - 1) / scale < amount ↔
-      bytes + scale - 1 < amount * scale := Nat.div_lt_iff_lt_mul pos
-  have upper : (bytes + scale - 1) / scale < amount + 1 ↔
-      bytes + scale - 1 < (amount + 1) * scale := Nat.div_lt_iff_lt_mul pos
-  rw [Nat.add_mul, Nat.one_mul] at upper
+  have lower : ceilDiv bytes scale < amount ↔ bytes + scale ≤ amount * scale := by
+    cases amount with
+    | zero => rw [Nat.zero_mul]; omega
+    | succ n =>
+      have bound := ceilDiv_lt_succ_iff bytes n pos
+      rw [Nat.succ_mul]
+      omega
+  have upper := ceilDiv_lt_succ_iff bytes amount pos
   cases order <;> simp only [sizeMatches, decide_eq_true_eq] <;> omega
+
+-- The `w` suffix counts two-byte words regardless of the host's register size.
+private def wordBytes : Nat := 2
 
 def parseSize (raw : String) : Except String (Nat → Bool) := do
   let (order, digits) : Ordering × List Char := match raw.toList with
@@ -126,12 +135,12 @@ def parseSize (raw : String) : Except String (Nat → Bool) := do
   let (number, suffix) := digits.span Char.isDigit
   let some amount := (String.ofList number).toNat? | throw "expected a size"
   let scale ← match suffix with
-    | [] | ['b'] => pure 512
+    | [] | ['b'] => pure ByteUnits.blockBytes
     | ['c'] => pure 1
-    | ['w'] => pure 2
-    | ['k'] => pure 1024
-    | ['M'] => pure 1048576
-    | ['G'] => pure 1073741824
+    | ['w'] => pure wordBytes
+    | ['k'] => pure ByteUnits.bytesPerKiB
+    | ['M'] => pure ByteUnits.bytesPerMiB
+    | ['G'] => pure ByteUnits.bytesPerGiB
     | _ => throw "unknown size unit"
   return sizeMatches order scale (amount * scale)
 
@@ -148,39 +157,63 @@ def sizeTest (raw : String) : IO Test := do
   let test ← IO.ofExcept (parseSize raw)
   return fun e => pure (test e.md.byteSize.toNat)
 
-def accessTest (op : String) : Test := fun e =>
-  accessible e.path.toString (if op == "-readable" then 4 else if op == "-writable" then 2 else 1)
+/-- The POSIX access flags select a check on the calling process. -/
+private def accessFlag : String → UInt8
+  | "-readable" => 4  -- R_OK
+  | "-writable" => 2  -- W_OK
+  | _ => 1            -- X_OK
 
-def permTest (raw : String) : IO Test := do
-  let allBits := raw.startsWith "-"
-  let anyBit := raw.startsWith "/"
-  let mode := if allBits || anyBit then (raw.drop 1).copy else raw
-  if mode.isEmpty then throw (IO.userError "missing mode")
-  let mut mask := 0
+def accessTest (op : String) : Test := fun e =>
+  accessible e.path.toString (accessFlag op)
+
+/-- Copy a single rwx triplet to each requested class. An omitted class
+selects everyone, just like an explicit `a`. -/
+private def classPermissions (who : String) (bits : Nat) : Nat :=
+  let allClasses := who.isEmpty || who.contains 'a'
+  let user := if allClasses || who.contains 'u' then bits <<< Mode.userShift else 0
+  let group := if allClasses || who.contains 'g' then bits <<< Mode.groupShift else 0
+  let other := if allClasses || who.contains 'o' then bits else 0
+  user ||| group ||| other
+
+private def permissionMask (mode : String) : Except String Nat := do
+  if mode.isEmpty then throw "missing mode"
   if let [who, permissions] := mode.splitOn "=" then
     unless who.toList.all (fun c => "augo".toList.contains c) do
-      throw (IO.userError "invalid permission class")
-    let mut bits := 0
+      throw "invalid permission class"
+    let mut bits : Nat := 0
     for c in permissions.toList do
       match c with
-      | 'r' => bits := bits ||| 4
-      | 'w' => bits := bits ||| 2
-      | 'x' => bits := bits ||| 1
-      | _ => throw (IO.userError "expected r, w or x")
-    let allClasses := who.isEmpty || who.contains 'a'
-    if allClasses || who.contains 'u' then mask := mask + 64 * bits
-    if allClasses || who.contains 'g' then mask := mask + 8 * bits
-    if allClasses || who.contains 'o' then mask := mask + bits
-  else
-    for c in mode.toList do
-      if c < '0' || c > '7' then throw (IO.userError "expected octal mode")
-      mask := 8 * mask + (c.toNat - '0'.toNat)
-      if mask > 4095 then throw (IO.userError "invalid mode")
+      | 'r' => bits := bits ||| (1 <<< Mode.readBit)
+      | 'w' => bits := bits ||| (1 <<< Mode.writeBit)
+      | 'x' => bits := bits ||| (1 <<< Mode.executeBit)
+      | _ => throw "expected r, w or x"
+    return classPermissions who bits
+  let mut mask := 0
+  for c in mode.toList do
+    if c < '0' || c > '7' then throw "expected octal mode"
+    mask := 8 * mask + (c.toNat - '0'.toNat)
+    if mask > Mode.permissionMask then throw "invalid mode"
+  return mask
+
+private def parsePerm (raw : String) : Except String (Nat → Bool) := do
+  let allBits := raw.startsWith "-"
+  let anyBit := raw.startsWith "/"
+  let mask ← permissionMask (if allBits || anyBit then (raw.drop 1).copy else raw)
+  if allBits then return fun bits => (bits &&& mask) == mask
+  if anyBit then return fun bits => mask == 0 || (bits &&& mask) != 0
+  return fun bits => bits == mask
+
+#guard (permissionMask "ug=rx").toOption == some 0o550
+#guard (permissionMask "=w").toOption == some 0o222
+#guard (permissionMask "7777").toOption == some 4095 && (permissionMask "10000").toOption.isNone
+#guard ((parsePerm "-u=rw").toOption.map fun p => [0o644, 0o444].map p) == some [true, false]
+#guard ((parsePerm "/0").toOption.map fun p => [0, 0o755].map p) == some [true, true]
+#guard (parsePerm "/").toOption.isNone
+
+def permTest (raw : String) : IO Test := do
+  let test ← IO.ofExcept (parsePerm raw)
   return fun e => do
-    let bits := (← e.stat).permissions
-    if allBits then return (bits &&& mask) == mask
-    if anyBit then return mask == 0 || (bits &&& mask) != 0
-    return bits == mask
+    return test (← e.stat).permissions
 
 def newerTest (raw : String) (follow : Bool) : IO Test := do
   let ref : FilePath := raw
