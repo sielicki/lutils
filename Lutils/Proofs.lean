@@ -11,6 +11,7 @@ import Lutils.Shared.Acl.Entries
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
 import Lutils.Shared.Dhcp.Build
+import Lutils.Shared.Dhcp.Client
 import Lutils.Shared.Dhcp.Field
 import Lutils.Shared.Dhcp.Lease
 import Lutils.Shared.Dhcp.Message
@@ -55,6 +56,12 @@ open scoped Lutils
   Lutils.Dhcp.Message.wire_bounds, Lutils.Dhcp.Message.server_iff
 #guard_proofs Lutils.Dhcp.emit_lookup, Lutils.Dhcp.sending_size, Lutils.Dhcp.sending_preserves,
   Lutils.Dhcp.relay_first, Lutils.Dhcp.nak_broadcast, Lutils.Dhcp.configured_unicast
+#guard_proofs Lutils.Dhcp.Attempt.request_xid, Lutils.Dhcp.Attempt.extension_fields,
+  Lutils.Dhcp.Attempt.renewal_server, Lutils.Dhcp.State.current_iff, Lutils.Dhcp.State.no_expired,
+  Lutils.Dhcp.State.expire_bound, Lutils.Dhcp.State.expire_pending, Lutils.Dhcp.State.rebind_due,
+  Lutils.Dhcp.State.malformed, Lutils.Dhcp.State.wrong_xid, Lutils.Dhcp.State.wrong_client,
+  Lutils.Dhcp.State.wrong_hardware, Lutils.Dhcp.State.bound_ignores, Lutils.Dhcp.State.conflict_wait,
+  Lutils.Dhcp.State.waiting_quiet, Lutils.Dhcp.State.release_forgets
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
