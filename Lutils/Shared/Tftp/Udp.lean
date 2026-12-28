@@ -91,7 +91,7 @@ def sendFile (s : Socket) (peer : SocketAddress) (config : Settings) (source : B
     IO Unit := do
   for i in [:packetCount config.block source.size] do
     let packet := dataAt config.block source i
-    discard <| exchange s peer packet config.timeout (acknowledge (serial (i + 1)))
+    discard <| exchange s peer packet config.timeout (acknowledge (nextDataNumber i))
 
 /-- Wait briefly for retransmission of a final packet whose ACK was lost.
 Never repeat the filesystem operation. -/
