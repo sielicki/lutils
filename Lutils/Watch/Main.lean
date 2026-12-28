@@ -10,7 +10,7 @@ open Linux
 namespace Watch
 
 -- Procps clamps delays to a tenth of a second through 31 days.
-def maxSeconds : Nat := 31 * TimeUnits.secondsPerDay
+def maxSeconds : Nat := TimeUnits.secondsPerDay * 31
 def minMillis : Nat := 100
 def maxMillis : Nat := maxSeconds * TimeUnits.millisPerSecond
 
@@ -62,11 +62,8 @@ private theorem cap_seconds (limit s frac : Nat) :
       min (limit * 1000) (s * 1000 + frac) := by
   omega
 
-/-- Capping each prefix gives the same result as reading the full decimal number
-of tenths of a millisecond, rounding once, then applying the two limits. -/
-theorem milliseconds_spec (whole : List Char) (tenthsMs : Nat) :
-    (milliseconds whole tenthsMs).val = max 100 (min (maxSeconds * 1000)
-      ((whole.foldl appendDigit 0 * 10000 + tenthsMs + 5) / 10)) := by
+private theorem bounded_seconds (whole : List Char) :
+    whole.foldl boundedDigit 0 = min maxSeconds (whole.foldl appendDigit 0) := by
   have aux (digits : List Char) (n : Nat) :
       digits.foldl boundedDigit (min maxSeconds n) = min maxSeconds (digits.foldl appendDigit n) := by
     induction digits generalizing n with
@@ -76,10 +73,16 @@ theorem milliseconds_spec (whole : List Char) (tenthsMs : Nat) :
         unfold boundedDigit appendDigit
         omega
       rw [List.foldl_cons, step, ih, List.foldl_cons]
-  have h := aux whole 0
-  rw [Nat.min_eq_right (Nat.zero_le maxSeconds)] at h
-  simp only [milliseconds, h, clampMillis, minMillis, maxMillis, TimeUnits.millisPerSecond,
-    roundNearest, tenthsPerMillisecond, round_seconds, cap_seconds]
+  simpa only [Nat.min_eq_right (Nat.zero_le maxSeconds)] using aux whole 0
+
+/-- Capping each prefix gives the same result as reading the full decimal number
+of tenths of a millisecond, rounding once, then applying the two limits. -/
+theorem milliseconds_spec (whole : List Char) (tenthsMs : Nat) :
+    (milliseconds whole tenthsMs).val = max 100 (min (maxSeconds * 1000)
+      ((whole.foldl appendDigit 0 * 10000 + tenthsMs + 5) / 10)) := by
+  change max 100 (min (maxSeconds * 1000)
+    (whole.foldl boundedDigit 0 * 1000 + (tenthsMs + 5) / 10)) = _
+  rw [bounded_seconds, cap_seconds, round_seconds]
 
 /-- Procps intervals are decimal seconds with either radix character. Validate the
 entire argument before rounding to milliseconds or allowing a command to run. -/
