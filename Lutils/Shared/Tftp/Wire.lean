@@ -100,22 +100,23 @@ private def pairs (opts : Fields) : List UInt8 :=
   opts.flatMap fun (k, v) => field k ++ field v
 
 -- RFC 1350 and RFC 2347 opcodes all have a zero high byte. Share the
--- low bytes between encoding and pattern matching on incoming packets.
-@[match_pattern] private abbrev Opcode.rrq : UInt8 := 1
-@[match_pattern] private abbrev Opcode.wrq : UInt8 := 2
-@[match_pattern] private abbrev Opcode.data : UInt8 := 3
-@[match_pattern] private abbrev Opcode.ack : UInt8 := 4
-@[match_pattern] private abbrev Opcode.error : UInt8 := 5
-@[match_pattern] private abbrev Opcode.oack : UInt8 := 6
+-- low bytes between encoding and decoding. Local notation keeps the raw
+-- byte literals in patterns so the wire proofs can reduce each match.
+local notation "rrqOpcode" => 1
+local notation "wrqOpcode" => 2
+local notation "dataOpcode" => 3
+local notation "ackOpcode" => 4
+local notation "errorOpcode" => 5
+local notation "oackOpcode" => 6
 
 def Packet.encodeList : Packet → List UInt8
   | .request r =>
-    let op := if r.direction == .read then Opcode.rrq else Opcode.wrq
+    let op : UInt8 := if r.direction == .read then rrqOpcode else wrqOpcode
     [0, op] ++ field r.filename ++ field r.mode.name ++ pairs r.options
-  | .data n bytes => 0 :: Opcode.data :: high n :: low n :: bytes.data.toList
-  | .ack n => [0, Opcode.ack, high n, low n]
-  | .error code msg => 0 :: Opcode.error :: high code :: low code :: field msg
-  | .oack opts => 0 :: Opcode.oack :: pairs opts
+  | .data n bytes => 0 :: dataOpcode :: high n :: low n :: bytes.data.toList
+  | .ack n => [0, ackOpcode, high n, low n]
+  | .error code msg => 0 :: errorOpcode :: high code :: low code :: field msg
+  | .oack opts => 0 :: oackOpcode :: pairs opts
 
 def Packet.encode (p : Packet) : ByteArray := ⟨p.encodeList.toArray⟩
 
@@ -149,16 +150,16 @@ private def request (dir : Direction) (bytes : List UInt8) : Except Fault Packet
   return .request ⟨dir, name, mode, ← options rest⟩
 
 def decodeList : List UInt8 → Except Fault Packet
-  | 0 :: Opcode.rrq :: xs => request .read xs
-  | 0 :: Opcode.wrq :: xs => request .write xs
-  | 0 :: Opcode.data :: a :: b :: xs =>
+  | 0 :: rrqOpcode :: xs => request .read xs
+  | 0 :: wrqOpcode :: xs => request .write xs
+  | 0 :: dataOpcode :: a :: b :: xs =>
     if xs.length ≤ maxBlockBytes then .ok (.data (word a b) ⟨xs.toArray⟩) else .error .illegal
-  | [0, Opcode.ack, a, b] => .ok (.ack (word a b))
-  | 0 :: Opcode.error :: a :: b :: xs => do
+  | [0, ackOpcode, a, b] => .ok (.ack (word a b))
+  | 0 :: errorOpcode :: a :: b :: xs => do
     let [msg] ← fields xs | throw .illegal
     unless msg.isEmpty || validField msg do throw .illegal
     return .error (word a b) msg
-  | 0 :: Opcode.oack :: xs => do
+  | 0 :: oackOpcode :: xs => do
     let opts ← options (← fields xs)
     if opts.isEmpty then throw .negotiation
     return .oack opts
@@ -167,15 +168,15 @@ def decodeList : List UInt8 → Except Fault Packet
 def decode (bytes : ByteArray) : Except Fault Packet := decodeList bytes.data.toList
 
 theorem decode_encode_ack (n : Word) : decode (Packet.ack n).encode = .ok (.ack n) := by
-  simp [decode, Packet.encode, Packet.encodeList, decodeList, Opcode.ack, word_roundtrip]
+  simp [decode, Packet.encode, Packet.encodeList, decodeList, word_roundtrip]
 
 theorem decode_encode_data (n : Word) (bytes : ByteArray) (h : bytes.size ≤ 65464) :
     decode (Packet.data n bytes).encode = .ok (.data n bytes) := by
-  simp [decode, Packet.encode, Packet.encodeList, decodeList, Opcode.data, word_roundtrip, maxBlockBytes, h]
+  simp [decode, Packet.encode, Packet.encodeList, decodeList, word_roundtrip, maxBlockBytes, h]
 
 theorem ack_exact_length (n : Word) (extra : UInt8) (more : List UInt8) :
     decodeList ((Packet.ack n).encodeList ++ extra :: more) = .error .illegal := by
-  simp [Packet.encodeList, decodeList, Opcode.ack]
+  simp [Packet.encodeList, decodeList]
 
 #guard validField " ~" && !validField "\x1f" && !validField "\x7f"
 -- The opcode, "octet" and two NULs add nine bytes to the filename.
