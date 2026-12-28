@@ -115,10 +115,12 @@ def Transmission.build (t : Transmission) (c : Client) (secs : UInt16 := 0) : Op
         rw [List.length_append, List.length_replicate]
         change n + (16 - n) = 16
         omega⟩
-    let h : Header := { op := 1, htype := c.htype, hlen := UInt8.ofNat n, xid := t.xid,
+    let h : Header := {
+      op := 1, htype := c.htype, hlen := UInt8.ofNat n, xid := t.xid,
       secs := if final then 0 else secs, ciaddr := t.source, chaddr,
       flags := if c.broadcast && !final && t.source == .zero then 0x8000 else 0 }
-    Message.build h { kind := t.kind, requested := t.requested, server := t.server,
+    Message.build h {
+      kind := t.kind, requested := t.requested, server := t.server,
       clientId := c.id, requestList := if final then none else c.requestList }
   else none
 

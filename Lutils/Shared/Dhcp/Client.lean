@@ -264,8 +264,8 @@ def probeResult (s : State) (now : Nat) (xid : UInt32) (conflict : Bool) : Trans
   | .probing l =>
     if l.schedule.phase now = .expired then (.init, .quiet)
     else if conflict then
-      (.waiting (now + 10000), .send { kind := .decline, xid, requested := some l.ip,
-        server := some l.server })
+      (.waiting (now + 10000), .send {
+        kind := .decline, xid, requested := some l.ip, server := some l.server })
     else (.bound l, .install l)
   | _ => (s, .quiet)
 
@@ -302,7 +302,8 @@ private def server : IPv4 := ⟨192, 0, 2, 1⟩
 private def other : IPv4 := ⟨192, 0, 2, 2⟩
 
 private def reply (kind : Kind) (xid : UInt32) (source : IPv4) (ciaddr : IPv4 := .zero) : Option Message :=
-  Message.build { op := 2, xid, htype := 1, hlen := 6, ciaddr,
+  Message.build {
+    op := 2, xid, htype := 1, hlen := 6, ciaddr,
     yiaddr := if kind == .nak then .zero else ip,
     chaddr := ⟨[2, 0, 94, 10, 0, 1] ++ List.replicate 10 0, by decide⟩ }
     { kind, server := some source, clientId := client.id,

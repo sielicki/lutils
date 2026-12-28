@@ -165,7 +165,8 @@ def Parameters.parse (xs : List Fragment) : Option Parameters := do
   let clientId ← optionalValue (atLeast 2) (lookup 61 xs)
   let tftp ← optionalValue (atLeast 1) (lookup 66 xs)
   let bootfile ← optionalValue (atLeast 1) (lookup 67 xs)
-  return { kind, subnet, routers, dns, host, domain, broadcast, ntp, requested, duration,
+  return {
+    kind := kind, subnet, routers, dns, host, domain, broadcast, ntp, requested, duration,
     server, requestList, message, maximum, t1, t2, vendorClass, clientId, tftp, bootfile }
 
 private def fromOptions (bs : Bytes) : Option Parameters := do
