@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Cut utility implementation (subset: single-byte delimiters; `-n` accepted
 and ignored). -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.Common
 import Lutils.Shared.Locale
 
@@ -143,6 +144,18 @@ private theorem skipChars_bounds (record : ByteArray) (start count : Nat) (h : s
       exact ⟨Nat.le_trans (Nat.le_add_right _ _) (ih _ valid).1, (ih _ valid).2⟩
     next => exact ⟨Nat.le_refl _, h⟩
 
+/-- The input cursor has consumed positions through `covered`. Skip only
+the positions strictly between that cursor and the next selected range. -/
+private def gapBeforeRange (covered first : Nat) : Nat := first - 1 - covered
+
+private def inclusiveWidth (first last : Nat) : Nat := last + 1 - first
+
+private theorem rangeAdvance (covered first last : Nat)
+    (next : covered < first) (ordered : first ≤ last) :
+    covered + gapBeforeRange covered first + inclusiveWidth first last = last := by
+  unfold gapBeforeRange inclusiveWidth
+  omega
+
 private def cutPositions (ranges : List CutRange) (chars : Bool) (joiner record : ByteArray) :
     ByteArray := Id.run do
   let skip (pos count : Nat) :=
@@ -151,10 +164,10 @@ private def cutPositions (ranges : List CutRange) (chars : Bool) (joiner record 
   let mut offset := 0
   let mut covered := 0
   for (lo, hi) in ranges do
-    let first := skip offset (lo - 1 - covered)
+    let first := skip offset (gapBeforeRange covered lo)
     if first ≥ record.size then break
     let stop := match hi with
-      | some last => skip first (last + 1 - lo)
+      | some last => skip first (inclusiveWidth lo last)
       | none => record.size
     if !out.isEmpty then out := out ++ joiner
     out := record.copySlice first out out.size (stop - first) false
@@ -174,10 +187,23 @@ private def splitBytesOn (data : ByteArray) (delim : UInt8) : List ByteArray := 
       current := current.push byte
   return (current :: parts).reverse
 
+/-- Empty delimiter arguments designate a NUL byte on both input and output. -/
+private def cutDelimiterBytes (value : String) : ByteArray :=
+  if value.isEmpty then ByteArray.mk #[Ascii.Control.nul.byte] else value.toUTF8
+
+/-- Only the input delimiter must be exactly one byte. -/
+private def cutInputDelimiter? (value : String) : Option UInt8 :=
+  let bytes := cutDelimiterBytes value
+  if h : bytes.size = 1 then some bytes[0]'(by omega) else none
+
+#guard cutInputDelimiter? "" == some 0 && cutInputDelimiter? ":" == some 58
+#guard (cutInputDelimiter? "é").isNone && (cutInputDelimiter? "::").isNone
+#guard cutDelimiterBytes "" == ByteArray.mk #[0] && cutDelimiterBytes "é" == "é".toUTF8
+
 private structure CutOptions where
   mode : Option CutMode := none
   ranges : List CutRange := []
-  delimiter : UInt8 := 9
+  delimiter : UInt8 := Ascii.Control.ht.byte
   outputDelimiter : Option ByteArray := none
   onlyDelimited : Bool := false
   complement : Bool := false
@@ -204,7 +230,7 @@ private def processRecord (opts : CutOptions) : ByteArray → Option ByteArray :
 /-- Hold only the unfinished record between reads. A final nonempty fragment
 receives the same terminator as a record read in full. -/
 private def cutStream (opts : CutOptions) : ByteStreamTransducer ByteArray Unit :=
-  let delim : UInt8 := if opts.zero then 0 else 10
+  let delim := if opts.zero then Ascii.Control.nul.byte else Ascii.Control.lf.byte
   let render := processRecord opts
   let emit (out line : ByteArray) := match render line with
     | some bytes => (out ++ bytes).push delim
@@ -229,6 +255,10 @@ private def cutStream (opts : CutOptions) : ByteStreamTransducer ByteArray Unit 
 #guard processRecord
   { mode := some .fields, ranges := [(4, none), (2, some 3)], outputDelimiter := some "|".toUTF8 }
   "a\t\tc\t".toUTF8 == some "|c|".toUTF8
+#guard
+  let stream := cutStream { mode := some .bytes, ranges := [(2, some 2)], zero := true }
+  let (pending, out) := stream.step stream.initial (ByteArray.mk #[97, 10, 0, 98, 99])
+  out == ByteArray.mk #[10, 0] && (stream.finish pending).1 == ByteArray.mk #[99, 0]
 
 #guard (parseCutList false "6-,3-4,1-3,2,5").toOption.bind (fun ranges =>
   processRecord { mode := some .bytes, ranges, outputDelimiter := some "::".toUTF8 }
@@ -302,10 +332,8 @@ def runCut : Applet := fun prog args => do
           | none => return exitFail
           | some v =>
               if value.isNone then i := i + 1
-              if v.isEmpty then
-                opts := { opts with delimiter := 0 }
-              else if v.toList.length == 1 && v.toUTF8.size == 1 then
-                opts := { opts with delimiter := v.toUTF8.data.getD 0 9 }
+              if let some delimiter := cutInputDelimiter? v then
+                opts := { opts with delimiter }
               else
                 reportError prog "the delimiter must be a single character"
                 IO.eprintln tryMsg
@@ -315,8 +343,7 @@ def runCut : Applet := fun prog args => do
           | none => return exitFail
           | some v =>
               if value.isNone then i := i + 1
-              let joiner := if v.isEmpty then ByteArray.mk #[0] else v.toUTF8
-              opts := { opts with outputDelimiter := some joiner }
+              opts := { opts with outputDelimiter := some (cutDelimiterBytes v) }
       | "--only-delimited" => opts := { opts with onlyDelimited := true }
       | "--complement" => opts := { opts with complement := true }
       | "--zero-terminated" => opts := { opts with zero := true }
@@ -346,10 +373,8 @@ def runCut : Applet := fun prog args => do
                     IO.eprintln tryMsg
                     return exitFail
             if c == 'd' then
-              if value.isEmpty then
-                opts := { opts with delimiter := 0 }
-              else if value.toList.length == 1 && value.toUTF8.size == 1 then
-                opts := { opts with delimiter := value.toUTF8.data.getD 0 9 }
+              if let some delimiter := cutInputDelimiter? value then
+                opts := { opts with delimiter }
               else
                 reportError prog "the delimiter must be a single character"
                 IO.eprintln tryMsg

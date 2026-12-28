@@ -14,6 +14,8 @@ import Lutils.Shared.AsciiClass
 import Lutils.Shared.Caret
 import Lutils.Grep.Regex
 import Lutils.Shared.LineEndings
+import Lutils.Awk.Program
+import Lutils.Xargs.Batch
 import Lutils.Shared.TabColumns
 import Lutils.Strings.Stream
 import Lutils.Unexpand.Main
@@ -100,6 +102,8 @@ open scoped Lutils
 #guard_proofs Lutils.Hexdump.signedWord_bounds
 #guard_proofs Lutils.Strings.isRunByte_control, Lutils.Strings.step_valid, Lutils.Strings.pending_lt
 #guard_proofs Lutils.LineEndings.convert_append, Lutils.LineEndings.convert_twice
+#guard_proofs Lutils.Ascii.Control.escape_roundtrip, Lutils.Ascii.toUpper_idempotent, Lutils.Awk.upper_idempotent
+#guard_proofs Lutils.TabUtf8.seen_le_two, Lutils.Xargs.argvBytes_cons
 #guard_proofs Lutils.TabColumnState.advance_ascii, Lutils.TabColumnState.advance_le, Lutils.unexpandFinish_noPending
 #guard_proofs Lutils.grepClass_span, Lutils.GrepAtom.literal_accepts_self
 #guard_proofs Lutils.Install.permissions_override
