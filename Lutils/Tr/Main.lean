@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Tr utility implementation. -/
+import Lutils.Shared.AsciiClass
 import Lutils.Shared.Common
 import Lutils.Shared.Octal
 import Lutils.Tr.Stream
@@ -30,33 +31,15 @@ private def TrSet.members (s : TrSet) : List UInt8 :=
   | some (_, byte) => s.elems ++ [byte]
   | none => s.elems
 
-private def classBytes : String → Option (List UInt8)
-  | "alnum" => some byteRange
-  | "alpha" => some (lower ++ upper)
-  | "blank" => some [9, 32]
-  | "cntrl" => some ((List.range 32).map UInt8.ofNat ++ [127])
-  | "digit" => some digits
-  | "graph" => some ((List.range 94).map (fun i => UInt8.ofNat (i + 33)))
-  | "lower" => some lower
-  | "print" => some ((List.range 95).map (fun i => UInt8.ofNat (i + 32)))
-  | "punct" => some ((List.range 94).map (fun i => UInt8.ofNat (i + 33)) |>.filter
-      (fun b => !byteRange.contains b))
-  | "space" => some [9, 10, 11, 12, 13, 32]
-  | "upper" => some upper
-  | "xdigit" => some (digits ++ (List.range 6).map (fun i => UInt8.ofNat (i + 65)) ++
-      (List.range 6).map (fun i => UInt8.ofNat (i + 97)))
-  | _ => none
-where
-  digits := (List.range 10).map (fun i => UInt8.ofNat (i + 48))
-  lower := (List.range 26).map (fun i => UInt8.ofNat (i + 97))
-  upper := (List.range 26).map (fun i => UInt8.ofNat (i + 65))
-  byteRange := digits ++ lower ++ upper
+private def classBytes (name : String) : Option (List UInt8) :=
+  (Ascii.Class.parse? name).map Ascii.Class.members
 
 private def escapeByte (c : Char) : UInt8 :=
-  UInt8.ofNat (match c with
-    | 'a' => 7 | 'b' => 8 | 'f' => 12 | 'n' => 10
-    | 'r' => 13 | 't' => 9 | 'v' => 11
-    | other => other.toNat)
+  match Ascii.Control.ofEscape? c with
+  | some control => control.byte
+  | none => c.toNat.toUInt8
+
+#guard "abfnrtv".toList.map escapeByte == [7, 8, 12, 10, 13, 9, 11]
 
 /-- Read one set element (a byte, a class, an equivalence, or a repeat).
 Returns the produced bytes, an optional fill byte for `[c*]`, and the
@@ -82,7 +65,7 @@ private def parseElem (spec : String) : List Char → Except String (TrElem × L
   | [] => .error s!"invalid set '{spec}'"
   | '\\' :: rest =>
       match rest with
-      | [] => .ok (.single 92, [])
+      | [] => .ok (.single '\\'.toNat.toUInt8, [])
       | c :: more =>
           if Octal.isDigit c then
             let (byte, consumed) := Octal.escapeByte rest
@@ -91,7 +74,7 @@ private def parseElem (spec : String) : List Char → Except String (TrElem × L
             .ok (.single (escapeByte c), more)
   | '[' :: ':' :: rest =>
       match takeUntil rest ":]" with
-      | none => .ok (.single 91, ':' :: rest)
+      | none => .ok (.single '['.toNat.toUInt8, ':' :: rest)
       | some (nameChars, remaining) =>
           let name := String.ofList nameChars
           match classBytes name with
@@ -149,14 +132,14 @@ def parseTrSet (spec : String) : Except String TrSet := do
 #guard (parseTrSet "[x*018]").toOption.isNone
 
 private def boolTable (bytes : List UInt8) : Array Bool := Id.run do
-  let mut table := Array.replicate 256 false
+  let mut table := Array.replicate UInt8.size false
   for b in bytes do
     table := table.set! b.toNat true
   return table
 
 private def complementBytes (bytes : List UInt8) : List UInt8 :=
   let table := boolTable bytes
-  (List.range 256).filterMap fun i =>
+  (List.range UInt8.size).filterMap fun i =>
     if table.getD i false then none else some (UInt8.ofNat i)
 
 /-- `tr [OPTION]... SET1 [SET2]`: translate, delete, and squeeze bytes from
@@ -255,7 +238,7 @@ def runTr : Applet := fun prog args => do
           reportError prog "when not truncating set1, string2 must be non-empty"
           return exitFail
         let s1list := if truncate then s1list.take s2list.length else s1list
-        let mut map := (Array.range 256).map UInt8.ofNat
+        let mut map := (Array.range UInt8.size).map UInt8.ofNat
         for (fromB, i) in s1list.zipIdx do
           match s2list[i]? with
           | some toB => map := map.set! fromB.toNat toB

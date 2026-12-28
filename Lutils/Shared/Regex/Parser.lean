@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Regex.Syntax
-import Lutils.Shared.Glob
+import Lutils.Shared.AsciiClass
 
 namespace Lutils.PosixRegex
 
@@ -20,20 +20,20 @@ private def member (input : List Char) : Except String (Member × List Char) := 
   | '[' :: ':' :: tail =>
     let (name, rest) := tail.span (· != ':')
     let ':' :: ']' :: more := rest | throw "Invalid character class name"
-    let some test := Glob.classTest? (String.ofList name) | throw "Invalid character class name"
+    let some test := Ascii.Class.test? (String.ofList name) | throw "Invalid character class name"
     return (.predicate test, more)
   | '[' :: mark :: tail =>
     if mark == '.' || mark == '=' then
       let c :: close :: ']' :: more := tail | throw "Invalid collation character"
       if close != mark then throw "Invalid collation character"
       return (.single c.toNat.toUInt8, more)
-    return (.single 91, mark :: tail)
+    return (.single '['.toNat.toUInt8, mark :: tail)
   | c :: more => return (.single c.toNat.toUInt8, more)
   | [] => throw "Unmatched [ or [^"
 
 private def inSet (tests : List Test) (insensitive invert : Bool) (b : UInt8) : Bool :=
   let lower := fold insensitive b
-  let upper := if insensitive && 97 ≤ lower && lower ≤ 122 then lower - 32 else lower
+  let upper := if insensitive then Ascii.toUpper lower else lower
   (tests.any fun test => test lower || (upper != lower && test upper)) != invert
 
 /-- A leading closing bracket and an edge hyphen are literal. POSIX bracket
@@ -106,7 +106,7 @@ private def interval (input : List Char) (extended : Bool) :
 private def escaped (c : Char) (insensitive : Bool) (closed : List Nat) : Except String Expr := do
   match c with
   | 'w' | 'W' => return .byte fun b => word b == (c == 'w')
-  | 's' | 'S' => return .byte fun b => (b == 32 || (9 ≤ b && b ≤ 13)) == (c == 's')
+  | 's' | 'S' => return .byte fun b => Ascii.isSpace b == (c == 's')
   | 'b' => return .anchor .boundary
   | 'B' => return .anchor .nonBoundary
   | '<' => return .anchor .beginWord
@@ -207,7 +207,7 @@ def parse (pattern : String) (extended insensitive : Bool) (emacs : Bool := fals
     else if c == '$' && (extended || branchEnd rest) then
       frame := frame.push (.anchor .endLine)
     else if c == '.' then
-      frame := frame.push (.byte (· != (if emacs then 10 else 0)))
+      frame := frame.push (.byte (· != (if emacs then Ascii.Control.lf.byte else Ascii.Control.nul.byte)))
     else frame := frame.push (literal insensitive c)
   unless stack.isEmpty do throw "Unmatched ( or \\("
   return (frame.finish, groups)

@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Regex.Syntax
 
 /- A byte-oriented Perl-style pattern subset. Alternation and repetition
@@ -10,25 +11,18 @@ open PosixRegex (captureLimit)
 
 private abbrev ByteTest := UInt8 → Bool
 
-private def fold (ignoreCase : Bool) (b : UInt8) : UInt8 :=
-  if ignoreCase && 65 ≤ b && b ≤ 90 then b + 32 else b
-
-private def digit (b : UInt8) : Bool := 48 ≤ b && b ≤ 57
-private def word (b : UInt8) : Bool :=
-  digit b || b == 95 || (97 ≤ fold true b && fold true b ≤ 122)
-
 private def literal (ignoreCase : Bool) (c : Char) : ByteTest :=
-  fun b => fold ignoreCase b == fold ignoreCase c.toNat.toUInt8
+  fun b => Ascii.foldCase ignoreCase b == Ascii.foldCase ignoreCase c.toNat.toUInt8
 
 private def escapedTest (ignoreCase : Bool) (c : Char) : Except String ByteTest := do
   match c with
-  | 'd' | 'D' => return fun b => digit b == (c == 'd')
-  | 'w' | 'W' => return fun b => word b == (c == 'w')
-  | 's' | 'S' => return fun b => (b == 32 || (9 ≤ b && b ≤ 13)) == (c == 's')
-  | 'n' => return (· == 10)
-  | 'r' => return (· == 13)
-  | 't' => return (· == 9)
-  | 'f' => return (· == 12)
+  | 'd' | 'D' => return fun b => Ascii.isDigit b == (c == 'd')
+  | 'w' | 'W' => return fun b => Ascii.isWord b == (c == 'w')
+  | 's' | 'S' => return fun b => Ascii.isSpace b == (c == 's')
+  | 'n' => return (· == Ascii.Control.lf.byte)
+  | 'r' => return (· == Ascii.Control.cr.byte)
+  | 't' => return (· == Ascii.Control.ht.byte)
+  | 'f' => return (· == Ascii.Control.ff.byte)
   | _ =>
     if c.isAlphanum then throw s!"unsupported -P escape \\{c}"
     return literal ignoreCase c
@@ -57,8 +51,8 @@ private def parseClass (args : List Char) (ignoreCase : Bool) :
         let lo := a.toNat.toUInt8
         let hi := b.toNat.toUInt8
         let inside := fun x => decide (lo ≤ x ∧ x ≤ hi)
-        tests := (fun x => inside x || (ignoreCase && (inside (fold true x) ||
-          (97 ≤ x && x ≤ 122 && inside (x - 32))))) :: tests
+        tests := (fun x => inside x || (ignoreCase && (inside (Ascii.toLower x) ||
+          inside (Ascii.toUpper x)))) :: tests
         rest := more
     | c :: more =>
       tests := literal ignoreCase c :: tests
@@ -177,7 +171,7 @@ private def group (args : List Char) (ignoreCase : Bool) (depth initial : Nat) :
         piece := { code := #[.byte test], nullable := false }
     | '^' => piece := { code := #[.beginLine] }
     | '$' => piece := { code := #[.endLine] }
-    | '.' => piece := { code := #[.byte (· != 10)], nullable := false }
+    | '.' => piece := { code := #[.byte (· != Ascii.Control.lf.byte)], nullable := false }
     | '*' | '+' | '?' | '{' | '}' => throw "invalid or unsupported -P quantifier"
     | _ => piece := { code := #[.byte (literal ignoreCase c)], nullable := false }
     if let q :: more := rest then
@@ -211,7 +205,7 @@ private def matchesAt (bytes : ByteArray) (start count : Nat)
     (line : ByteArray) (pos : Nat) (ignoreCase : Bool) : Bool := Id.run do
   if pos + count > line.size then return false
   for i in [:count] do
-    if fold ignoreCase bytes[start + i]! != fold ignoreCase line[pos + i]! then return false
+    if Ascii.foldCase ignoreCase bytes[start + i]! != Ascii.foldCase ignoreCase line[pos + i]! then return false
   return true
 
 /-- A greedy run of bytes uses a single checkpoint for its entire range. -/
@@ -222,10 +216,10 @@ private structure Checkpoint where
   captures : Array (Nat × Nat)
 
 private def wordBefore (bytes : ByteArray) (pos : Nat) : Bool :=
-  pos > 0 && word bytes[pos - 1]!
+  pos > 0 && Ascii.isWord bytes[pos - 1]!
 
 private def wordAfter (bytes : ByteArray) (pos : Nat) : Bool :=
-  pos < bytes.size && word bytes[pos]!
+  pos < bytes.size && Ascii.isWord bytes[pos]!
 
 -- All candidate starts on a line share the step budget. Each candidate
 -- gets a fresh backtracking stack, independently bounded in memory.

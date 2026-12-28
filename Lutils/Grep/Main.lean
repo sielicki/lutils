@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Streaming, byte-preserving line selection. -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Path
 import Lutils.Shared.PipeReader
@@ -75,10 +76,10 @@ private def GrepOptions.trailing (opts : GrepOptions) : Nat :=
 
 /-- ASCII case folding is byte preserving outside the ASCII alphabet. -/
 def grepFold (ignoreCase : Bool) (byte : UInt8) : UInt8 :=
-  if ignoreCase && 65 ≤ byte.toNat && byte.toNat ≤ 90 then byte + 32 else byte
+  Ascii.foldCase ignoreCase byte
 
 theorem grepFold_identity (byte : UInt8) : grepFold false byte = byte := by
-  simp [grepFold]
+  rfl
 
 def grepFoldBytes (ignoreCase : Bool) (bytes : ByteArray) : ByteArray :=
   ByteArray.mk (bytes.data.map (grepFold ignoreCase))
@@ -101,9 +102,7 @@ theorem grepAt_too_long (pattern line : ByteArray) (offset : Nat)
 
 /-- ASCII word bytes for `-w` boundaries. -/
 def grepWordByte (byte : UInt8) : Bool :=
-  (65 ≤ byte.toNat && byte.toNat ≤ 90) ||
-  (97 ≤ byte.toNat && byte.toNat ≤ 122) ||
-  (48 ≤ byte.toNat && byte.toNat ≤ 57) || byte == 95
+  Ascii.isWord byte
 
 def grepBoundary (line : ByteArray) (start length : Nat) : Bool :=
   let left := if hstart : start = 0 then true
@@ -407,15 +406,15 @@ theorem grepParse_separator (opts : GrepOptions) (args : List String) :
 
 private def grepSplitPatterns (data : ByteArray) : List GrepPattern :=
   if data.isEmpty then [] else Id.run do
-    let parts := data.toList.splitOn 10
-    let parts := if data[data.size - 1]! == 10 then parts.dropLast else parts
+    let parts := data.toList.splitOn Ascii.Control.lf.byte
+    let parts := if data[data.size - 1]! == Ascii.Control.lf.byte then parts.dropLast else parts
     return parts.map fun bytes => { bytes := ByteArray.mk bytes.toArray : GrepPattern }
 
 /-- Exclusion files contain one byte glob per line. Ignore empty lines and
 trailing whitespace, but preserve leading blanks and backslash escapes. -/
 private def GrepOptions.addExclusions (opts : GrepOptions) (data : ByteArray) : GrepOptions :=
   let rules := (grepSplitPatterns data).foldl (init := opts.fileRules) fun rules line =>
-    let bytes := line.bytes.toList.reverse.dropWhile fun b => b == 32 || (9 ≤ b && b ≤ 13)
+    let bytes := line.bytes.toList.reverse.dropWhile Ascii.isSpace
     if bytes.isEmpty then rules
     else (false, grepCompileGlobBytes (ByteArray.mk bytes.reverse.toArray)) :: rules
   { opts with fileRules := rules }
@@ -461,7 +460,7 @@ private def grepFilterBinary (reader : DelimitedReader) : IO (DelimitedReader ×
   let binary ← IO.mkRef false
   let read (size : USize) : IO ByteArray := do
     let chunk ← reader.handle.read size
-    if chunk.data.contains 0 then
+    if chunk.data.contains Ascii.Control.nul.byte then
       binary.set true
       return .empty
     return chunk
@@ -474,10 +473,20 @@ theorem GrepOptions.nullData_not_binary (opts : GrepOptions) :
     ({ opts with zeroTerminated := true }).checkBinary = false := by
   simp [GrepOptions.checkBinary]
 
+private def matchSeparator := ':'.toNat.toUInt8
+private def contextSeparator := '-'.toNat.toUInt8
+
+/-- -Z overrides the byte after a file name independently of -z on data records. -/
+private def GrepOptions.nameSeparator (opts : GrepOptions) (fallback : UInt8) : UInt8 :=
+  if opts.nullNames then Ascii.Control.nul.byte else fallback
+
+#guard ({ zeroTerminated := true } : GrepOptions).nameSeparator matchSeparator == 58
+#guard ({ nullNames := true } : GrepOptions).nameSeparator contextSeparator == 0
+
 private def grepPrefix (opts : GrepOptions) (path : String) (showName : Bool)
-    (lineNumber byteOffset : Nat) (sep : UInt8 := 58) : ByteArray := Id.run do
+    (lineNumber byteOffset : Nat) (sep : UInt8 := matchSeparator) : ByteArray := Id.run do
   let mut out := ByteArray.empty
-  if showName then out := (out.fastAppend path.toUTF8).push (if opts.nullNames then 0 else sep)
+  if showName then out := (out.fastAppend path.toUTF8).push (opts.nameSeparator sep)
   if opts.lineNumber then out := (out.fastAppend (toString lineNumber).toUTF8).push sep
   if opts.byteOffset then out := (out.fastAppend (toString byteOffset).toUTF8).push sep
   return out
@@ -640,7 +649,7 @@ private theorem GrepPending.full_push (q : GrepPending) (line : GrepLine) (h : q
 
 private def grepProcess (opts : GrepOptions) (path label : String) (showName priorFile : Bool) :
     IO Bool := do
-  let terminator : UInt8 := if opts.zeroTerminated then 0 else 10
+  let terminator := if opts.zeroTerminated then Ascii.Control.nul.byte else Ascii.Control.lf.byte
   if grepCanScanLiteral opts showName then
     if let [pattern] := opts.patterns then
       if !pattern.bytes.isEmpty then
@@ -653,7 +662,7 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName pri
   let output ← IO.getStdout
   let emit (buffer : ByteArray) (line : GrepLine) (selected : Bool) : IO ByteArray := do
     let prefixAt (start : Nat) := grepPrefix opts label showName line.number (line.offset + start)
-      (if selected then 58 else 45)
+      (if selected then matchSeparator else contextSeparator)
     let bytes ← IO.ofExcept (opts.appendRecord buffer line.bytes terminator prefixAt selected)
     if bytes.size >= ByteChunkSize.sixtyFourKiB.value.toNat || opts.lineBuffered then
       output.write bytes
@@ -698,7 +707,7 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName pri
         let gap := if lastPrinted == 0 then priorFile else lastPrinted + pending.size + 1 < lineNumber
         if opts.hasContext && gap then
           if let some sep := opts.groupSeparator then
-            buffer := (buffer.fastAppend sep.toUTF8).push 10
+            buffer := (buffer.fastAppend sep.toUTF8).push Ascii.Control.lf.byte
         for before in pending.lines do
           buffer ← emit buffer before false
         pending := {}
@@ -714,9 +723,9 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName pri
     byteOffset := byteOffset + record.bytes.size + 1
   if !opts.quiet && ((opts.filesWithMatches && selected > 0) ||
       (opts.filesWithoutMatch && selected == 0)) then
-    buffer := (buffer.fastAppend label.toUTF8).push (if opts.nullNames then 0 else 10)
+    buffer := (buffer.fastAppend label.toUTF8).push (opts.nameSeparator Ascii.Control.lf.byte)
   if opts.count && !opts.quiet && !opts.filesWithMatches && !opts.filesWithoutMatch then
-    if showName then buffer := (buffer.fastAppend label.toUTF8).push (if opts.nullNames then 0 else 58)
+    if showName then buffer := (buffer.fastAppend label.toUTF8).push (opts.nameSeparator matchSeparator)
     buffer := buffer.fastAppend ((toString selected ++ "\n").toUTF8)
   if !buffer.isEmpty then output.write buffer
   output.flush
