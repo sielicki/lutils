@@ -120,8 +120,8 @@ def validBlock (total raw stored : Nat) : Bool :=
 
 theorem validBlock_bounds (total raw stored : Nat) (h : validBlock total raw stored = true) :
     0 < raw ∧ stored ≤ raw ∧ raw ≤ 67108864 ∧ total + raw ≤ 268435456 := by
-  simp [validBlock, maxBlockBytes, maxOutputBytes] at h
-  omega
+  simp only [validBlock, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
+  exact ⟨Nat.lt_of_lt_of_le h.1 h.2.1, h.2⟩
 
 private def checks (flags adlerBit crcBit : Nat) : List Checksum :=
   (if flags &&& adlerBit != 0 then [.adler] else []) ++
