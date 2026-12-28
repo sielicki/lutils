@@ -3,14 +3,20 @@ import Lutils.Shared.Dhcp.Wire
 
 namespace Lutils.Dhcp
 
+-- PAD and END each occupy one octet with no following length byte.
+abbrev OptionCode.pad : UInt8 := 0
+abbrev OptionCode.endMarker : UInt8 := 255
+
+private def paddingBytes (n : Nat) : Bytes := List.replicate n OptionCode.pad
+
 /-- One physical TLV. An unknown code (including one with a zero-length
-payload) requires no special case. PAD and END are never TLV codes. -/
+payload) requires no special case. Its length must fit in one octet. -/
 structure Fragment where
   code : UInt8
   value : Bytes
-  nonpad : code ≠ 0
-  nonend : code ≠ 255
-  fits : value.length < 256
+  nonpad : code ≠ OptionCode.pad
+  nonend : code ≠ OptionCode.endMarker
+  fits : value.length < UInt8.size
   deriving DecidableEq
 
 inductive Item where
@@ -19,7 +25,7 @@ inductive Item where
   deriving DecidableEq
 
 def Item.encode : Item → Bytes
-  | .pad => [0]
+  | .pad => [OptionCode.pad]
   | .tlv f => f.code :: UInt8.ofNat f.value.length :: f.value
 
 theorem Item.positive (i : Item) : 0 < i.encode.length := by
@@ -35,14 +41,14 @@ namespace Step
 
 def encode : Step → Bytes
   | .more i rest => i.encode ++ rest
-  | .done n => 255 :: List.replicate n 0
+  | .done n => OptionCode.endMarker :: paddingBytes n
 
 def parse : Bytes → Option Step
   | [] => none
   | code :: tail =>
-    if hp : code = 0 then some (.more .pad tail)
-    else if he : code = 255 then
-      if tail = List.replicate tail.length 0 then some (.done tail.length) else none
+    if hp : code = OptionCode.pad then some (.more .pad tail)
+    else if he : code = OptionCode.endMarker then
+      if tail = paddingBytes tail.length then some (.done tail.length) else none
     else match tail with
       | [] => none
       | n :: bs =>
@@ -55,7 +61,7 @@ def parse : Bytes → Option Step
 
 theorem roundtrip (s : Step) : parse s.encode = some s := by
   cases s with
-  | done n => simp [encode, parse]
+  | done n => simp [encode, parse, paddingBytes, OptionCode.pad, OptionCode.endMarker]
   | more i rest =>
     cases i with
     | pad => rfl
@@ -80,7 +86,7 @@ theorem lossless (bs : Bytes) (s : Step) (ok : parse bs = some s) : s.encode = b
         split at ok
         · rename_i hz
           cases ok
-          exact congrArg (List.cons 255) hz.symm
+          exact congrArg (List.cons OptionCode.endMarker) hz.symm
         · contradiction
       · cases tail with
         | nil => contradiction
@@ -94,7 +100,8 @@ theorem lossless (bs : Bytes) (s : Step) (ok : parse bs = some s) : s.encode = b
           · simp only [dite_eq_right h] at ok
             contradiction
 
-theorem truncated (code n : UInt8) (bs : Bytes) (hp : code ≠ 0) (he : code ≠ 255)
+theorem truncated (code n : UInt8) (bs : Bytes)
+    (hp : code ≠ OptionCode.pad) (he : code ≠ OptionCode.endMarker)
     (short : bs.length < n.toNat) : parse (code :: n :: bs) = none := by
   have h : (bs.take n.toNat).length ≠ n.toNat := by
     rw [List.length_take]
@@ -142,8 +149,9 @@ theorem body_bound (items : List Item) : items.length ≤ (body items).length :=
     rw [List.length_cons, List.length_append]
     omega
 
+/-- The field ends with one END octet followed by the recorded padding. -/
 theorem size (f : Field) : f.encode.length = (body f.items).length + (f.padding + 1) := by
-  simp [encode, Step.encode]
+  simp [encode, Step.encode, paddingBytes]
 
 theorem scan_encode (items acc : List Item) (n fuel : Nat) (enough : items.length < fuel) :
     scan fuel (encode ⟨items, n⟩) acc = some ⟨acc.reverse ++ items, n⟩ := by
@@ -194,7 +202,7 @@ theorem parse_iff (bs : Bytes) (f : Field) : parse bs = some f ↔ bs = f.encode
     exact f.roundtrip
 
 theorem terminated (bs : Bytes) (f : Field) (ok : parse bs = some f) :
-    bs = body f.items ++ 255 :: List.replicate f.padding 0 :=
+    bs = body f.items ++ OptionCode.endMarker :: List.replicate f.padding OptionCode.pad :=
   (parse_iff bs f).mp ok
 
 #guard parse [255] = some ⟨[], 0⟩
