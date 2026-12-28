@@ -82,13 +82,16 @@ theorem lossless (bs : Bytes) (s : Step) (ok : parse bs = some s) : s.encode = b
           cases ok
           exact congrArg (List.cons 255) hz.symm
         · contradiction
-      · cases tail with
-        | nil => contradiction
-        | cons n vs =>
+      · split at ok
+        · contradiction
+        · rename_i n vs eq
+          subst tail
           split at ok
           · rename_i h
             cases ok
-            simp [encode, Item.encode, h]
+            have hn : UInt8.ofNat n.toNat = n :=
+              UInt8.toNat_inj.mp (Nat.mod_eq_of_lt n.toNat_lt)
+            simp only [encode, Item.encode, List.cons_append, h, hn, List.take_append_drop]
           · contradiction
 
 theorem truncated (code n : UInt8) (bs : Bytes) (hp : code ≠ 0) (he : code ≠ 255)
@@ -96,7 +99,7 @@ theorem truncated (code n : UInt8) (bs : Bytes) (hp : code ≠ 0) (he : code ≠
   have h : (bs.take n.toNat).length ≠ n.toNat := by
     rw [List.length_take]
     omega
-  simp only [parse, dif_neg hp, dif_neg he, dif_neg h]
+  simp only [parse, dite_eq_right hp, dite_eq_right he, dite_eq_right h]
 
 end Step
 

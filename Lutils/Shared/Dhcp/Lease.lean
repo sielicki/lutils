@@ -60,7 +60,7 @@ theorem defaults (sent : Nat) (n : UInt32) (pos : 0 < n.toNat) (finite : n ≠ 0
     ∃ d : Deadlines, make sent n none none = some (.finite d) ∧
       d.renew = sent + n.toNat * 500 ∧ d.rebind = sent + n.toNat * 875 ∧
       d.expire = sent + n.toNat * 1000 := by
-  simp only [make, if_neg finite, Option.map, Option.getD]
+  simp only [make, ite_eq_right finite, Option.map, Option.getD]
   split
   · exact ⟨_, rfl, rfl, rfl, rfl⟩
   · omega
