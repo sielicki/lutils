@@ -100,7 +100,7 @@ structure Message where
   params : Parameters
   decoded : inspect packet = some params
   fits : packet.encode.length ≤ maxPayload
-  hardware : packet.header.hlen.toNat ≤ 16
+  hardware : packet.header.hlen.toNat ≤ hardwareCapacity
   direction : packet.header.op = params.kind.op
   valid : params.appropriate packet.header = true
 
@@ -110,7 +110,7 @@ def check (p : Packet) : Option Message :=
   match hp : inspect p with
   | none => none
   | some params =>
-    if h : p.encode.length ≤ maxPayload ∧ p.header.hlen.toNat ≤ 16 ∧
+    if h : p.encode.length ≤ maxPayload ∧ p.header.hlen.toNat ≤ hardwareCapacity ∧
         p.header.op = params.kind.op ∧ params.appropriate p.header = true then
       some ⟨p, params, hp, h.1, h.2.1, h.2.2.1, h.2.2.2⟩
     else none

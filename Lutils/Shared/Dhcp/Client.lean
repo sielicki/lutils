@@ -264,14 +264,14 @@ def probeResult (s : State) (now : Nat) (xid : UInt32) (conflict : Bool) : Trans
   | .probing l =>
     if l.schedule.phase now = .expired then (.init, .quiet)
     else if conflict then
-      (.waiting (now + 10000), .send {
+      (.waiting (now + conflictWaitMs), .send {
         kind := .decline, xid, requested := some l.ip, server := some l.server })
     else (.bound l, .install l)
   | _ => (s, .quiet)
 
 theorem conflict_wait (l : Binding) (now : Nat) (xid : UInt32)
     (live : l.schedule.phase now ≠ .expired) :
-    (probeResult (.probing l) now xid true).1 = .waiting (now + 10000) := by
+    (probeResult (.probing l) now xid true).1 = .waiting (now + conflictWaitMs) := by
   simp [probeResult, live]
 
 theorem waiting_quiet (restart now : Nat) (xid : UInt32) (early : now < restart) :

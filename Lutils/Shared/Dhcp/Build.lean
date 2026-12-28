@@ -111,12 +111,12 @@ structure Transmission where
 and RELEASE always carry zero secs and zero flags. -/
 def Transmission.build (t : Transmission) (c : Client) (secs : UInt16 := 0) : Option Message := do
   let n := c.address.length
-  if fits : n ≤ 16 then
+  if fits : n ≤ hardwareCapacity then
     let final := t.kind == .decline || t.kind == .release
-    let chaddr : Fixed 16 :=
-      ⟨c.address ++ List.replicate (16 - n) 0, by
+    let chaddr : Fixed hardwareCapacity :=
+      ⟨c.address ++ List.replicate (hardwareCapacity - n) 0, by
         rw [List.length_append, List.length_replicate]
-        change n + (16 - n) = 16
+        change n + (hardwareCapacity - n) = hardwareCapacity
         omega⟩
     let h : Header := {
       op := 1, htype := c.htype, hlen := UInt8.ofNat n, xid := t.xid,

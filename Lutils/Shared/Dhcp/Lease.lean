@@ -1,6 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 namespace Lutils.Dhcp
 
+def infiniteLease : UInt32 := 0xffffffff
+def retryFloorMs : Nat := 60000
+def backoffCapMs : Nat := 64000
+def conflictWaitMs : Nat := 10000
+
 /-- All local times are monotonic milliseconds. DHCP supplies seconds.
 Use unbounded arithmetic even for the last finite 32-bit lease time. -/
 structure Deadlines where
@@ -28,7 +33,7 @@ namespace Schedule
 are exact even for a one-second lease. Reject inconsistent explicit timers.
 The infinity sentinel has no finite deadlines and ignores timer hints. -/
 def make (sent : Nat) (duration : UInt32) (t1 t2 : Option UInt32) : Option Schedule :=
-  if duration = 0xffffffff then some .forever
+  if duration = infiniteLease then some .forever
   else
     let renew := sent + (t1.map (·.toNat * 1000)).getD (duration.toNat * 500)
     let rebind := sent + (t2.map (·.toNat * 1000)).getD (duration.toNat * 875)
@@ -38,7 +43,7 @@ def make (sent : Nat) (duration : UInt32) (t1 t2 : Option UInt32) : Option Sched
     else none
 
 theorem forever_iff (sent : Nat) (n : UInt32) (a b : Option UInt32) :
-    make sent n a b = some .forever ↔ n = 0xffffffff := by
+    make sent n a b = some .forever ↔ n = infiniteLease := by
   simp only [make]
   split
   · simp_all
@@ -46,7 +51,7 @@ theorem forever_iff (sent : Nat) (n : UInt32) (a b : Option UInt32) :
 
 theorem exact_expiration (sent : Nat) (n : UInt32) (a b : Option UInt32) (d : Deadlines)
     (ok : make sent n a b = some (.finite d)) :
-    d.sent = sent ∧ d.expire = sent + n.toNat * 1000 ∧ n ≠ 0xffffffff := by
+    d.sent = sent ∧ d.expire = sent + n.toNat * 1000 ∧ n ≠ infiniteLease := by
   simp only [make] at ok
   split at ok
   · simp at ok
@@ -56,7 +61,7 @@ theorem exact_expiration (sent : Nat) (n : UInt32) (a b : Option UInt32) (d : De
       exact ⟨rfl, rfl, hn⟩
     · contradiction
 
-theorem defaults (sent : Nat) (n : UInt32) (pos : 0 < n.toNat) (finite : n ≠ 0xffffffff) :
+theorem defaults (sent : Nat) (n : UInt32) (pos : 0 < n.toNat) (finite : n ≠ infiniteLease) :
     ∃ d : Deadlines, make sent n none none = some (.finite d) ∧
       d.renew = sent + n.toNat * 500 ∧ d.rebind = sent + n.toNat * 875 ∧
       d.expire = sent + n.toNat * 1000 := by
@@ -111,14 +116,14 @@ end Schedule
 /-- RFC 2131 §4.4.5. Wait half the remaining interval, with a 60-second
 floor. Never let a retry timer postpone the next phase transition. -/
 def retryAt (now deadline : Nat) : Nat :=
-  min deadline (now + max 60000 ((deadline - now) / 2))
+  min deadline (now + max retryFloorMs ((deadline - now) / 2))
 
 theorem retry_bounds (now deadline : Nat) (early : now < deadline) :
     now < retryAt now deadline ∧ retryAt now deadline ≤ deadline := by
-  unfold retryAt
+  unfold retryAt retryFloorMs
   omega
 
-theorem retry_last_minute (now deadline : Nat) (short : deadline ≤ now + 60000) :
+theorem retry_last_minute (now deadline : Nat) (short : deadline ≤ now + retryFloorMs) :
     retryAt now deadline = deadline := by
   unfold retryAt
   omega
@@ -126,12 +131,12 @@ theorem retry_last_minute (now deadline : Nat) (short : deadline ≤ now + 60000
 /-- RFC 2131 §4.1 acquisition backoff. A caller supplies a fresh uniform
 sample in 0..2000 to apply ±1 second of jitter before the 64-second cap. -/
 def backoff (attempt : Nat) (sample : Fin 2001) : Nat :=
-  min 64000 (4000 * 2 ^ min attempt 4 - 1000 + sample.val)
+  min backoffCapMs (4000 * 2 ^ min attempt 4 - 1000 + sample.val)
 
 theorem backoff_bounds (attempt : Nat) (sample : Fin 2001) :
-    3000 ≤ backoff attempt sample ∧ backoff attempt sample ≤ 64000 := by
+    3000 ≤ backoff attempt sample ∧ backoff attempt sample ≤ backoffCapMs := by
   have h : 0 < 2 ^ min attempt 4 := Nat.pow_pos (by decide)
-  unfold backoff
+  unfold backoff backoffCapMs
   omega
 
 #guard Schedule.make 10 0 none none = none

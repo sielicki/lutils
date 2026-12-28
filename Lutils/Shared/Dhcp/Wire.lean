@@ -3,6 +3,9 @@ namespace Lutils.Dhcp
 
 abbrev Bytes := List UInt8
 
+def hardwareCapacity : Nat := 16
+def headerBytes : Nat := 236
+
 /-- A fixed width field preserves even the bytes past the first NUL. Both
 BOOTP text fields can instead be binary DHCP option streams. -/
 structure Fixed (n : Nat) where
@@ -193,7 +196,7 @@ structure Header where
   yiaddr : IPv4 := .zero
   siaddr : IPv4 := .zero
   giaddr : IPv4 := .zero
-  chaddr : Fixed 16 := .zeros 16
+  chaddr : Fixed hardwareCapacity := .zeros hardwareCapacity
   sname : Fixed 64 := .zeros 64
   file : Fixed 128 := .zeros 128
   deriving DecidableEq
@@ -205,23 +208,23 @@ open Codec in
 def Header.codec : Codec Header :=
   (pair byte <| pair byte <| pair byte <| pair byte <| pair word32 <|
    pair word16 <| pair word16 <| pair ip <| pair ip <| pair ip <| pair ip <|
-   pair (fixed 16) <| pair (fixed 64) (fixed 128)).iso
+   pair (fixed hardwareCapacity) <| pair (fixed 64) (fixed 128)).iso
     (fun (op, ht, hl, hops, xid, secs, flags, ci, yi, si, gi, ch, sn, file) =>
       ⟨op, ht, hl, hops, xid, secs, flags, ci, yi, si, gi, ch, sn, file⟩)
     (fun h => (h.op, h.htype, h.hlen, h.hops, h.xid, h.secs, h.flags,
       h.ciaddr, h.yiaddr, h.siaddr, h.giaddr, h.chaddr, h.sname, h.file))
     (fun _ => rfl) (fun _ => rfl)
 
-theorem Header.size (h : Header) : (Header.codec.put h).length = 236 := Header.codec.size h
+theorem Header.size (h : Header) : (Header.codec.put h).length = headerBytes := Header.codec.size h
 
 theorem Header.roundtrip (h : Header) (tail : Bytes) :
     Header.codec.read (Header.codec.put h ++ tail) = some (h, tail) := Header.codec.read_put _ _
 
 theorem Header.consumed (input tail : Bytes) (h : Header)
-    (ok : Header.codec.read input = some (h, tail)) : input.length = 236 + tail.length := by
+    (ok : Header.codec.read input = some (h, tail)) : input.length = headerBytes + tail.length := by
   rw [← Header.codec.put_read input h tail ok, List.length_append, h.size]
 
-theorem Header.hardware_length (h : Header) (fits : h.hlen.toNat ≤ 16) :
+theorem Header.hardware_length (h : Header) (fits : h.hlen.toNat ≤ hardwareCapacity) :
     h.hardware.length = h.hlen.toNat := by
   simp [Header.hardware, h.chaddr.size, Nat.min_eq_left fits]
 
