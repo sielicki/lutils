@@ -186,9 +186,38 @@ def execute_tcp(binary, case, timeout, elapsed_out):
     return status, out.replace(endpoint, b"127.0.0.1:{port}"), err, tree
 
 
+def execute_udp(binary, case, timeout, elapsed_out):
+    """Serve an exact UDP transcript from a second loopback transfer port."""
+    def serve():
+        remote = None
+        for index, (expected, reply) in enumerate(case.udp):
+            packet, addr = (listener if index == 0 else transfer).recvfrom(65536)
+            if remote is not None and remote != addr:
+                raise RuntimeError("client switched its transfer port")
+            remote = addr
+            if packet not in expected:
+                raise RuntimeError(f"expected one of {expected!r} on UDP, got {packet!r}")
+            if reply is not None:
+                transfer.sendto(reply, remote)
+
+    with socket.socket(type=socket.SOCK_DGRAM) as listener, \
+            socket.socket(type=socket.SOCK_DGRAM) as transfer, ThreadPoolExecutor(1) as worker:
+        for sock in (listener, transfer):
+            sock.bind(("127.0.0.1", 0))
+            sock.settimeout(timeout)
+        port = str(listener.getsockname()[1])
+        args = tuple(port if arg == "{port}" else arg for arg in case.args)
+        future = worker.submit(serve)
+        result = execute(binary, replace(case, args=args, udp=()), timeout=timeout, elapsed_out=elapsed_out)
+        future.result()
+        return result
+
+
 def execute(binary: list[str], case, *, timeout: float = 10,
             elapsed_out: list[float] | None = None) -> tuple:
     """Run a case in a fresh directory; return status, streams, and tree."""
+    if getattr(case, "udp", ()):
+        return execute_udp(binary, case, timeout, elapsed_out)
     if getattr(case, "tcp", ()):
         return execute_tcp(binary, case, timeout, elapsed_out)
     validate_locale(case.locale)
