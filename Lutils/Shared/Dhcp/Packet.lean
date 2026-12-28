@@ -85,24 +85,37 @@ theorem payload_other (c : UInt8) (f : Fragment) (xs : List Fragment) (ne : f.co
     payload c (f :: xs) = payload c xs := by
   simp [payload, ne]
 
-/-- Emit one TLV for an empty value. Split only when a value exceeds 255 octets. -/
-def fragment (code : UInt8) (hp : code ≠ 0) (he : code ≠ 255) (bs : Bytes) : List Fragment :=
-  if h : bs.length < 256 then [⟨code, bs, hp, he, h⟩]
+/-- A TLV's one-octet length counts only the value. -/
+private def fragmentCapacity : Nat := UInt8.size - 1
+
+private theorem drop_fragment_lt (bs : Bytes) (large : ¬ bs.length < UInt8.size) :
+    (bs.drop fragmentCapacity).length < bs.length := by
+  rw [List.length_drop]
+  have positive : 0 < bs.length :=
+    Nat.lt_of_lt_of_le (by decide : 0 < UInt8.size) (Nat.le_of_not_lt large)
+  exact Nat.sub_lt positive (by decide)
+
+/-- Emit one TLV even for an empty value. Split only when the length overflows. -/
+def fragment (code : UInt8) (hp : code ≠ OptionCode.pad) (he : code ≠ OptionCode.endMarker)
+    (bs : Bytes) : List Fragment :=
+  if h : bs.length < UInt8.size then [⟨code, bs, hp, he, h⟩]
   else
-    ⟨code, bs.take 255, hp, he, by rw [List.length_take]; omega⟩ ::
-      fragment code hp he (bs.drop 255)
+    ⟨code, bs.take fragmentCapacity, hp, he, by
+      rw [List.length_take]
+      exact Nat.lt_of_le_of_lt (Nat.min_le_left _ _) (by decide : fragmentCapacity < UInt8.size)⟩ ::
+      fragment code hp he (bs.drop fragmentCapacity)
 termination_by bs.length
-decreasing_by rw [List.length_drop]; omega
+decreasing_by exact drop_fragment_lt bs h
 
 theorem fragment_roundtrip (c : UInt8) (hp : c ≠ 0) (he : c ≠ 255) (bs : Bytes) :
     payload c (fragment c hp he bs) = bs := by
   rw [fragment]
   split
   · simp [payload]
-  · have ih := fragment_roundtrip c hp he (bs.drop 255)
-    simpa [payload] using congrArg (bs.take 255 ++ ·) ih
+  · have ih := fragment_roundtrip c hp he (bs.drop fragmentCapacity)
+    simpa [payload] using congrArg (bs.take fragmentCapacity ++ ·) ih
 termination_by bs.length
-decreasing_by rw [List.length_drop]; omega
+decreasing_by exact drop_fragment_lt bs (by assumption)
 
 theorem lookup_fragment (c : UInt8) (hp : c ≠ 0) (he : c ≠ 255) (bs : Bytes) :
     lookup c (fragment c hp he bs) = some bs := by
@@ -110,6 +123,8 @@ theorem lookup_fragment (c : UInt8) (hp : c ≠ 0) (he : c ≠ 255) (bs : Bytes)
     rw [fragment]
     split <;> simp
   simp [lookup, seen, fragment_roundtrip]
+
+abbrev OptionCode.overload : UInt8 := 52
 
 inductive Overload where
   | neither | file | sname | both
@@ -128,7 +143,7 @@ def secondary (enabled : Bool) (bs : Bytes) : Option (List Fragment) := do
   if !enabled then return []
   let field ← Field.parse bs
   let xs := field.fragments
-  guard (lookup 52 xs).isNone
+  guard (lookup OptionCode.overload xs).isNone
   return xs
 
 structure Aggregate where
@@ -141,7 +156,7 @@ def Aggregate.all (a : Aggregate) : List Fragment := a.main ++ a.file ++ a.sname
 
 def Packet.aggregate (p : Packet) : Option Aggregate := do
   let main := p.options.fragments
-  let mode ← Overload.parse (lookup 52 main)
+  let mode ← Overload.parse (lookup OptionCode.overload main)
   let file ← secondary (mode == .file || mode == .both) p.header.file.bytes
   let sname ← secondary (mode == .sname || mode == .both) p.header.sname.bytes
   return ⟨main, file, sname⟩
@@ -152,12 +167,17 @@ theorem Aggregate.order (a : Aggregate) (c : UInt8) :
 
 theorem Packet.plain (p : Packet) (plain : lookup 52 p.options.fragments = none) :
     p.aggregate = some ⟨p.options.fragments, [], []⟩ := by
-  simp only [Packet.aggregate, plain]
+  simp only [Packet.aggregate, OptionCode.overload, plain]
   rfl
 
 #guard Codec.word32.put Packet.cookie == [99, 130, 83, 99]
 #guard (Packet.parse (List.replicate 236 0 ++ [99, 130, 83, 99])).isNone
 #guard (Packet.parse (List.replicate 236 0 ++ [99, 130, 83, 98, 255])).isNone
+#guard (fragment 200 (by decide) (by decide) []).map (·.value.length) == [0]
+#guard (fragment 200 (by decide) (by decide) (List.replicate 255 1)).map
+  (·.value.length) == [255]
+#guard (fragment 200 (by decide) (by decide) (List.replicate 256 1)).map
+  (·.value.length) == [255, 1]
 #guard (fragment 200 (by decide) (by decide) (List.replicate 511 1)).map
   (·.value.length) == [255, 255, 1]
 #guard (secondary true [52, 1, 3, 255]).isNone

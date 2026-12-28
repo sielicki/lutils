@@ -3,8 +3,14 @@ namespace Lutils.Dhcp
 
 abbrev Bytes := List UInt8
 
+-- RFC 2131 §2, Table 1. The capacities are in octets, including any
+-- terminator and padding. Option overload leaves these widths unchanged.
 def hardwareCapacity : Nat := 16
-def headerBytes : Nat := 236
+def serverNameCapacity : Nat := 64
+def bootFileCapacity : Nat := 128
+
+/-- BROADCAST occupies the high bit of the BOOTP flags word. -/
+def broadcastFlag : UInt16 := 0x8000
 
 /-- A fixed width field preserves even the bytes past the first NUL. Both
 BOOTP text fields can instead be binary DHCP option streams. -/
@@ -128,40 +134,54 @@ theorem exact_iff (c : Codec α) (bs : Bytes) (x : α) :
     simp only [List.append_nil] at h
     simp [exact?, h]
 
-theorem narrow8 (n : Nat) : (UInt8.ofNat n).toNat = n % 256 := rfl
-theorem narrow16 (n : Nat) : (UInt16.ofNat n).toNat = n % 65536 := rfl
-theorem narrow32 (n : Nat) : (UInt32.ofNat n).toNat = n % 4294967296 := rfl
+theorem narrow8 (n : Nat) : (UInt8.ofNat n).toNat = n % UInt8.size := rfl
+theorem narrow16 (n : Nat) : (UInt16.ofNat n).toNat = n % UInt16.size := rfl
+theorem narrow32 (n : Nat) : (UInt32.ofNat n).toNat = n % UInt32.size := rfl
+
+-- In network order the first half is the high half. Narrowing extracts
+-- the low half and division by the low half's radix extracts the high half.
+private def joinOctets (p : UInt8 × UInt8) : UInt16 :=
+  UInt16.ofNat (UInt8.size * p.1.toNat + p.2.toNat)
+
+private def splitOctets (x : UInt16) : UInt8 × UInt8 :=
+  (UInt8.ofNat (x.toNat / UInt8.size), UInt8.ofNat x.toNat)
 
 def word16 : Codec UInt16 :=
-  (byte.pair byte).iso
-    (fun (a, b) => UInt16.ofNat (256 * a.toNat + b.toNat))
-    (fun x => (UInt8.ofNat (x.toNat / 256), UInt8.ofNat x.toNat))
+  (byte.pair byte).iso joinOctets splitOctets
     (by
       intro x
       have := x.toNat_lt
-      simp only [← UInt16.toNat_inj, narrow16, narrow8]
+      simp only [joinOctets, splitOctets, ← UInt16.toNat_inj, narrow16, narrow8,
+        UInt8.size, UInt16.size]
       omega)
     (by
       rintro ⟨a, b⟩
       have ha := a.toNat_lt
       have hb := b.toNat_lt
-      simp only [Prod.mk.injEq, ← UInt8.toNat_inj, narrow8, narrow16]
+      simp only [joinOctets, splitOctets, Prod.mk.injEq, ← UInt8.toNat_inj,
+        narrow8, narrow16, UInt8.size, UInt16.size]
       omega)
 
+private def joinWords (p : UInt16 × UInt16) : UInt32 :=
+  UInt32.ofNat (UInt16.size * p.1.toNat + p.2.toNat)
+
+private def splitWords (x : UInt32) : UInt16 × UInt16 :=
+  (UInt16.ofNat (x.toNat / UInt16.size), UInt16.ofNat x.toNat)
+
 def word32 : Codec UInt32 :=
-  (word16.pair word16).iso
-    (fun (a, b) => UInt32.ofNat (65536 * a.toNat + b.toNat))
-    (fun x => (UInt16.ofNat (x.toNat / 65536), UInt16.ofNat x.toNat))
+  (word16.pair word16).iso joinWords splitWords
     (by
       intro x
       have := x.toNat_lt
-      simp only [← UInt32.toNat_inj, narrow32, narrow16]
+      simp only [joinWords, splitWords, ← UInt32.toNat_inj, narrow32, narrow16,
+        UInt16.size, UInt32.size]
       omega)
     (by
       rintro ⟨a, b⟩
       have ha := a.toNat_lt
       have hb := b.toNat_lt
-      simp only [Prod.mk.injEq, ← UInt16.toNat_inj, narrow16, narrow32]
+      simp only [joinWords, splitWords, Prod.mk.injEq, ← UInt16.toNat_inj,
+        narrow16, narrow32, UInt16.size, UInt32.size]
       omega)
 
 end Codec
@@ -182,6 +202,13 @@ def Codec.ip : Codec IPv4 :=
     (fun (a, b, c, d) => ⟨a, b, c, d⟩) (fun x => (x.a, x.b, x.c, x.d))
     (fun _ => rfl) (fun _ => rfl)
 
+/-- RFC 2131 §2, Figure 1. The cookie and options follow this fixed header. -/
+def headerBytes : Nat :=
+  let control := 4 * Codec.byte.width  -- op, htype, hlen, hops
+  let transaction := Codec.word32.width + 2 * Codec.word16.width  -- xid, secs, flags
+  let addresses := 4 * Codec.ip.width  -- ciaddr, yiaddr, siaddr, giaddr
+  control + transaction + addresses + hardwareCapacity + serverNameCapacity + bootFileCapacity
+
 /-- RFC 2131 §2, including all fixed BOOTP fields. This layer is lossless.
 Direction, hlen and DHCP-specific constraints are checked separately. -/
 structure Header where
@@ -197,18 +224,18 @@ structure Header where
   siaddr : IPv4 := .zero
   giaddr : IPv4 := .zero
   chaddr : Fixed hardwareCapacity := .zeros hardwareCapacity
-  sname : Fixed 64 := .zeros 64
-  file : Fixed 128 := .zeros 128
+  sname : Fixed serverNameCapacity := .zeros serverNameCapacity
+  file : Fixed bootFileCapacity := .zeros bootFileCapacity
   deriving DecidableEq
 
-def Header.broadcast (h : Header) : Bool := h.flags >= 0x8000
+def Header.broadcast (h : Header) : Bool := h.flags >= broadcastFlag
 def Header.hardware (h : Header) : Bytes := h.chaddr.bytes.take h.hlen.toNat
 
 open Codec in
 def Header.codec : Codec Header :=
   (pair byte <| pair byte <| pair byte <| pair byte <| pair word32 <|
    pair word16 <| pair word16 <| pair ip <| pair ip <| pair ip <| pair ip <|
-   pair (fixed hardwareCapacity) <| pair (fixed 64) (fixed 128)).iso
+   pair (fixed hardwareCapacity) <| pair (fixed serverNameCapacity) (fixed bootFileCapacity)).iso
     (fun (op, ht, hl, hops, xid, secs, flags, ci, yi, si, gi, ch, sn, file) =>
       ⟨op, ht, hl, hops, xid, secs, flags, ci, yi, si, gi, ch, sn, file⟩)
     (fun h => (h.op, h.htype, h.hlen, h.hops, h.xid, h.secs, h.flags,
@@ -232,6 +259,9 @@ theorem Header.hardware_length (h : Header) (fits : h.hlen.toNat ≤ hardwareCap
 #guard Codec.word32.exact? [0xfe, 0xdc, 0xba, 0x98] == some 0xfedcba98
 #guard (Codec.word32.exact? [0, 0, 0]).isNone
 #guard (Codec.word32.exact? [0, 0, 0, 0, 0]).isNone
+#guard headerBytes == 236
 #guard (Header.codec.read (List.replicate 235 0)).isNone
+#guard !(Header.broadcast { op := 1, htype := 1, hlen := 6, xid := 0, flags := 0x7fff })
+#guard Header.broadcast { op := 1, htype := 1, hlen := 6, xid := 0, flags := 0x8000 }
 
 end Lutils.Dhcp

@@ -71,28 +71,40 @@ theorem offer_requires_lease (p : Parameters) (h : Header) (kind : p.kind = .off
 
 end Parameters
 
-/-- Restrict the terminal messages to their allowed options. Permit
-relay-agent information (82) for relayed exchanges. -/
+-- DECLINE, RELEASE and NAK all permit these options, including relay information.
+private def terminalOptions : List UInt8 :=
+  [OptionCode.messageType, OptionCode.serverId, OptionCode.message, OptionCode.clientId,
+    OptionCode.relayAgent]
+
+/-- Restrict terminal messages to their allowed options. -/
 def allowed (k : Kind) (code : UInt8) : Bool :=
   match k with
-  | .decline => [50, 53, 54, 56, 61, 82].contains code
-  | .release => [53, 54, 56, 61, 82].contains code
-  | .nak => [53, 54, 56, 60, 61, 82].contains code
+  | .decline => code == OptionCode.requestedAddress || terminalOptions.contains code
+  | .release => terminalOptions.contains code
+  | .nak => code == OptionCode.vendorClass || terminalOptions.contains code
   | _ => true
+
+private def ethernetHardwareType : UInt8 := 1
+private def ethernetAddressBytes : UInt8 := 6
 
 def inspect (p : Packet) : Option Parameters := do
   let xs := (← p.aggregate).all
   let params ← Parameters.parse xs
   guard (xs.all (fun f => allowed params.kind f.code))
   guard (p.header.hlen != 0 || params.clientId.isSome)
-  guard (p.header.htype != 1 || p.header.hlen == 0 || p.header.hlen == 6)
+  guard (p.header.htype != ethernetHardwareType || p.header.hlen == 0 ||
+    p.header.hlen == ethernetAddressBytes)
   guard (p.header.ciaddr != .broadcast)
   guard (!(params.requested.any fun ip => !ip.specified))
   guard (!(params.server.any fun ip => !ip.specified))
   return params
 
-/-- IPv4 datagram limit less minimum IPv4 and UDP headers. -/
-def maxPayload : Nat := 65535 - 20 - 8
+private def maxDatagramBytes : Nat := UInt16.size - 1
+private def minIPv4HeaderBytes : Nat := 20
+private def udpHeaderBytes : Nat := 8
+
+/-- IPv4's 16-bit total length includes both headers and the DHCP payload. -/
+def maxPayload : Nat := maxDatagramBytes - (minIPv4HeaderBytes + udpHeaderBytes)
 
 /-- DHCP-specific validation is separate from lossless Packet decoding. -/
 structure Message where
@@ -170,6 +182,13 @@ end Lutils.Dhcp
 
 namespace Lutils.Dhcp.Vectors
 
+private def allowedCodes (kind : Kind) : List UInt8 :=
+  ((List.range UInt8.size).map UInt8.ofNat).filter (allowed kind)
+
+#guard allowedCodes .decline == [50, 53, 54, 56, 61, 82]
+#guard allowedCodes .release == [53, 54, 56, 61, 82]
+#guard allowedCodes .nak == [53, 54, 56, 60, 61, 82]
+
 -- Independent wire vectors. No encoder or packet constructors are used.
 private def requestHead : Bytes :=
   [1, 1, 6, 0, 0x39, 0x03, 0xf3, 0x26, 0, 7, 128, 0] ++ List.replicate 16 0 ++
@@ -191,6 +210,8 @@ private def discover : Bytes :=
 #guard (Message.parse (requestHead ++ [53, 1, 2, 255])).isNone
 #guard (Message.parse (requestHead ++ [53, 1, 3, 54, 4, 192, 0, 2, 1, 255])).isNone
 #guard (Message.parse (requestHead ++ [53, 1, 3, 50, 4, 192, 0, 2, 33, 255])).isSome
+#guard (Message.parse ([1, 1, 5] ++ discover.drop 3)).isNone
+#guard (Message.parse ([1, 2, 5] ++ discover.drop 3)).isSome
 #guard (Message.parse ([1, 1, 17] ++ discover.drop 3)).isNone
 #guard (Message.parse ([2] ++ discover.drop 1)).isNone
 #guard (Message.parse (discover.take 263)).isNone
