@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.TabStops
 import Lutils.Shared.TextApplet
 
@@ -31,9 +32,30 @@ private def reservedLines : Nat := headerLines + footerLines
 
 def Options.headers (o : Options) : Bool := !o.omitHeader && o.height > reservedLines
 
+private def Options.lineSpacing (o : Options) : Nat := if o.doubleSpace then 2 else 1
+
 def Options.rows (o : Options) : Nat :=
   let body := if o.headers then o.height - reservedLines else o.height
-  if o.doubleSpace then max 1 (body / 2) else body
+  if o.doubleSpace then max 1 (body / o.lineSpacing) else body
+
+def Options.pageCapacity (o : Options) : Nat := o.rows * o.columns
+
+def Options.footerBlanks (o : Options) (printedRows : Nat) : Nat :=
+  (o.rows - printedRows) * o.lineSpacing + footerLines
+
+/-- In double-spaced output a full page always gets a final spacer. Without
+headers, a short page gets one only for a complete, newline-terminated
+input row. Down-column layout balances a short page after reading it. -/
+def Options.spaceAfterLastRow (o : Options) (lines : Nat) (terminated : Bool) : Bool :=
+  o.headers || lines == o.pageCapacity ||
+    (terminated && (o.columns == 1 || o.across) && lines % o.columns == 0)
+
+#guard
+  let o : Options := { omitHeader := true, doubleSpace := true, columns := 2, across := true }
+  o.spaceAfterLastRow 4 true && !o.spaceAfterLastRow 4 false && !o.spaceAfterLastRow 3 true
+#guard
+  let o : Options := { height := 8, doubleSpace := true, columns := 2 }
+  !o.spaceAfterLastRow 4 true && o.spaceAfterLastRow 8 false
 
 /-- A bare -s joins full lines with a tab. An explicit -w restores fixed
 columns and changes the default -s separator to the empty string. -/
@@ -111,11 +133,14 @@ def rowCount (n cols : Nat) : Nat :=
 private def cells (n cols row : Nat) : Nat :=
   if row < n / cols then cols else n % cols
 
-/-- Down the page, each of the first n % cols columns has one extra line.
-Across the page, only the last row can be short. -/
+/-- When balancing columns, the first n % cols columns each get an extra
+line. Count only those extras that precede the requested column. -/
+private def linesBeforeColumn (n cols col : Nat) : Nat :=
+  col * (n / cols) + min col (n % cols)
+
 private def index (across : Bool) (n cols row col : Nat) : Nat :=
   if across then row * cols + col
-  else col * (n / cols) + min col (n % cols) + row
+  else linesBeforeColumn n cols col + row
 
 /-- Neither filling order reads past a partial page. -/
 private theorem index_lt (across : Bool) (n cols row col : Nat)
@@ -125,7 +150,7 @@ private theorem index_lt (across : Bool) (n cols row col : Nat)
   unfold rowCount at hr
   have rowBound : row ≤ n / cols := by split at hr <;> omega
   unfold cells at hc
-  unfold index
+  unfold index linesBeforeColumn
   split
   · rw [Nat.mul_comm row]
     split at hc
@@ -147,15 +172,42 @@ private theorem index_lt (across : Bool) (n cols row col : Nat)
       rw [Nat.succ_mul] at bound
       omega
 
-/-- GNU pr tabifies runs of blanks in multi-column output only. A single
-space immediately before a tab stop remains a space. -/
+private def spaceByte := ' '.toNat.toUInt8
+
+/-- Count the tab stops crossed by a run of blanks. A single blank remains
+a space even when the very next column is a tab stop. -/
+private def tabsTo (pos goal : Nat) : Nat :=
+  if pos + 1 < goal then goal / TabWidth.eight.value - pos / TabWidth.eight.value else 0
+
+/-- When tabs are emitted, only the remainder past the last stop needs
+spaces, even when the first tab started partway through an interval. -/
+private theorem tabsTo_exact (pos goal : Nat) (h : 0 < tabsTo pos goal) :
+    let width := TabWidth.eight.value
+    (pos / width + tabsTo pos goal) * width + goal % width = goal := by
+  by_cases gap : pos + 1 < goal
+  · simp only [tabsTo, gap, ↓reduceIte, TabWidth.eight] at h ⊢
+    omega
+  · simp [tabsTo, gap] at h
+
 private def pad (out : ByteArray) (pos goal : Nat) : ByteArray := Id.run do
   let mut out := out
-  let tabs := if pos + 1 < goal then goal / 8 - pos / 8 else 0
-  for _ in [:tabs] do out := out.push 9
-  let blanks := if tabs == 0 then goal - pos else goal % 8
-  for _ in [:blanks] do out := out.push 32
+  let tabs := tabsTo pos goal
+  for _ in [:tabs] do out := out.push Ascii.Control.ht.byte
+  let blanks := if tabs == 0 then goal - pos else goal % TabWidth.eight.value
+  for _ in [:blanks] do out := out.push spaceByte
   return out
+
+#guard pad .empty 7 8 == " ".toUTF8
+#guard pad .empty 7 9 == "\t ".toUTF8
+#guard pad .empty 6 16 == "\t\t".toUTF8
+
+private def nextColumn (pos : Nat) (byte : UInt8) : Nat :=
+  if byte == Ascii.Control.ht.byte then TabWidth.eight.next pos
+  else if byte == Ascii.Control.bs.byte then pos - 1
+  else if Ascii.isPrintable byte then pos + 1 else pos
+
+#guard nextColumn 0 8 == 0 && nextColumn 3 8 == 2 && nextColumn 8 9 == 16
+#guard nextColumn 0 32 == 1 && nextColumn 0 126 == 1 && nextColumn 0 127 == 0
 
 private def column (o : Options) (out line : ByteArray) (start : Nat) (last : Bool) :
     ByteArray × Nat := Id.run do
@@ -163,11 +215,9 @@ private def column (o : Options) (out line : ByteArray) (start : Nat) (last : Bo
   let mut printed := start
   let mut pos := 0
   for byte in line do
-    let next := if byte == 9 then TabWidth.eight.next pos
-      else if byte == 8 then pos - 1
-      else if byte >= 32 && byte < 127 then pos + 1 else pos
+    let next := nextColumn pos byte
     if !o.joinLines && next > o.columnWidth then break
-    if byte != 32 && (byte != 9 || o.divider == "\t") then
+    if byte != spaceByte && (byte != Ascii.Control.ht.byte || o.divider == "\t") then
       out := (pad out printed (start + pos)).push byte
       printed := start + next
     pos := next
@@ -175,12 +225,23 @@ private def column (o : Options) (out line : ByteArray) (start : Nat) (last : Bo
     return (pad out printed (start + pos), start + pos)
   return (out, printed)
 
+/-- The line number occupies one tab interval. Expand the separator in
+multi-column mode because each column can begin between tab stops. -/
+private def lineLabel (number : Nat) (multi : Bool) : ByteArray :=
+  let digits := padLeft lineNumberWidth ' ' (toString number)
+  let label := (digits.drop (digits.length - lineNumberWidth)).copy
+  let sep := if multi then TextApplet.spaces (TabWidth.eight.value - lineNumberWidth) else "\t"
+  (label ++ sep).toUTF8
+
+#guard lineLabel 123456 true == "23456   ".toUTF8
+#guard lineLabel 1 false == "    1\t".toUTF8
+
 def renderRow (o : Options) (lines : Array ByteArray) (first : Nat)
     (row : Fin (rowCount lines.size o.columns)) : ByteArray := Id.run do
   let multi := o.columns != 1
   let sep := o.divider.toUTF8
   let mut out := if multi then pad .empty 0 o.margin
-    else ByteArray.mk (Array.replicate o.margin 32)
+    else ByteArray.mk (Array.replicate o.margin spaceByte)
   let mut pos := o.margin
   let count := cells lines.size o.columns row.val
   for h : col in [:count] do
@@ -198,16 +259,13 @@ def renderRow (o : Options) (lines : Array ByteArray) (first : Nat)
       else
         out := out.fastAppend sep
         pos := pos + sep.size
-    if o.numbered then
-      let digits := padLeft lineNumberWidth ' ' (toString (first + i))
-      let label := (digits.drop (digits.length - lineNumberWidth)).copy
-      line := (label ++ if multi then "   " else "\t").toUTF8.fastAppend line
+    if o.numbered then line := (lineLabel (first + i) multi).fastAppend line
     if multi then
       let (bytes, next) := column o out line pos (col + 1 == count)
       out := bytes
       pos := next
     else out := out.fastAppend line
-  return out.push 10
+  return out.push Ascii.Control.lf.byte
 
 #guard (parse ["-T2a", "-w40", "-o", "4", "--", "-s"]).toOption.map
     (fun o => (o.columns, o.across, o.columnWidth, o.margin, o.files)) ==

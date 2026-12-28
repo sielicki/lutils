@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.ByteFold
 import Lutils.Shared.Filesystem
 import Lutils.Shared.TextApplet
@@ -11,14 +12,15 @@ inductive Format where
 
 /-- The list specification makes the two-byte DOS newline explicit. -/
 def translated (format : Format) (byte : UInt8) : List UInt8 :=
-  if byte == 13 then []
-  else if byte == 10 && format == .dos then [13, byte]
+  if byte == Ascii.Control.cr.byte then []
+  else if byte == Ascii.Control.lf.byte && format == .dos then [Ascii.Control.cr.byte, byte]
   else [byte]
 
 /-- Emit directly into a packed buffer without building a list per byte. -/
 @[inline] private def emit (format : Format) (out : ByteArray) (byte : UInt8) : ByteArray :=
-  if byte == 13 then out
-  else if byte == 10 && format == .dos then (out.push 13).push byte
+  if byte == Ascii.Control.cr.byte then out
+  else if byte == Ascii.Control.lf.byte && format == .dos then
+    (out.push Ascii.Control.cr.byte).push byte
   else out.push byte
 
 def convert (format : Format) (input : ByteArray) : ByteArray :=
@@ -53,10 +55,10 @@ theorem convert_append (format : Format) (a b : ByteArray) :
 
 private theorem translated_twice (target first : Format) (b : UInt8) :
     (translated first b).flatMap (translated target) = translated target b := by
-  by_cases cr : b = 13
+  by_cases cr : b = Ascii.Control.cr.byte
   · subst b
     cases target <;> cases first <;> decide
-  by_cases lf : b = 10
+  by_cases lf : b = Ascii.Control.lf.byte
   · subst b
     cases target <;> cases first <;> decide
   simp [translated, cr, lf]
