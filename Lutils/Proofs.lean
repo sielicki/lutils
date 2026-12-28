@@ -5,6 +5,9 @@ import Lutils.Compression.LzmaModel
 import Lutils.Compression.Lzop
 import Lutils.Getfacl.Main
 import Lutils.Getsebool.Query
+import Lutils.Hexdump.Format
+import Lutils.Shared.Ascii
+import Lutils.Shared.Caret
 import Lutils.Install.Main
 import Lutils.Join.Main
 import Lutils.Mkfifo.Main
@@ -78,6 +81,9 @@ open scoped Lutils
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
 #guard_proofs Lutils.Getsebool.validNames_iff, Lutils.Getsebool.parseQuery_after_terminator, Lutils.Getsebool.parseBit_iff, Lutils.Getsebool.renderState_iff
+#guard_proofs Lutils.Ascii.Control.ofByte_byte, Lutils.Ascii.Control.byte_injective, Lutils.Ascii.control_not_printable
+#guard_proofs Lutils.Caret.key_printable, Lutils.Caret.key_involutive, Lutils.Caret.append_bounds
+#guard_proofs Lutils.Hexdump.signedWord_bounds
 #guard_proofs Lutils.Install.permissions_override
 #guard_proofs Lutils.Install.comparable_regular
 #guard_proofs Lutils.Compression.copyMatch_size, Lutils.Compression.copyMatch_prefix
