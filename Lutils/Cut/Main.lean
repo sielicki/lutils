@@ -194,7 +194,7 @@ private def cutDelimiterBytes (value : String) : ByteArray :=
 /-- Only the input delimiter must be exactly one byte. -/
 private def cutInputDelimiter? (value : String) : Option UInt8 :=
   let bytes := cutDelimiterBytes value
-  if h : bytes.size = 1 then some bytes[0]'(by omega) else none
+  if bytes.size = 1 then bytes[0]? else none
 
 #guard cutInputDelimiter? "" == some 0 && cutInputDelimiter? ":" == some 58
 #guard (cutInputDelimiter? "é").isNone && (cutInputDelimiter? "::").isNone

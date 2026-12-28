@@ -257,7 +257,7 @@ classifier over the entire byte range, including optional GNU nonbreaking space.
 theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
     wcSpace byte gnuSpaces = wcUnicodeSpace byte.toNat gnuSpaces := by
   have bound : byte.toNat < UInt8.size := UInt8.toNat_lt byte
-  rw [wcUnicodeSpace, if_pos bound, UInt8.ofNat_toNat]
+  rw [wcUnicodeSpace, ite_eq_left bound, UInt8.ofNat_toNat]
 
 #guard wcSpace 160 true && !wcSpace 160 false
 #guard wcUnicodeSpace 0x2007 true && !wcUnicodeSpace 0x2007 false
