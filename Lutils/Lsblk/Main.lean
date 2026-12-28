@@ -5,6 +5,32 @@ namespace Lutils
 
 open Linux
 
+private def deviceName (arg : String) : String :=
+  match arg.dropPrefix? "/dev/" with
+  | some name => name.copy
+  | none => arg
+
+private def bytesPerKiB : Nat := 1024
+
+/-- The block count in /proc/partitions is always in KiB. -/
+private def partitionSize (bytes : Bool) (blocks : String) : Except String Nat := do
+  let kib ← parseNumber blocks
+  return if bytes then kib * bytesPerKiB else kib
+
+-- util-linux distinguishes partial success from a complete lookup failure.
+private def exitNoMatch : UInt32 := 32
+private def exitPartialMatch : UInt32 := 64
+
+private def lookupStatus (printed : Bool) (missing : Array (String × String)) : UInt32 :=
+  if missing.isEmpty then exitOk else if printed then exitPartialMatch else exitNoMatch
+
+#guard deviceName "/dev/sda" == "sda" && deviceName "sda" == "sda"
+#guard (partitionSize true "3").toOption == some 3072 &&
+  (partitionSize false "3").toOption == some 3 && (partitionSize true "bad").toOption.isNone
+#guard
+  let missing := #[("/dev/sda", "sda")]
+  lookupStatus false #[] == 0 && lookupStatus false missing == 32 && lookupStatus true missing == 64
+
 /-- `lsblk [-b] [-n|--noheadings] [DEVICE...]` lists partitions in KiB or bytes (-b).
     Use -n or --noheadings to omit the column names. -/
 def runLsblk : Applet := linuxApplet "lsblk [-b] [-n|--noheadings] [DEVICE...]" fun args => do
@@ -21,14 +47,13 @@ def runLsblk : Applet := linuxApplet "lsblk [-b] [-n|--noheadings] [DEVICE...]" 
         | 'n' => headings := false
         | _ => usageError
     else
-      let name := if arg.startsWith "/dev/" then (arg.drop 5).copy else arg
-      devices := devices.push (arg, name)
+      devices := devices.push (arg, deviceName arg)
   let mut missing := devices
   let mut printed := false
   for line in ← rows "/proc/partitions" do
     let [major, minor, blocks, name] := wordsOf line | continue
     if major == "major" || (!devices.isEmpty && !missing.any (·.2 == name)) then continue
-    let size := (← number blocks) * (if bytes then 1024 else 1)
+    let size ← IO.ofExcept (partitionSize bytes blocks)
     if headings && !printed then
       IO.println (if bytes then "NAME MAJ:MIN SIZE_BYTES" else "NAME MAJ:MIN SIZE_KiB")
     IO.println s!"{name} {major}:{minor} {size}"
@@ -41,8 +66,7 @@ def runLsblk : Applet := linuxApplet "lsblk [-b] [-n|--noheadings] [DEVICE...]" 
       | .ok _ => "not a block device"
       | .error e => describeLookupError e
     reportError "lsblk" s!"{arg}: {reason}"
-  -- util-linux distinguishes a partial match (64) from no matches (32).
-  return if missing.isEmpty then exitOk else if printed then 64 else 32
+  return lookupStatus printed missing
 
 abbrev LsblkApplet := AppletTag "lsblk" runLsblk
 
