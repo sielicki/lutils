@@ -71,7 +71,7 @@ def classifySuffix (style : LsIndicator) (mode : Nat) : String :=
   let special := style == .classify || style == .fileType
   match FileStat.typeBits mode with
   | FileStat.regularType =>
-    if style = .classify ∧ mode &&& FileStat.executeMask ≠ 0 then "*" else ""
+    if style = .classify ∧ mode &&& Lutils.Mode.executeMask ≠ 0 then "*" else ""
   | FileStat.directoryType => if style == .none then "" else "/"
   | FileStat.symlinkType => if special then "@" else ""
   | FileStat.fifoType => if special then "|" else ""

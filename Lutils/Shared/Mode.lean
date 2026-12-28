@@ -1,16 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.PermissionBits
 /- Numeric and symbolic file permissions shared by chmod and install. -/
 
 namespace Lutils.Mode
-
-/-- All permission and special bits, excluding the file type. -/
-def permissionMask : Nat := 0o7777
 
 private def setIdMask : Nat := 0o6000
 private def stickyBit : Nat := 0o1000
 private def readMask : Nat := 0o444
 private def writeMask : Nat := 0o222
-private def executeMask : Nat := 0o111
 
 -- Each symbolic class also controls its corresponding special bit.
 private def userScope : Nat := 0o4700
