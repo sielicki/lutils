@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Common
 import Lutils.Tar.Path
 import Lutils.Unzip.Archive
@@ -31,12 +32,18 @@ def parse (args : List String) : Except String Options := do
   if action == .extract && archive == "-" then throw "extraction requires a named archive"
   return ⟨action, flags.count 'q', archive, names.map String.toUTF8⟩
 
-private def asciiDelete := 0x7f
 private def c1ControlLimit := 0xa0
 
+/-- ZIP names are decoded before display. Only narrow actual ASCII
+characters to bytes, and mask the C1 control range separately. -/
+private def listingChar (c : Char) : Char :=
+  if c.toNat ≤ Ascii.Control.del.byte.toNat then
+    if Ascii.isControl c.toNat.toUInt8 then '?' else c
+  else if c.toNat < c1ControlLimit then '?'
+  else c
+
 def printable (s : String) : String :=
-  String.ofList (s.toList.map fun c =>
-    if c.toNat < ' '.toNat || (asciiDelete ≤ c.toNat && c.toNat < c1ControlLimit) then '?' else c)
+  String.ofList (s.toList.map listingChar)
 
 private def Dos.epoch := 1980
 private def Dos.dayBits := 5
@@ -116,6 +123,7 @@ def targets (entries : Array (Member × Nat)) : Except String Plan := do
 #guard (parse ["-"]).toOption.isNone
 #guard dosTime (33 * 65536 + 13 * 2048 + 45 * 32 + 3) == "01-01-1980 13:45"
 #guard printable "a\n\x1bb" == "a??b"
+#guard printable "\x1f ~\x7f\x80\x9f\xa0Ā" == "? ~???\xa0Ā"
 
 #guard
   let entry : Member := ⟨"a".toUTF8, 0, 0, 0, 0, 0, 0, some 0o106755⟩

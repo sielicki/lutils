@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Dump
 
 namespace Lutils.Hexdump
@@ -59,7 +60,7 @@ private def Field.cell (f : Field) (atByte : Nat) (data : ByteArray) (i : Nat) :
     | .signed =>
       let modulus := UInt8.size ^ f.bytes
       if 2 * n < modulus then toString n else "-" ++ toString (modulus - n)
-    | .printable => String.singleton (Dump.printableChar n)
+    | .printable => String.singleton (Dump.printableChar n.toUInt8)
   if f.zero && raw.startsWith "-" then
     return "-" ++ padLeft (f.width - 1) '0' (raw.drop 1).copy
   return padLeft f.width (if f.zero then '0' else ' ') raw
@@ -86,19 +87,20 @@ def decimal : Display :=
       Dump.offset (.hex Dump.defaultOffsetWidth) atByte ++ render [field] atByte data ++ "\n"
     endWidth := Dump.defaultOffsetWidth }
 
-private def escapes (text : String) : String := Id.run do
-  let mut escaped := false
-  let mut result := ""
-  for c in text.toList do
-    if escaped then
-      let ch := match c with
-        | 'n' => '\n' | 't' => '\t' | 'r' => '\r' | 'a' => '\x07'
-        | 'b' => '\x08' | 'f' => '\x0c' | 'v' => '\x0b' | x => x
-      result := result.push ch
-      escaped := false
-    else if c == '\\' then escaped := true
-    else result := result.push c
-  return result
+/-- An unknown escape quotes the next character. A trailing backslash
+has no character to quote and contributes nothing. -/
+private def escapes (text : String) : String :=
+  go "" text.toList
+where
+  go (out : String) : List Char → String
+    | [] | ['\\'] => out
+    | '\\' :: c :: cs =>
+      let decoded := ((Ascii.Control.ofEscape? c).map Ascii.Control.char).getD c
+      go (out.push decoded) cs
+    | c :: cs => go (out.push c) cs
+
+#guard escapes "\\a\\b\\f\\n\\r\\t\\v" == "\x07\x08\x0c\n\r\t\x0b"
+#guard escapes "A\\\\B\\q\\é\\" == "A\\Bqé"
 
 private def defaultIntegerBytes : Nat := 4
 private def maxFormatCount : Nat := 1024 * 1024
