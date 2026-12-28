@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Linux
 import Lutils.Shared.LinuxMemory
 
@@ -26,7 +27,8 @@ private def checkDelay (arg : String) : Except String Unit := do
   let negative := raw.head? == some '-'
   let digits := if negative || raw.head? == some '+' then raw.tail else raw
   let some n := (String.ofList digits).toNat? | throw s!"illegal delay: '{arg}'"
-  if n > (if negative then 2^63 else 2^63 - 1) then
+  let bound := if negative then Int64.minValue.toInt.natAbs else Int64.maxValue.toInt.toNat
+  if n > bound then
     throw s!"illegal delay: '{arg}': Numerical result out of range"
   if negative || n == 0 then throw "delay must be positive integer"
 
@@ -81,6 +83,10 @@ def parse (args : List String) : Except String Command := do
 #guard (parse ["-onHd60", "--", "--invalid"]).toOption == some (.snapshot true true)
 #guard (parse ["--delay", " +1", "-ohx"]).toOption == some .help
 #guard (parse ["-od"]).toOption == some (.usageError "option requires an argument -- 'd'")
+#guard (parse ["--delay=9223372036854775807", "-h"]).toOption == some .help
+#guard match checkDelay "-9223372036854775808" with
+  | .error msg => msg == "delay must be positive integer"
+  | _ => false
 #guard match parse ["-d", "--help"] with
   | .error msg => msg == "illegal delay: '--help'"
   | _ => false
@@ -93,15 +99,18 @@ inductive Size where
   | mib (n : Nat)
   | gib (n : Nat)
 
+private def kibPerMiB := ByteUnits.binaryStep
+private def kibPerGiB := ByteUnits.binaryStep * kibPerMiB
+
 def Size.ofKiB (n : Nat) : Size :=
-  if n > 0 ∧ 1024^2 ∣ n then .gib (n / 1024^2)
-  else if n > 0 ∧ 1024 ∣ n then .mib (n / 1024)
+  if n > 0 ∧ kibPerGiB ∣ n then .gib (n / kibPerGiB)
+  else if n > 0 ∧ kibPerMiB ∣ n then .mib (n / kibPerMiB)
   else .kib n
 
 def Size.toKiB : Size → Nat
   | .kib n => n
-  | .mib n => n * 1024
-  | .gib n => n * 1024^2
+  | .mib n => n * kibPerMiB
+  | .gib n => n * kibPerGiB
 
 /-- Human-readable sizes preserve the exact kernel counter. -/
 theorem Size.toKiB_ofKiB (n : Nat) : (Size.ofKiB n).toKiB = n := by
@@ -126,7 +135,7 @@ def snapshotLine? (human : Bool) (line : String) : Option String :=
   if line.contains "Huge" then some (if human then humanHugePage line else line) else none
 
 def nodeIds (names : List String) : List Nat :=
-  let ids := names.filterMap fun n => if n.startsWith "node" then (n.drop 4).copy.toNat? else none
+  let ids := names.filterMap fun n => (n.dropPrefix? "node").bind (·.copy.toNat?)
   ids.mergeSort
 
 #guard nodeIds ["node10", "online", "node2", "nodeX"] == [2, 10]

@@ -655,7 +655,7 @@ private def grepProcess (opts : GrepOptions) (path label : String) (showName pri
     let prefixAt (start : Nat) := grepPrefix opts label showName line.number (line.offset + start)
       (if selected then 58 else 45)
     let bytes ← IO.ofExcept (opts.appendRecord buffer line.bytes terminator prefixAt selected)
-    if bytes.size >= 64 * 1024 || opts.lineBuffered then
+    if bytes.size >= ByteChunkSize.sixtyFourKiB.value.toNat || opts.lineBuffered then
       output.write bytes
       if opts.lineBuffered then output.flush
       return .empty

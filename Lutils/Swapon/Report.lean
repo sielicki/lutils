@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Cli
 import Lutils.Shared.Linux
+import Lutils.Shared.MemorySize
 import Lutils.Shared.TextApplet
 
 namespace Lutils.Swapon
@@ -66,17 +68,12 @@ private def parseEntry (line : String) : Except String Entry := do
   let occupied ← Linux.parseNumber used
   return ⟨name, kind, kib, occupied, priority⟩
 
-private def swapSize (kib : Nat) (bytes : Bool) : String := Id.run do
-  if bytes then return toString (kib * 1024)
-  if kib == 0 then return "0B"
-  let mut scale := 1
-  for unit in ["K", "M", "G", "T", "P", "E"] do
-    if kib < 1024 * scale || unit == "E" then
-      let tenths := (kib * 10 + scale / 2) / scale
-      if tenths % 10 == 0 then return s!"{tenths / 10}{unit}"
-      return s!"{tenths / 10}.{tenths % 10}{unit}"
-    scale := scale * 1024
-  return toString kib
+private def swapSize (kib : Nat) (bytes : Bool) : String :=
+  let size := kib * ByteUnits.bytesPerKiB
+  if bytes then toString size else MemorySize.render size
+
+#guard [0, 1, 1023, 1024, 1536, 1048576].map (swapSize · false) ==
+  ["0B", "1K", "1023K", "1M", "1.5M", "1G"]
 
 def Column.value (col : Column) (bytes : Bool) (entry : Entry) : String :=
   match col with
@@ -103,10 +100,14 @@ theorem Column.value_fits (col : Column) (bytes : Bool) (row : Entry)
     | inr mem => exact Nat.le_trans (ih mem) (Nat.le_max_right _ _)
 
 private def summaryRow (row : Entry) : String :=
-  let tabs := fun n : Nat => if n < 10000000 then "\t\t" else "\t"
-  row.name ++ spaces (max 1 (40 - row.name.utf8ByteSize)) ++ row.kind ++
-    (if row.kind.length < 8 then "\t\t" else "\t") ++ toString row.size ++ tabs row.size ++
-    toString row.used ++ tabs row.used ++ row.priority
+  let nameWidth := 40
+  let tabWidth := 8
+  let field := fun (s : String) => s ++ (if s.length < tabWidth then "\t\t" else "\t")
+  row.name ++ spaces (max 1 (nameWidth - row.name.utf8ByteSize)) ++ field row.kind ++
+    field (toString row.size) ++ field (toString row.used) ++ row.priority
+
+#guard summaryRow ⟨"/s", "file", 10000000, 9999999, "-1"⟩ ==
+  "/s" ++ spaces 38 ++ "file\t\t10000000\t9999999\t\t-1"
 
 private def table (q : Query) (rows : List Entry) : List String :=
   let layout := q.columns.map fun col => (col, if q.raw then 0 else col.width q.bytes rows)

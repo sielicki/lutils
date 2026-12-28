@@ -196,7 +196,7 @@ def CommSource.advance (source : CommSource) (policy : CommOrderPolicy)
             warned := source.warned || diagnosed }, diagnosed)
 
 private def commOpen (path : String) (terminator : UInt8)
-    (chunkSize : USize := 64 * 1024) : IO CommSource := do
+    (chunkSize : USize := ByteChunkSize.sixtyFourKiB.value) : IO CommSource := do
   let handle ← if path == "-" then IO.getStdin
     else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
   return { reader := { handle := handle, terminator := terminator,
@@ -225,7 +225,7 @@ def runComm : Applet := fun prog args => do
         return exitFail
   -- Two stdin operands share one stream; read a byte at a time so neither
   -- source prefetches records belonging to the other.
-  let chunkSize := if firstPath == "-" && secondPath == "-" then 1 else 64 * 1024
+  let chunkSize := if firstPath == "-" && secondPath == "-" then 1 else ByteChunkSize.sixtyFourKiB.value
   let mut first ← try commOpen firstPath opts.terminator chunkSize catch error =>
     reportFileError prog firstPath error
     return exitFail
@@ -249,7 +249,7 @@ def runComm : Applet := fun prog args => do
     if column != .common then sawUnique := true
     counts := counts.bump column
     outputBuffer := commAppend opts column record outputBuffer
-    if outputBuffer.size >= 64 * 1024 then
+    if outputBuffer.size >= ByteChunkSize.sixtyFourKiB.value.toNat then
       output.write outputBuffer
       outputBuffer := ByteArray.empty
     match column with

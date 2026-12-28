@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Common
 import Lutils.Shared.CopyFile
 import Lutils.Shared.PipeReader
@@ -6,12 +7,16 @@ import Lutils.Shared.PipeReader
 namespace Lutils
 namespace Dd
 
+open ByteUnits
+
+private def maxRecordBytes : Nat := 16 * bytesPerMiB
+
 structure Options where
   src : String := "-"
   dest : Option String := none
   bs : Option Nat := none
-  ibs : Nat := 512
-  obs : Nat := 512
+  ibs : Nat := blockBytes
+  obs : Nat := blockBytes
   skip : Nat := 0
   seek : Option Nat := none
   count : Option Nat := none
@@ -36,14 +41,14 @@ private def factor (s : String) : Option Nat := do
   let scale ← match suffix with
     | [] | ['c'] => some 1
     | ['w'] => some 2
-    | ['b'] => some 512
+    | ['b'] => some blockBytes
     | unit :: rest => do
       let units := "KMGTPE".toList
       let index := units.idxOf (if unit == 'k' then 'K' else unit)
       guard (index < units.length)
       let base ← match rest with
-        | [] | ['i', 'B'] => some 1024
-        | ['B'] => some 1000
+        | [] | ['i', 'B'] => some binaryStep
+        | ['B'] => some decimalStep
         | _ => none
       pure (base ^ (index + 1))
   return n * scale
@@ -67,7 +72,7 @@ private def parseOperand (opts : Options) (arg : String) : Except String Options
     if key == "skip" then return { opts with skip := n }
     if key == "seek" then return { opts with seek := some n }
     if key == "count" then return { opts with count := some n }
-    unless n > 0 && n <= 16777216 do throw "block size must be 1 to 16777216"
+    unless n > 0 && n ≤ maxRecordBytes do throw s!"block size must be 1 to {maxRecordBytes}"
     if key == "ibs" then return { opts with ibs := n }
     if key == "obs" then return { opts with obs := n }
     return { opts with bs := some n }
@@ -89,7 +94,7 @@ private def parseOperand (opts : Options) (arg : String) : Except String Options
 
 def parse (args : List String) : Except String Options := do
   let opts ← args.foldlM parseOperand {}
-  if opts.offset >= 2 ^ 63 then throw "output offset out of range"
+  if opts.offset ≥ fileOffsetLimit then throw "output offset out of range"
   return opts
 
 def syncBlock (size : Nat) (block : ByteArray) : ByteArray :=
@@ -114,6 +119,10 @@ theorem refuse_input_alias (source target : CopyFile.Stat)
 
 #guard (parse ["bs=1K", "obs=7", "seek=3", "conv=sync,notrunc"]).toOption.any fun o =>
   o.inputSize == 1024 && o.offset == 3072 && o.sync && o.notrunc
+#guard (parse []).toOption.any fun o => o.inputSize == 512 && o.outputSize == 512
+#guard quantity "2b" == some 1024
+#guard (parse ["bs=16MiB"]).toOption.any fun o => o.inputSize == 16777216
+#guard (parse ["bs=16777217"]).toOption.isNone
 #guard (parse ["of=out", "skip=1", "bs=2"]).toOption.any fun o => !o.mayUpdate
 #guard (parse ["seek=1E", "obs=8"]).toOption.isNone
 #guard (parse ["conv=sync,"]).toOption.isNone
