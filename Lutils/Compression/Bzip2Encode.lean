@@ -20,14 +20,15 @@ private structure Writer where
 private def Writer.put (out : Writer) (width value : Nat) : Writer := Id.run do
   let bits := (out.pending <<< width) ||| value
   let count := out.count + width
+  let pending := count % bitsPerByte
   let mut bytes := out.bytes
-  for i in [:count / 8] do
-    bytes := bytes.push (bits >>> (count - 8 * (i + 1))).toUInt8
-  return ⟨bytes, bits % (1 <<< (count % 8)), count % 8⟩
+  for i in [:count / bitsPerByte] do
+    bytes := bytes.push (bits >>> (count - bitsPerByte * (i + 1))).toUInt8
+  return ⟨bytes, bits % (1 <<< pending), pending⟩
 
 private def Writer.finish (out : Writer) : ByteArray :=
   if out.count == 0 then out.bytes
-  else out.bytes.push (out.pending <<< (8 - out.count)).toUInt8
+  else out.bytes.push (out.pending <<< (bitsPerByte - out.count)).toUInt8
 
 private def blockCRC (data : ByteArray) : UInt32 :=
   ~~~(foldBytes LegacySum.crcStep blockCRCSeed data)
@@ -111,14 +112,30 @@ private def alphabet (column : ByteArray) : Array UInt8 := Id.run do
     used := used.setIfInBounds byte.toNat true
   return ((Array.range UInt8.size).filter fun i => used.getD i false).map UInt8.ofNat
 
-/-- RUNA and RUNB are the digits 1 and 2, least significant first. -/
+/-- RUNA and RUNB stand for one and two copies. Subtract the mandatory
+first copy before selecting the zero-based symbol and the remaining pairs. -/
+private def runSymbol (n : Nat) : Fin runSymbolCount :=
+  ⟨(n - 1) % runSymbolCount, Nat.mod_lt _ (by decide)⟩
+
+private def runTail (n : Nat) : Nat := (n - 1) / runSymbolCount
+
+private theorem runTail_lt (n : Nat) (positive : 0 < n) : runTail n < n := by
+  unfold runTail runSymbolCount
+  omega
+
+private def readDigit (symbol tail : Nat) : Nat := symbol + 1 + runSymbolCount * tail
+
+private theorem read_run_digit (n : Nat) (positive : 0 < n) :
+    readDigit (runSymbol n).val (runTail n) = n := by
+  dsimp [readDigit, runSymbol, runTail, runSymbolCount]
+  omega
+
+/-- Write run digits least significant first. Zero emits no symbols. -/
 private def putRun (out : Array Nat) (n : Nat) : Array Nat :=
-  if _positive : 0 < n then putRun (out.push ((n - 1) % 2)) ((n - 1) / 2)
+  if _positive : 0 < n then putRun (out.push (runSymbol n).val) (runTail n)
   else out
 termination_by n
-decreasing_by omega
-
-private def readDigit (symbol tail : Nat) : Nat := symbol + 1 + 2 * tail
+decreasing_by exact runTail_lt n _positive
 
 /-- Decoding the appended run recovers its exact length after any earlier digits. -/
 private theorem putRun_spec (out : Array Nat) (n : Nat) :
@@ -126,14 +143,11 @@ private theorem putRun_spec (out : Array Nat) (n : Nat) :
   rw [putRun]
   split
   next h =>
-    rw [putRun_spec _ ((n - 1) / 2), Array.toList_push, List.foldr_append]
-    have step : readDigit ((n - 1) % 2) ((n - 1) / 2) = n := by
-      unfold readDigit
-      omega
-    exact congrArg (fun k => out.toList.foldr readDigit k) step
+    rw [putRun_spec _ (runTail n), Array.toList_push, List.foldr_append]
+    exact congrArg (fun k => out.toList.foldr readDigit k) (read_run_digit n h)
   next h => rw [show n = 0 by omega]
 termination_by n
-decreasing_by omega
+decreasing_by exact runTail_lt n (by assumption)
 
 /-- Rotate the prefix ending at the matching byte while searching for its index.
 Index zero accumulates a run. All other indices leave room for both run digits. -/
@@ -160,7 +174,7 @@ private def moveToFront (column : ByteArray) (initial : Array UInt8) : Array Nat
 private def writeAlphabet (out : Writer) (table : Array UInt8) : Writer := Id.run do
   let mut groups := Array.replicate alphabetGroupCount 0
   for byte in table do
-    let bit := 1 <<< (alphabetGroupSize - 1 - byte.toNat % alphabetGroupSize)
+    let bit := 1 <<< msbShift alphabetGroupSize (byte.toNat % alphabetGroupSize)
     groups := groups.modify (byte.toNat / alphabetGroupSize) (· ||| bit)
   let mut out := out
   for mask in groups do
@@ -169,15 +183,18 @@ private def writeAlphabet (out : Writer) (table : Array UInt8) : Writer := Id.ru
     if mask != 0 then out := out.put alphabetGroupSize mask
   return out
 
-/-- Use two identical complete canonical trees. Split just enough leaves of the
-shorter length to fit the alphabet, keeping the frequent low indices short. -/
+/-- Each unsplit leaf at the shorter width replaces two longer codes with
+one. The deficit from a full tree at the longer width counts those leaves. -/
+private def shortCodeCount (size width : Nat) : Nat := (1 <<< (width + 1)) - size
+
+/-- Use two identical complete canonical trees, keeping frequent low indices short. -/
 private def writeSymbols (out : Writer) (size : Nat) (symbols : Array Nat) : Writer := Id.run do
   let selectors := ceilDiv symbols.size symbolsPerSelector
   let mut out := (out.put tableCountBits minTables).put selectorCountBits selectors
   for _ in [:selectors] do
     out := out.put 1 0
   let width := size.log2
-  let short := (1 <<< (width + 1)) - size
+  let short := shortCodeCount size width
   for _ in [:minTables] do
     out := out.put initialLengthBits width
     for i in [:size] do
@@ -199,7 +216,9 @@ private def writeBlock (out : Writer) (data : ByteArray) (crc : UInt32) : Writer
 #guard blockCRC "123456789".toUTF8 == 0xfc891918
 #guard packRuns "aaaaBBBBBccc".toUTF8 == "aaaa\x00BBBB\x01ccc".toUTF8
 #guard burrowsWheeler "banana".toUTF8 == (3, "nnbaaa".toUTF8)
+#guard [0, 1, 2, 3, 4].map (putRun #[]) == [#[], #[0], #[1], #[0, 0], #[1, 0]]
 #guard putRun #[] 5 == #[0, 1]
+#guard shortCodeCount 4 2 == 4 && shortCodeCount 5 2 == 3
 
 end Bzip2Encoder
 
@@ -213,7 +232,7 @@ def bzip2Encode (data : ByteArray) : Except String ByteArray := do
     let block := data.extract start (start + inputChunkSize)
     let crc := blockCRC block
     out := writeBlock out block crc
-    combined := ((combined <<< 1) ||| (combined >>> 31)) ^^^ crc
+    combined := combineCRC combined crc
   return ((out.put markerBits endMarker).put crcBits combined.toNat).finish
 
 #guard (bzip2Encode ByteArray.empty).toOption ==
