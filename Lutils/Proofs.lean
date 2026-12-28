@@ -10,6 +10,7 @@ import Lutils.Setfacl.Main
 import Lutils.Shared.Acl.Entries
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
+import Lutils.Shared.Dhcp.Build
 import Lutils.Shared.Dhcp.Field
 import Lutils.Shared.Dhcp.Lease
 import Lutils.Shared.Dhcp.Message
@@ -52,6 +53,8 @@ open scoped Lutils
   Lutils.Dhcp.Parameters.request_iff, Lutils.Dhcp.Parameters.offer_requires_lease,
   Lutils.Dhcp.Message.checked, Lutils.Dhcp.Message.roundtrip, Lutils.Dhcp.Message.parse_iff,
   Lutils.Dhcp.Message.wire_bounds, Lutils.Dhcp.Message.server_iff
+#guard_proofs Lutils.Dhcp.emit_lookup, Lutils.Dhcp.sending_size, Lutils.Dhcp.sending_preserves,
+  Lutils.Dhcp.relay_first, Lutils.Dhcp.nak_broadcast, Lutils.Dhcp.configured_unicast
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
