@@ -3,6 +3,7 @@ import Lutils.Shared.Calendar
 import Lutils.Shared.FileStat
 import Lutils.Shared.LocalTime
 import Lutils.Shared.RoundUp
+import Lutils.Shared.TimeUnits
 
 namespace Lutils.Find
 
@@ -48,9 +49,13 @@ private def listingSize (st : FileStat) : String := Id.run do
       return padLeft 3 ' ' (toString major) ++ ", " ++ padLeft 3 ' ' (toString minor)
   return toString st.size
 
+-- Recent entries display a clock time. Allow one hour of future clock skew.
+private def recentDays : Nat := 180
+
 private def listingStamp (t : LocalTime) (age : Int) : String :=
   let date := ((Calendar.monthName t.month).take 3).copy ++ " " ++ padLeft 2 ' ' (toString t.day)
-  if age >= -3600 && age <= 180 * 86400 then
+  if -Int.ofNat TimeUnits.secondsPerHour ≤ age &&
+      age ≤ Int.ofNat (recentDays * TimeUnits.secondsPerDay) then
     date ++ " " ++ padLeft 2 '0' (toString t.hour) ++ ":" ++ padLeft 2 '0' (toString t.minute)
   else date ++ "  " ++ toString t.year
 

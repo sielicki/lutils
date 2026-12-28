@@ -2,6 +2,7 @@
 import Lutils.Ls.Options
 import Lutils.Find.Listing
 import Lutils.Shared.PathQuote
+import Lutils.Shared.TimeUnits
 import Lutils.Shared.VersionOrder
 
 namespace Lutils
@@ -105,12 +106,10 @@ def LsEntry.isDir (e : LsEntry) : Bool :=
 private def extensionKey (name : String) : String :=
   if name.contains '.' then "." ++ ((name.splitOn ".").getLast?.getD "") else ""
 
-private def nanosPerSecond : Int := 1_000_000_000
-
 private def sortKey (sortBy : LsSort) (entry : LsEntry) : Int :=
   match sortBy, entry.stat with
   | .size, some st => st.info.size
-  | .time, some st => st.info.modified * nanosPerSecond + st.modifiedNs
+  | .time, some st => st.info.modified * TimeUnits.nanosPerSecond + st.modifiedNs
   | _, _ => 0
 
 /-- Compare the original bytes before adding indicators. A version tie, such as

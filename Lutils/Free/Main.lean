@@ -2,6 +2,7 @@
 import Lutils.Shared.Linux
 import Lutils.Shared.LinuxMemory
 import Lutils.Shared.RoundUp
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
 
@@ -46,10 +47,9 @@ private def freeError (msg : String) : IO UInt32 := do
   IO.eprintln freeUsage
   return exitFail
 
-private def microsPerMillisecond : Nat := 1000
-private def millisPerSecond : Nat := 1000
+private def microsPerMillisecond := TimeUnits.microsPerSecond / TimeUnits.millisPerSecond
 private def microsecondDigits : Nat := 6
-private def maxSleepMillis := 60 * millisPerSecond
+private def maxSleepMillis := TimeUnits.secondsPerMinute * TimeUnits.millisPerSecond
 
 -- Truncate to microseconds before rounding up to IO.sleep's milliseconds.
 private def freeInterval (raw : String) : Except String Nat := do
@@ -63,7 +63,7 @@ private def freeInterval (raw : String) : Except String Nat := do
   if raw.isEmpty || !rest.tail.all Char.isDigit then throw failure
   let digits := rest.tail.take microsecondDigits
   let fraction := digits ++ List.replicate (microsecondDigits - digits.length) '0'
-  let us := (String.ofList whole).toNat?.getD 0 * 10^microsecondDigits +
+  let us := (String.ofList whole).toNat?.getD 0 * TimeUnits.microsPerSecond +
     (String.ofList fraction).toNat?.getD 0
   if negative || us == 0 then throw s!"seconds argument `{raw}' is not positive number"
   return ceilDiv us microsPerMillisecond
@@ -252,7 +252,7 @@ def runFree : Applet := fun prog args => do
       remaining := remaining - 1
       unless flags.contains "line" do IO.println ""
       (← IO.getStdout).flush
-      let mut delay := interval.getD millisPerSecond
+      let mut delay := interval.getD TimeUnits.millisPerSecond
       while delay > 0 do
         let chunk := min delay maxSleepMillis
         IO.sleep chunk.toUInt32

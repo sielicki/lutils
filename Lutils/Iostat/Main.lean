@@ -2,6 +2,7 @@
 import Batteries.Data.Except
 import Lutils.Shared.Linux
 import Lutils.Shared.Calendar
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
 
@@ -33,8 +34,7 @@ private def cpuCount (stat : List String) : Nat := Id.run do
   return cpus
 
 private def reportDate (seconds : Int) : String :=
-  let secondsPerDay : Int := 24 * 60 * 60
-  let day := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / secondsPerDay))
+  let day := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / Int.ofNat TimeUnits.secondsPerDay))
   let two := fun n : Nat => padLeft 2 '0' (toString n)
   two day.month.val.toNat ++ "/" ++ two day.day.val.toNat ++ "/" ++
     two (day.year.toInt % 100).toNat
