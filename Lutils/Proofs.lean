@@ -12,6 +12,7 @@ import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
 import Lutils.Shared.Dhcp.Field
 import Lutils.Shared.Dhcp.Lease
+import Lutils.Shared.Dhcp.Options
 import Lutils.Shared.Dhcp.Packet
 import Lutils.Shared.Dhcp.Wire
 import Lutils.Shared.Mode
@@ -43,6 +44,9 @@ open scoped Lutils
   Lutils.Dhcp.Schedule.defaults, Lutils.Dhcp.Schedule.bound_iff, Lutils.Dhcp.Schedule.renewing_iff,
   Lutils.Dhcp.Schedule.rebinding_iff, Lutils.Dhcp.Schedule.expired_iff, Lutils.Dhcp.Schedule.expired_stays,
   Lutils.Dhcp.retry_bounds, Lutils.Dhcp.retry_last_minute, Lutils.Dhcp.backoff_bounds
+#guard_proofs Lutils.Dhcp.Kind.roundtrip, Lutils.Dhcp.Kind.unique, Lutils.Dhcp.Kind.reply_iff,
+  Lutils.Dhcp.optional_absent, Lutils.Dhcp.optional_exact, Lutils.Dhcp.readIPs_encode,
+  Lutils.Dhcp.addresses_roundtrip, Lutils.Dhcp.maxSize_iff
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
