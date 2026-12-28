@@ -27,7 +27,7 @@ private def printPage (out : IO.FS.Stream) (o : Options) (timestamp title : Stri
   if o.headers then
     if o.formFeed then out.putStr "\x0c"
     else
-      let blanks := (o.rows - rows) * (if o.doubleSpace then 2 else 1) + 5
+      let blanks := (o.rows - rows) * (if o.doubleSpace then 2 else 1) + footerLines
       out.write (ByteArray.mk (Array.replicate blanks 10))
   else if forced && !o.omitPagination then out.putStr "\x0c"
 

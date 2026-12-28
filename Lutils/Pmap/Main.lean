@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
 import Lutils.Shared.Linux
+import Lutils.Shared.ProcessId
 
 namespace Lutils
 
@@ -44,7 +45,7 @@ end Pmap
 private def pmapPid (arg : String) : IO Nat := do
   if arg == "self" then return (← IO.Process.getPID).toNat
   let pid ← number arg
-  if pid == 0 || pid > 0x7fffffff then usageError
+  unless ProcessId.valid pid do usageError
   return pid
 
 private def readProcessMaps (pid : Nat) : IO (Option (String × List String)) := do
@@ -56,6 +57,9 @@ private def readProcessMaps (pid : Nat) : IO (Option (String × List String)) :=
     if let .noFileOrDirectory .. := e then return none
     throw e
 
+-- procps reports missing processes only through the final status.
+private def missingProcessStatus : UInt32 := 42
+
 /-- List mappings for each PID or self. Use -q or --quiet to omit each mapped size total. -/
 def runPmap : Applet := linuxApplet "pmap [-q|--quiet] PID|self..." fun args => do
   let (flags, operands) := args.partition fun arg => arg == "-q" || arg == "--quiet"
@@ -64,8 +68,7 @@ def runPmap : Applet := linuxApplet "pmap [-q|--quiet] PID|self..." fun args => 
   let mut status := exitOk
   for pid in pids do
     let some (name, maps) ← readProcessMaps pid | do
-      -- procps reports missing processes only through the final status.
-      status := 42
+      status := missingProcessStatus
       continue
     IO.println s!"{pid}: {name}"
     let mut total := 0

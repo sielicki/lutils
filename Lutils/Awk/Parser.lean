@@ -145,8 +145,10 @@ private def expr (input : List String) (sum : Bool) :
       suffix := more
     return (result, suffix)
 
+private def maxExpressionDepth : Nat := 128
+
 private def expression (input : List String) : Except String Item := do
-  let (item, []) ← expr input true 128 | throw "unexpected token"
+  let (item, []) ← expr input true maxExpressionDepth | throw "unexpected token"
   return item
 
 private def regex (token : String) : Except String PosixRegex.Program := do
@@ -157,7 +159,7 @@ private def condition (input : List String) : Except String Condition := do
   if input.isEmpty then return .always
   if let [token] := input then
     if token.startsWith "/" then return .regex (.column 0) (← regex token) false
-  let (left, rest) ← expr input true 128
+  let (left, rest) ← expr input true maxExpressionDepth
   match rest with
   | [] => return .truthy left
   | ["~", pattern] => return .regex left (← regex pattern) false
@@ -190,7 +192,7 @@ private def parseFormat (format : String) (args : List Item) : Except String (Ar
     else if c.isDigit then
       if width == 0 && c == '0' then zeroPad := true
       width := width * 10 + (c.toNat - '0'.toNat)
-      if width > 1048576 then throw "printf width out of range"
+      if width > TextApplet.maxLayoutDimension then throw "printf width out of range"
     else
       if !text.isEmpty then
         parts := parts.push (FormatPart.literal text.toUTF8)
@@ -287,5 +289,7 @@ def parseProgram (script : String) : Except String Program := do
   | _ => false
 #guard (parseProgram "/[/ {print}").toOption.isNone
 #guard (parseProgram "{printf \"%s %s\", NR}").toOption.isNone
+#guard (parseFormat "%1048576s" [.nr]).toOption.isSome
+#guard (parseFormat "%1048577s" [.nr]).toOption.isNone
 
 end Lutils.Awk

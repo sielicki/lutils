@@ -34,7 +34,7 @@ private def emit (expr : Expr) (next : Nat) (code : Array Op) : Nat × Array Op 
   | .anchor kind => (code.size, code.push (.anchor kind next))
   | .reference i => (code.size, code.push (.reference (2 * (i - 1)) next))
   | .capture i body =>
-    if i > 9 then emit body next code else
+    if i > captureLimit then emit body next code else
     let slot := 2 * (i - 1)
     let (entry, code) := emit body code.size (code.push (.save (slot + 1) next))
     (code.size, code.push (.save slot entry))
@@ -66,7 +66,9 @@ def compile (pattern : String) (extended insensitive : Bool) (emacs : Bool := fa
   for op in code do
     if let .reference slot _ := op then
       unless references.contains slot do references := slot :: (slot + 1) :: references
-  return { code, entry, insensitive, references, multiline := emacs, captures := min 9 groups }
+  return { code, entry, insensitive, references, multiline := emacs, captures := min captureLimit groups }
+
+#guard (compile "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\9" true false).toOption.map (·.captures) == some 9
 
 private def wordAt (input : ByteArray) (i : Nat) : Bool :=
   if h : i < input.size then word input[i] else false

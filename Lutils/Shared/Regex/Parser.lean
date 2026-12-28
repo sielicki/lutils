@@ -65,16 +65,20 @@ private def bracket (input : List Char) (insensitive : Bool) : Except String (Ex
 private def digitStep (value : Nat) (c : Char) : Nat :=
   value * 10 + (c.toNat - '0'.toNat)
 
+-- RE_DUP_MAX is inclusive. Retain the first invalid count as an overflow marker.
+private def maxRepetitions : Nat := 32767
+private def intervalOverflow : Nat := maxRepetitions + 1
+
 /-- Saturate above RE_DUP_MAX so huge malformed intervals never build huge naturals. -/
 def intervalNumber (digits : List Char) (seed : Nat := 0) : Nat :=
-  digits.foldl (fun n c => min 32768 (digitStep n c)) (min 32768 seed)
+  digits.foldl (fun n c => min intervalOverflow (digitStep n c)) (min intervalOverflow seed)
 
 theorem intervalNumber_eq (digits : List Char) (seed : Nat) :
     intervalNumber digits seed = min 32768 (digits.foldl digitStep seed) := by
   induction digits generalizing seed with
   | nil => rfl
   | cons c rest ih =>
-    simp only [intervalNumber, List.foldl_cons]
+    simp only [intervalNumber, List.foldl_cons, show intervalOverflow = 32768 by rfl]
     rw [show min 32768 (digitStep (min 32768 seed) c) = min 32768 (digitStep seed c) by
       unfold digitStep
       omega]
@@ -95,7 +99,7 @@ private def interval (input : List Char) (extended : Bool) :
     let '\\' :: more := rest | throw "Unmatched \\{"
     rest := more
   let '}' :: more := rest | throw "Invalid content of \\{\\}"
-  if low > 32767 || high.getD low > 32767 then throw "Regular expression too big"
+  if low > maxRepetitions || high.getD low > maxRepetitions then throw "Regular expression too big"
   if high.getD low < low then throw "Invalid content of \\{\\}"
   return (low, high, more)
 
@@ -182,7 +186,7 @@ def parse (pattern : String) (extended insensitive : Bool) (emacs : Bool := fals
       | (index, parent) :: outer =>
         frame := parent.push (.capture index frame.finish)
         stack := outer
-        if index ≤ 9 then closed := index :: closed
+        if index ≤ captureLimit then closed := index :: closed
       | [] =>
         if !extended then throw "Unmatched ) or \\)"
         frame := frame.push (literal insensitive c)
@@ -228,6 +232,8 @@ def parse (pattern : String) (extended insensitive : Bool) (emacs : Bool := fals
       (.anchor .endWord)), _) => test 95 && !test 45
   | _ => false
 #guard (parse "a{32767,}" true false).toOption.isSome
+#guard (parse "a{1,32767}" true false).toOption.isSome
+#guard (parse "a{1,32768}" true false).toOption.isNone
 #guard ["(", "[", "[z-a]", "[[:bad:]]", "a{9,2}", "a{32768}", "(\\1)", "\\", "*"].all
   (fun pattern => (parse pattern true false).toOption.isNone)
 #guard (parse "\\)" false false).toOption.isNone

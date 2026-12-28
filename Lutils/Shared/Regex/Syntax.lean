@@ -1,6 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 namespace Lutils.PosixRegex
 
+/-- Both matchers support one-digit backreferences from `\1` through `\9`. -/
+def captureLimit : Nat := 9
+
 /-- Patterns and capture offsets use bytes in the C locale. -/
 def fold (insensitive : Bool) (b : UInt8) : UInt8 :=
   if insensitive && 65 ≤ b && b ≤ 90 then b + 32 else b
