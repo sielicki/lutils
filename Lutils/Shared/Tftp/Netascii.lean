@@ -1,16 +1,15 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Tftp.Wire
 
 namespace Lutils.Tftp
 
-private def lineFeed : UInt8 := '\n'.toNat.toUInt8
-private def carriageReturn : UInt8 := '\r'.toNat.toUInt8
-private def nul : UInt8 := 0
+open Ascii.Control (cr lf nul)
 
 /-- Unix text uses LF for a newline. A bare carriage return needs a NUL. -/
 def netByte (b : UInt8) : List UInt8 :=
-  if b = lineFeed then [carriageReturn, lineFeed]
-  else if b = carriageReturn then [carriageReturn, nul]
+  if b = lf.byte then [cr.byte, lf.byte]
+  else if b = cr.byte then [cr.byte, nul.byte]
   else [b]
 
 /-- A pending CR can cross a DATA boundary. The accumulator is reversed
@@ -20,10 +19,10 @@ def localBytes (pending : Bool) (acc : List UInt8) :
   | [] => some (pending, acc)
   | b :: rest =>
     if pending then
-      if b = lineFeed then localBytes false (lineFeed :: acc) rest
-      else if b = nul then localBytes false (carriageReturn :: acc) rest
+      if b = lf.byte then localBytes false (lf.byte :: acc) rest
+      else if b = nul.byte then localBytes false (cr.byte :: acc) rest
       else none
-    else if b = carriageReturn then localBytes true acc rest
+    else if b = cr.byte then localBytes true acc rest
     else localBytes false (b :: acc) rest
 
 theorem netascii_roundtrip (xs acc : List UInt8) :
@@ -31,13 +30,13 @@ theorem netascii_roundtrip (xs acc : List UInt8) :
   induction xs generalizing acc with
   | nil => rfl
   | cons b rest ih =>
-    by_cases lf : b = lineFeed
+    by_cases hLf : b = lf.byte
     · subst b
       simp [List.flatMap_cons, netByte, localBytes, ih]
-    by_cases cr : b = carriageReturn
+    by_cases hCr : b = cr.byte
     · subst b
-      simp [List.flatMap_cons, netByte, localBytes, ih, lf, show nul ≠ lineFeed by decide]
-    simp [List.flatMap_cons, netByte, localBytes, lf, cr, ih]
+      simp [List.flatMap_cons, netByte, localBytes, ih, hLf, show nul.byte ≠ lf.byte by decide]
+    simp [List.flatMap_cons, netByte, localBytes, hLf, hCr, ih]
 
 /-- Decoding a concatenation has the same result as carrying the CR
 state and output across any split, including inside an escape. -/
@@ -69,6 +68,7 @@ theorem text_roundtrip (bytes : ByteArray) :
   simp [fromWire, toWire, netascii_roundtrip, show (Mode.netascii == Mode.octet) = false by rfl]
   rfl
 
+#guard toWire .netascii ⟨#[65, 13, 10, 0, 255]⟩ == ByteArray.mk #[65, 13, 0, 13, 10, 0, 255]
 #guard (fromWire .netascii false false ⟨#[13]⟩).toOption == some (true, ByteArray.empty)
 #guard (fromWire .netascii true true ⟨#[0, 13, 10]⟩).toOption == some (false, ByteArray.mk #[13, 10])
 #guard (fromWire .netascii false true ⟨#[13]⟩).toOption.isNone

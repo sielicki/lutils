@@ -57,7 +57,7 @@ theorem duplicate_never_delivered (config : Settings) (i used : Nat) (pending : 
 
 def Receiver.advance (rx : Receiver) (mode : Mode) (config : Settings) (b : ByteArray) :
     Except Fault (Receiver × ByteArray × Bool) :=
-  let final := decide (b.size < config.block.val)
+  let final := isShortBlock config.block b.size
   let used := rx.used + b.size
   if b.size > config.block.val then .error .illegal
   else if sizeCheck config.size used final then
@@ -71,7 +71,7 @@ theorem advance_progress (rx next : Receiver) (mode : Mode) (config : Settings)
     (h : rx.advance mode config b = .ok (next, out, final)) :
     next.done = rx.done + 1 ∧ next.used = rx.used + b.size ∧
       (final = true ↔ b.size < config.block.val) := by
-  simp only [Receiver.advance] at h
+  simp only [Receiver.advance, isShortBlock] at h
   split at h
   · contradiction
   split at h

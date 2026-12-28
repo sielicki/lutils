@@ -168,6 +168,7 @@ open scoped Lutils
 #guard_proofs Lutils.Tftp.serial_periodic
 #guard_proofs Lutils.Tftp.serial_successor_ne
 #guard_proofs Lutils.Tftp.last_block_bounds
+#guard_proofs Lutils.Tftp.blockPayload_fits, Lutils.Tftp.payload_final_iff
 #guard_proofs Lutils.Tftp.accept_iff
 #guard_proofs Lutils.Tftp.duplicate_acked
 #guard_proofs Lutils.Tftp.final_short
