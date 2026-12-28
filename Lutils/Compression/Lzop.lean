@@ -8,32 +8,42 @@ def magic : ByteArray := ⟨#[0x89, 76, 90, 79, 0, 13, 10, 26, 10]⟩
 
 private def malformed := "invalid lzop archive"
 
-def adler32 (data : ByteArray) : Nat := Id.run do
-  let mut a := 1
-  let mut b := 0
-  for c in data do
-    a := (a + c.toNat) % 65521
-    b := (b + a) % 65521
-  return 65536 * b + a
+private def adlerStep (s : Nat × Nat) (byte : UInt8) : Nat × Nat :=
+  let a := (s.1 + byte.toNat) % 65521
+  (a, (s.2 + a) % 65521)
+
+def adler32 (data : ByteArray) : Nat :=
+  let (a, b) := foldBytes adlerStep (1, 0) data
+  65536 * b + a
+
+theorem adler32_fits (data : ByteArray) : adler32 data < 2^32 := by
+  have bound := foldBytes_invariant adlerStep (1, 0) data
+    (fun _ s => s.1 < 65521 ∧ s.2 < 65521) (by decide)
+    (fun _ _ _ _ => ⟨Nat.mod_lt _ (by decide), Nat.mod_lt _ (by decide)⟩)
+  dsimp [adler32]
+  omega
 
 #guard adler32 ByteArray.empty == 1
 #guard adler32 "Wikipedia".toUTF8 == 0x11e60398
 
-private def readBE (data : ByteArray) (pos count : Nat) : Except String Nat := do
-  let mut n := 0
-  for i in [pos:pos+count] do
-    let some b := data[i]? | throw malformed
-    n := 256 * n + b.toNat
-  return n
+private def readBE (data : ByteArray) (pos count : Nat) : Except String Nat :=
+  if pos + count ≤ data.size then
+    .ok (foldBytes (fun n b => 256 * n + b.toNat) 0 (data.extract pos (pos + count)))
+  else .error malformed
 
-private def push32 (out : ByteArray) (n : Nat) : ByteArray := Id.run do
-  let mut out := out
-  for shift in [24, 16, 8, 0] do out := out.push (n >>> shift).toUInt8
-  return out
+private def push32 (out : ByteArray) (n : Nat) : ByteArray :=
+  [24, 16, 8, 0].foldl (fun bytes shift => bytes.push (n >>> shift).toUInt8) out
 
-private def check (src : ByteArray) (pos : Nat) (crc : Bool) (data : ByteArray) :
+private inductive Checksum where
+  | adler | crc
+
+private def Checksum.compute : Checksum → ByteArray → Nat
+  | .adler => adler32
+  | .crc => fun bytes => (LegacySum.crc32b bytes).toNat
+
+private def check (src : ByteArray) (pos : Nat) (algorithm : Checksum) (data : ByteArray) :
     Except String Nat := do
-  let actual := if crc then (LegacySum.crc32b data).toNat else adler32 data
+  let actual := algorithm.compute data
   unless (← readBE src pos 4) == actual do throw "lzop checksum mismatch"
   return pos + 4
 
@@ -55,14 +65,13 @@ private def header (src : ByteArray) (start : Nat) : Except String (Nat × Nat) 
   let lenPos := p + if modern then 24 else 17
   let n ← readBE src lenPos 1
   let stop := lenPos + 1 + n
-  let crc := flags &&& 0x1000 != 0
-  let mut pos ← check src stop crc (src.extract p stop)
-  if flags &&& 0x40 != 0 then
-    let extra ← readBE src pos 4
-    let next := pos + 4 + extra
-    if next > src.size then throw malformed
-    pos ← check src next crc (src.extract pos next)
-  return (flags, pos)
+  let algorithm : Checksum := if flags &&& 0x1000 != 0 then .crc else .adler
+  let pos ← check src stop algorithm (src.extract p stop)
+  if flags &&& 0x40 == 0 then return (flags, pos)
+  let extra ← readBE src pos 4
+  let next := pos + 4 + extra
+  if next > src.size then throw malformed
+  return (flags, ← check src next algorithm (src.extract pos next))
 
 def validBlock (total raw stored : Nat) : Bool :=
   0 < stored && stored ≤ raw && raw ≤ 64 * 1024 * 1024 && total + raw ≤ 256 * 1024 * 1024
@@ -72,64 +81,69 @@ theorem validBlock_bounds (total raw stored : Nat) (h : validBlock total raw sto
   simp [validBlock] at h
   omega
 
+private def checks (flags adlerBit crcBit : Nat) : List Checksum :=
+  (if flags &&& adlerBit != 0 then [.adler] else []) ++
+  (if flags &&& crcBit != 0 then [.crc] else [])
+
+private def verify (algorithms : List Checksum) (src data : ByteArray) (start : Nat) :
+    Except String Unit :=
+  discard <| algorithms.foldlM (fun pos algorithm =>
+    check src pos algorithm data) start
+
+/-- Checksums of the raw block come first on disk. Validate the packed
+block first to avoid feeding corrupted data into the decoder. -/
 private def block (src : ByteArray) (pos flags total raw : Nat) :
     Except String (ByteArray × Nat) := do
   let stored ← readBE src pos 4
   unless validBlock total raw stored do throw "invalid or oversized lzop block"
-  let adler := flags &&& 1 != 0
-  let crc := flags &&& 256 != 0
-  let mut p := pos + 4
-  let rawChecks := p
-  if adler then p := p + 4
-  if crc then p := p + 4
-  let packedChecks := p
-  let packedAdler := stored < raw && flags &&& 2 != 0
-  let packedCRC := stored < raw && flags &&& 512 != 0
-  if packedAdler then p := p + 4
-  if packedCRC then p := p + 4
-  if p + stored > src.size then throw malformed
-  let chunk := src.extract p (p + stored)
-  let mut atCheck := packedChecks
-  if packedAdler then atCheck ← check src atCheck false chunk
-  if packedCRC then discard <| check src atCheck true chunk
+  let plain := checks flags 1 256
+  let packed := if stored < raw then checks flags 2 512 else []
+  let plainStart := pos + 4
+  let packedStart := plainStart + 4 * plain.length
+  let start := packedStart + 4 * packed.length
+  let stop := start + stored
+  if stop > src.size then throw malformed
+  let chunk := src.extract start stop
+  verify packed src chunk packedStart
   let data ← if stored == raw then pure chunk else Lzo.decode chunk raw
-  atCheck := rawChecks
-  if adler then atCheck ← check src atCheck false data
-  if crc then discard <| check src atCheck true data
-  return (data, p + stored)
+  verify plain src data plainStart
+  return (data, stop)
+
+/-- Each step consumes at least the four-byte size field. A zero field
+ends a member, so any following input must start with another header. -/
+private def members (src : ByteArray) : Nat → Nat → Nat → ByteArray → Except String ByteArray
+  | 0, _, _, _ => .error malformed
+  | fuel + 1, flags, pos, out => do
+    match ← readBE src pos 4 with
+    | 0 =>
+      if pos + 4 == src.size then return out
+      let (newFlags, next) ← header src (pos + 4)
+      members src fuel newFlags next out
+    | raw =>
+      let (data, next) ← block src (pos + 4) flags out.size raw
+      members src fuel flags next (out ++ data)
 
 def decode (src : ByteArray) : Except String ByteArray := do
-  let (initial, firstBlock) ← header src 0
-  let mut flags := initial
-  let mut p := firstBlock
-  let mut out := ByteArray.empty
-  -- Each iteration consumes at least the four-byte size word.
-  for _ in [:src.size / 4] do
-    let raw ← readBE src p 4
-    if raw == 0 then
-      if p + 4 == src.size then return out
-      let (nextFlags, next) ← header src (p + 4)
-      flags := nextFlags
-      p := next
-    else
-      let (data, next) ← block src (p + 4) flags out.size raw
-      out := out ++ data
-      p := next
-  throw malformed
+  let (flags, start) ← header src 0
+  members src (src.size / 4) flags start ByteArray.empty
+
+private def encodeBlock (out raw : ByteArray) : ByteArray :=
+  let compressed := Lzo.encode raw
+  let bytes := if compressed.size < raw.size then compressed else raw
+  let sizes := push32 (push32 out raw.size) bytes.size
+  push32 sizes (adler32 raw) ++ bytes
 
 /-- Deterministic 1.03 header, method LZO1X-1 with Adler-32 over plaintext.
 Use stored blocks if a match stream would expand the input. -/
-def encode (data : ByteArray) : ByteArray := Id.run do
+def encode (data : ByteArray) : ByteArray :=
   let fields := ByteArray.mk #[0x10, 0x30, 0x20, 0xa0, 0x09, 0x40, 1, 5, 3, 0, 0, 1,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  let mut out := push32 (magic ++ fields) (adler32 fields)
+  let initial := push32 (magic ++ fields) (adler32 fields)
   let width := 256 * 1024
-  for i in [0:data.size:width] do
-    let raw := data.extract i (i + width)
-    let compressed := Lzo.encode raw
-    let bytes := if compressed.size < raw.size then compressed else raw
-    out := push32 (push32 (push32 out raw.size) bytes.size) (adler32 raw) ++ bytes
-  return push32 out 0
+  let indexes := List.range ((data.size + width - 1) / width)
+  let out := indexes.foldl (fun acc i =>
+    encodeBlock acc (data.extract (i * width) ((i + 1) * width))) initial
+  push32 out 0
 
 #guard (decode (encode ByteArray.empty)).toOption == some ByteArray.empty
 #guard

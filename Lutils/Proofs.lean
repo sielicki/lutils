@@ -37,7 +37,7 @@ open scoped Lutils
 #guard_proofs Lutils.Compression.Lzo.instruction_size, Lutils.Compression.Lzo.step_bounded
 #guard_proofs Lutils.Compression.Lzo.decoded_size, Lutils.Compression.Lzo.extension_exact
 #guard_proofs Lutils.Compression.Lzo.offset_roundtrip, Lutils.Compression.Lzo.findMatch_sound
-#guard_proofs Lutils.Compression.Lzop.validBlock_bounds
+#guard_proofs Lutils.Compression.Lzop.adler32_fits, Lutils.Compression.Lzop.validBlock_bounds
 #guard_proofs Lutils.Join.selectField_at, Lutils.Join.splitRun_exact
 #guard_proofs Lutils.Mkfifo.permissions_ok
 #guard_proofs Lutils.Reformime.Part.plainName
