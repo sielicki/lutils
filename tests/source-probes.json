@@ -1,0 +1,568 @@
+{
+  "baseline": "3b8886e9f6f54b2eceb4457db06d488fa2403ddc",
+  "run": "https://github.com/sielicki/lutils/actions/runs/52221722361",
+  "versions": [
+    "base64 (GNU coreutils) 9.4",
+    "diff (GNU diffutils) 3.10",
+    "/usr/bin/sed (GNU sed) 4.9",
+    "grep (GNU grep) 3.11",
+    "tar (GNU tar) 1.35",
+    "xargs (GNU findutils) 4.9.0"
+  ],
+  "probes": [
+    {
+      "case": "base32-padded",
+      "tool": "base32",
+      "args": [
+        "-d"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'ABAB'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'AB\\x04\\x14 '",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "base64-padded",
+      "tool": "base64",
+      "args": [
+        "-d"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'12341234'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'1234\\x03\\x13#3@'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "base64-short",
+      "tool": "base64",
+      "args": [
+        "-d"
+      ],
+      "same": false,
+      "reference": [
+        1,
+        "b'12341234'",
+        "",
+        "b'/usr/bin/base64: invalid input\\n'"
+      ],
+      "lutils": [
+        0,
+        "b'1234\\x03\\x13#3@'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "diff-brief",
+      "tool": "diff",
+      "args": [
+        "-q",
+        "a",
+        "b"
+      ],
+      "same": false,
+      "reference": [
+        1,
+        "b'Files a and b differ\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "join-line",
+      "tool": "join",
+      "args": [
+        "-t",
+        "",
+        "left",
+        "right"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'x one two\\n'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "join-case",
+      "tool": "join",
+      "args": [
+        "-i",
+        "left",
+        "right"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'x one two\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"join: unsupported option: '-i'\\n\""
+      ]
+    },
+    {
+      "case": "sed-range",
+      "tool": "sed",
+      "args": [
+        "-n",
+        "-e",
+        "1d",
+        "-e",
+        "1,3p"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'2\\n3\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "sed-append",
+      "tool": "sed",
+      "args": [
+        "N"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'alpha\\nalpha\\nbeta\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'sed: unsupported command\\n'"
+      ]
+    },
+    {
+      "case": "grep-digits",
+      "tool": "grep",
+      "args": [
+        "[[:digit:]]"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'x7\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "grep-word",
+      "tool": "grep",
+      "args": [
+        "-ow",
+        "cat"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'cat\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "sha-ignore",
+      "tool": "sha256sum",
+      "args": [
+        "-c",
+        "--ignore-missing"
+      ],
+      "same": false,
+      "reference": [
+        1,
+        "b'data: OK\\ndir: FAILED open or read\\n'",
+        "",
+        "b'/usr/bin/sha256sum: dir: Is a directory\\n/usr/bin/sha256sum: WARNING: 1 listed file could not be read\\n'"
+      ],
+      "lutils": [
+        0,
+        "b'data: OK\\n'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "sha-comment",
+      "tool": "sha256sum",
+      "args": [
+        "-c",
+        "--strict"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'data: OK\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b'data: OK\\n'",
+        "",
+        "b'sha256sum: WARNING: 1 line is improperly formatted\\n'"
+      ]
+    },
+    {
+      "case": "uniq-dash",
+      "tool": "uniq",
+      "args": [
+        "data",
+        "-"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'alpha\\nbeta\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b''",
+        "dash file b'alpha\\nbeta\\n'",
+        "b''"
+      ]
+    },
+    {
+      "case": "uniq-group",
+      "tool": "uniq",
+      "args": [
+        "-c",
+        "--group"
+      ],
+      "same": false,
+      "reference": [
+        1,
+        "b''",
+        "",
+        "b\"/usr/bin/uniq: --group is mutually exclusive with -c/-d/-D/-u\\nTry '/usr/bin/uniq --help' for more information.\""
+      ],
+      "lutils": [
+        0,
+        "b'alpha\\nalpha\\n\\nbeta\\n'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "numfmt-first",
+      "tool": "numfmt",
+      "args": [
+        "--to=iec"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'1.0K 2048\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'1.0K\\n2.0K\\n'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "numfmt-name",
+      "tool": "numfmt",
+      "args": [
+        "--to=iec"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'1.0K labels\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        2,
+        "b'1.0K\\n'",
+        "",
+        "b'numfmt: invalid number: \\xe2\\x80\\x98labels\\xe2\\x80\\x99\\n'"
+      ]
+    },
+    {
+      "case": "xargs-bytes",
+      "tool": "xargs",
+      "args": [
+        "-0",
+        "/usr/bin/printf",
+        "%s"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'a\\xff'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'xargs: expected UTF-8 input\\n'"
+      ]
+    },
+    {
+      "case": "xargs-quotes",
+      "tool": "xargs",
+      "args": [
+        "/usr/bin/printf",
+        "%s"
+      ],
+      "same": false,
+      "reference": [
+        1,
+        "b''",
+        "",
+        "b'/usr/bin/xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\\n'"
+      ],
+      "lutils": [
+        0,
+        "b'one\\ntwo'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "tar-hardlink",
+      "tool": "tar",
+      "args": [
+        "-cf",
+        "out.tar",
+        "data",
+        "alias"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "[('data', False), ('alias', True)]",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b''",
+        "[('data', False), ('alias', False)]",
+        "b''"
+      ]
+    },
+    {
+      "case": "tar-exclude",
+      "tool": "tar",
+      "args": [
+        "-cf",
+        "out.tar",
+        "--exclude=alias",
+        "data",
+        "alias"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "[('data', False)]",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'tar: unsupported member selection in creation mode\\n'"
+      ]
+    },
+    {
+      "case": "expr-chain",
+      "tool": "expr",
+      "args": [
+        "2",
+        "+",
+        "3",
+        "*",
+        "4"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'14\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        2,
+        "b''",
+        "",
+        "b'expr: syntax error\\n'"
+      ]
+    },
+    {
+      "case": "sum-overflow",
+      "tool": "sum",
+      "args": [
+        "-s"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'254 32897\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'255 32897\\n'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "cut-bytes",
+      "tool": "cut",
+      "args": [
+        "-b1",
+        "-n"
+      ],
+      "same": true,
+      "reference": [
+        0,
+        "b'\\xc3\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'\\xc3\\n'",
+        "",
+        "b''"
+      ]
+    },
+    {
+      "case": "cut-field",
+      "tool": "cut",
+      "args": [
+        "-dé",
+        "-f2"
+      ],
+      "same": true,
+      "reference": [
+        1,
+        "b''",
+        "",
+        "b\"/usr/bin/cut: the delimiter must be a single character\\nTry '/usr/bin/cut --help' for more information.\\n\""
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"cut: the delimiter must be a single character\\nTry 'cut --help' for more information.\\n\""
+      ]
+    },
+    {
+      "case": "cp-parents",
+      "tool": "cp",
+      "args": [
+        "--parents",
+        "data",
+        "dir"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"cp: invalid option -- '--parents'\\n\""
+      ]
+    },
+    {
+      "case": "dd-status",
+      "tool": "dd",
+      "args": [
+        "status=progress"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'alpha\\nalpha\\nbeta\\n'",
+        "",
+        "b'0+1 records in\\n0+1 records out\\n17 bytes copied, 3.7836e-05 s, 449 kB/s\\n'"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"dd: unsupported status 'progress'\\n\""
+      ]
+    }
+  ]
+}
