@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- numfmt utility implementation. -/
 import Lutils.Numfmt.Format
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Cli
 import Lutils.Shared.Locale
 import Lutils.Shared.RoundUp
@@ -71,8 +72,8 @@ private def parseNumber (opts : Options) (raw : String) : Except String (Decimal
   let extra := if binary then rest.tail else rest
   if !extra.isEmpty then
     throw s!"invalid suffix in input {quoted opts.unicode raw}: {quoted opts.unicode (String.ofList extra)}"
-  let base : Int := if binary || opts.source == .iec then 1024 else 1000
-  return ({ d with value := d.value * base ^ (index + 1) }, 0)
+  let base := if binary || opts.source == .iec then ByteUnits.binaryStep else ByteUnits.decimalStep
+  return ({ d with value := d.value * Int.ofNat base ^ (index + 1) }, 0)
 
 /-- A suffix and the divisor of the exact decimal coefficient. -/
 structure Scale where
@@ -100,6 +101,7 @@ private def Rounding.away (method : Rounding) (negative : Bool) (scale : Scale) 
   | .down => negative
   | .fromZero => true
   | .towardsZero => false
+  -- Double the remainder to compare with half a unit exactly. Ties go away from zero.
   | .nearest => decide (2 * (n % scale.factor) ≥ scale.factor)
 
 /-- Round the magnitude. For signed inputs, up and down mean toward ±infinity. -/
@@ -132,27 +134,42 @@ private def choose (target : Units) (d : Decimal) (base : Nat) (positive : 0 < b
     scale := ⟨scale.factor * base, symbol target (i + 1), Nat.mul_pos scale.positive positive⟩
   return (scale, symbols.length)
 
+-- Each SI prefix moves the decimal point three places. Limit IEC rounding
+-- to the same precision and pad extra requested digits with zeros.
+private def placesPerPrefix : Nat := 3
+
+#guard 10 ^ placesPerPrefix == ByteUnits.decimalStep
+
+-- Automatic formatting shows tenths for single-digit scaled values,
+-- then whole units once the rounded magnitude reaches ten.
+private def tenthsPlaces : Nat := 1
+private def wholeUnitThreshold : Nat := 10
+
+private def scaledPlaces (scale : Scale) (power n : Nat) : Option Nat → Nat
+  | some p => min p (placesPerPrefix * power)
+  | none => if power > 0 && n < wholeUnitThreshold * scale.factor then tenthsPlaces else 0
+
 def formatValue (opts : Options) (raw : String) : Except String String := do
   let (d, inputPlaces) ← parseNumber opts raw
   let n := d.value.natAbs
   let negative := decide (d.value < 0)
-  let base : Nat := if opts.target == .si then 1000 else 1024
+  let base := if opts.target == .si then ByteUnits.decimalStep else ByteUnits.binaryStep
   let (scale, power) := choose opts.target d base (by unfold base; split <;> decide)
   let precision := opts.fmt.precision
-  let places := if opts.target == .plain then precision.getD inputPlaces else
-    match precision with
-    | some p => min p (3 * power)
-    | none => if power > 0 && n < 10 * scale.factor then 1 else 0
-  let rounded := roundMagnitude opts.rounding negative scale (n * 10 ^ places)
+  let places := if opts.target == .plain then precision.getD inputPlaces
+    else scaledPlaces scale power n precision
+  let multiplier := 10 ^ places
+  let rounded := roundMagnitude opts.rounding negative scale (n * multiplier)
   let render := fun (value digits : Nat) (unit : String) =>
     opts.fmt.render negative value digits (unit ++ opts.suffix)
   -- A carry can cross a unit boundary or remove the last fractional place.
-  if opts.target != .plain && rounded ≥ base * 10 ^ places then
+  if opts.target != .plain && rounded ≥ base * multiplier then
     if power == symbols.length then throw "value too large to be printed"
-    let digits := precision.getD 1
+    let digits := precision.getD tenthsPlaces
     return render (10 ^ digits) digits (symbol opts.target (power + 1))
-  if precision.isNone && power > 0 && places == 1 && rounded == 100 then
-    return render 10 0 scale.symbol
+  if precision.isNone && power > 0 && places == tenthsPlaces &&
+      rounded == wholeUnitThreshold * multiplier then
+    return render wholeUnitThreshold 0 scale.symbol
   let digits := precision.getD places
   return render (rounded * 10 ^ (digits - places)) digits scale.symbol
 
@@ -163,6 +180,9 @@ private def check (args : List String) (raw : String) : Option String := do
 #guard check ["--suffix", " bytes"] "00042" == some "42 bytes"
 #guard check ["--to=si"] "9900" == some "9.9k"
 #guard check ["--to=si"] "9901" == some "10k"
+#guard check ["--to=si", "--format=%.1f"] "9901" == some "10.0k"
+#guard check ["--to=iec", "--format=%.4f"] "1025" == some "1.0010K"
+#guard check [] "10.0" == some "10.0"
 #guard check ["--to=iec"] "10241" == some "11K"
 #guard check ["--to=iec-i", "--suffix=B"] "1023" == some "1023B"
 #guard check ["--to=iec-i", "--suffix=B"] "1025" == some "1.1KiB"
@@ -190,7 +210,7 @@ def runNumfmt : Applet := TextApplet.run Numfmt.usage fun args => do
     | .ok formatted => putStr (formatted ++ "\n")
     | .error message =>
       reportError "numfmt" message
-      return 2
+      return exitUsage
   return exitOk
 
 /-- Standalone entry point for `numfmt`. -/
