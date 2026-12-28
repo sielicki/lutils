@@ -155,6 +155,7 @@ as `+///` in Base64 and `-___` in Base64URL.
 Many implemented commands support a subset of options or a single mode.
 The following guides describe their current scope.
 
+- [TFTP transfers, protocol limits and verification](docs/tftp.md)
 - [BusyBox command modes, input handling and limitations](docs/busybox.md)
 - [Text, formatting, comparisons and expressions](tests/applets/text.md)
 - [Files, archives and command execution](docs/files.md)
@@ -733,7 +734,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `telnet` | No | — |
 | BusyBox | `telnetd` | No | — |
 | BusyBox | `test` | Yes | Basic case |
-| BusyBox | `tftp` | No | — |
+| BusyBox | `tftp` | Yes | Behavior cases |
 | BusyBox | `tftpd` | No | — |
 | BusyBox | `time` | Yes | Behavior cases |
 | BusyBox | `timeout` | Yes | Behavior cases |
