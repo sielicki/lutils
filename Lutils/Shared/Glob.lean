@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Shell patterns over raw bytes, including slashes and leading dots. -/
-import Lutils.Shared.Ascii
+import Lutils.Shared.AsciiClass
 
 namespace Lutils.Glob
 
@@ -9,33 +9,12 @@ private def symbol (c : Char) : UInt8 := c.toNat.toUInt8
 
 private def between (lo hi b : UInt8) : Bool := lo ≤ b && b ≤ hi
 
-private def alnum (b : UInt8) : Bool := Ascii.isAlpha b || Ascii.isDigit b
-
--- In the C locale HT is the only control blank.
-private def blank (b : UInt8) : Bool := b == symbol ' ' || b == Ascii.Control.ht.byte
-
-/-- POSIX bracket classes in the C locale. Bytes above ASCII belong to none of them. -/
-def classTest? : String → Option (UInt8 → Bool)
-  | "alnum" => some alnum
-  | "alpha" => some Ascii.isAlpha
-  | "blank" => some blank
-  | "cntrl" => some Ascii.isControl
-  | "digit" => some Ascii.isDigit
-  | "graph" => some Ascii.isGraphic
-  | "lower" => some Ascii.isLower
-  | "print" => some Ascii.isPrintable
-  | "punct" => some (fun b => Ascii.isGraphic b && !alnum b)
-  | "space" => some Ascii.isSpace
-  | "upper" => some Ascii.isUpper
-  | "xdigit" => some Ascii.isHexDigit
-  | _ => none
-
-private def foldCase (insensitive : Bool) (b : UInt8) : UInt8 :=
-  if insensitive then Ascii.toLower b else b
+/-- Named patterns are parsed once, before matching filenames. -/
+abbrev classTest? := Ascii.Class.test?
 
 private def literal (insensitive : Bool) (b : UInt8) : UInt8 → Bool :=
-  let target := foldCase insensitive b
-  fun c => foldCase insensitive c == target
+  let target := Ascii.foldCase insensitive b
+  fun c => Ascii.foldCase insensitive c == target
 
 private inductive Member where
   | byte (b : UInt8)
@@ -83,8 +62,8 @@ private def bracket? (p : ByteArray) (start : Nat) (insensitive : Bool) :
       if p[tail]? == some (symbol '-') && p[tail + 1]? != some (symbol ']') then
         let (last, stop) ← member p (tail + 1)
         let .byte hi := last | return ((fun _ => false), p.size)
-        let inRange := between (foldCase insensitive lo) (foldCase insensitive hi)
-        tests := (fun b => inRange (foldCase insensitive b)) :: tests
+        let inRange := between (Ascii.foldCase insensitive lo) (Ascii.foldCase insensitive hi)
+        tests := (fun b => inRange (Ascii.foldCase insensitive b)) :: tests
         next := stop
       else
         tests := literal insensitive lo :: tests

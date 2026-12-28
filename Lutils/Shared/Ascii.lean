@@ -73,7 +73,9 @@ def isGraphic := between '!' '~'
 def isDigit := between '0' '9'
 def isUpper := between 'A' 'Z'
 def isLower := between 'a' 'z'
-def isAlpha (b : UInt8) : Bool := isUpper b || isLower b
+def isAlpha (b : UInt8) : Bool := isLower b || isUpper b
+def isAlnum (b : UInt8) : Bool := isDigit b || isAlpha b
+def isWord (b : UInt8) : Bool := isAlnum b || b == '_'.toNat.toUInt8
 def isHexDigit (b : UInt8) : Bool := isDigit b || between 'A' 'F' b || between 'a' 'f' b
 def isSpace (b : UInt8) : Bool :=
   b == ' '.toNat.toUInt8 || (Control.ht.byte ≤ b && b ≤ Control.cr.byte)
@@ -82,6 +84,10 @@ private def caseOffset := ('a'.toNat - 'A'.toNat).toUInt8
 
 def toLower (b : UInt8) : UInt8 := if isUpper b then b + caseOffset else b
 def toUpper (b : UInt8) : UInt8 := if isLower b then b - caseOffset else b
+
+/-- Byte-oriented matching uses case folding only when the caller requests it. -/
+def foldCase (insensitive : Bool) (b : UInt8) : UInt8 :=
+  if insensitive then toLower b else b
 
 theorem control_not_printable (c : Control) : isPrintable c.byte = false := by
   cases c <;> decide
