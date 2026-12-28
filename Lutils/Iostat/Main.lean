@@ -2,7 +2,7 @@
 import Batteries.Data.Except
 import Lutils.Shared.Linux
 import Lutils.Shared.Calendar
-import Lutils.Shared.TimeUnits
+import Lutils.Shared.Sysstat
 
 namespace Lutils
 
@@ -33,25 +33,8 @@ private def cpuCount (stat : List String) : Nat := Id.run do
       if let some n := (key.drop 3).copy.toNat? then cpus := max cpus (n + 1)
   return cpus
 
-private def reportDate (seconds : Int) : String :=
-  let day := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / Int.ofNat TimeUnits.secondsPerDay))
-  let two := fun n : Nat => padLeft 2 '0' (toString n)
-  two day.month.val.toNat ++ "/" ++ two day.day.val.toNat ++ "/" ++
-    two (day.year.toInt % 100).toNat
-
-private def centisecondsPerSecond : Nat := 100
-private def displayScale : Nat := 100
-
--- Converting a fraction to a percentage and a per-centisecond rate to a
--- per-second rate both multiply by 100 before rounding to hundredths.
-private def rateScale : Nat := centisecondsPerSecond * displayScale
-
-def hundredths (divisor count : Nat) : Nat :=
-  (count * rateScale + divisor / 2) / max 1 divisor
-
-private def formatRate (width value : Nat) : String :=
-  let fraction := padLeft 2 '0' (toString (value % displayScale))
-  padLeft width ' ' (toString (value / displayScale) ++ "." ++ fraction)
+export Sysstat (hundredths)
+open Sysstat (reportDate formatRate centisecondsPerSecond perSecond)
 
 def percentages (ticks : List Nat) : List Nat :=
   ticks.map (hundredths ticks.sum)
@@ -63,13 +46,8 @@ private theorem rounding_error (ticks : List Nat) {d : Nat} (positive : 0 < d) :
   induction ticks with
   | nil => simp
   | cons x xs ih =>
-    let numerator := x * 10000 + d / 2
-    have rounded : hundredths d x = numerator / d := by
-      rw [hundredths, show rateScale = 10000 by rfl, show max 1 d = d by omega]
-    have lo := Nat.div_mul_le_self numerator d
-    have hi := (Nat.div_lt_iff_lt_mul positive).mp (Nat.lt_succ_self (numerator / d))
-    rw [Nat.succ_mul] at hi
-    simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul, rounded]
+    have single := Sysstat.hundredths_error x positive
+    simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul]
     omega
 
 /-- Rounding the six CPU columns can move their sum by at most 0.03 percentage points. -/
@@ -122,9 +100,9 @@ private def Disk.row (disk : Disk) (elapsed divisor : Nat) (skipIdle : Bool) :
   if transfers == 0 && skipIdle then return none
   let input ← parseNumber disk.readSectors
   let output ← parseNumber disk.writeSectors
-  let rate := fun n => formatRate 12 (hundredths (elapsed * divisor) n)
+  let rate := fun n => formatRate 12 (perSecond (elapsed * divisor) n)
   let fields := [disk.name ++ TextApplet.spaces (13 - disk.name.length),
-    formatRate 8 (hundredths elapsed transfers), rate input, rate output,
+    formatRate 8 (perSecond elapsed transfers), rate input, rate output,
     padLeft 10 ' ' (toString (input / divisor)), padLeft 10 ' ' (toString (output / divisor))]
   return some (" ".intercalate fields)
 
@@ -173,7 +151,7 @@ def runIostat : Applet :=
   let stat ← rows "/proc/stat"
   let cpus := cpuCount stat
   let seconds ← Calendar.now
-  let date := reportDate seconds
+  let date := Sysstat.reportDate seconds
   let release ← kernelValue "osrelease"
   let host ← kernelValue "hostname"
   IO.println s!"Linux {release} ({host}) \t{date} \t_{architecture}_\t({cpus} CPU)\n"
