@@ -16,7 +16,7 @@ structure DelimitedReader where
   pending : ByteArray := ByteArray.empty
   ended : Bool := false
   terminator : UInt8 := 10
-  chunkSize : USize := 64 * 1024
+  chunkSize : USize := ByteChunkSize.sixtyFourKiB.value
 
 private def findDelimiter (buffer : ByteArray) (start : Nat)
     (terminator : UInt8) : Option Nat := Id.run do

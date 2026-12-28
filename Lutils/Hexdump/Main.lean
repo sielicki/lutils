@@ -117,6 +117,7 @@ private def sample (args : List String) (inputs : List ByteArray) : Option Strin
 
 private def dump (q : Query) : IO Unit := do
   let out ← IO.getStdout
+  let chunkSize := ByteChunkSize.sixtyFourKiB.value.toNat
   let mut state : Rows := { window := q.window }
   for file in q.files do
     if state.window.limit == some 0 then break
@@ -125,7 +126,7 @@ private def dump (q : Query) : IO Unit := do
       if (← path.metadata).type == .dir then throw (IO.userError "Is a directory")
       IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
     while state.window.limit != some 0 do
-      let wanted := min 65536 (state.window.skip + state.window.limit.getD 65536)
+      let wanted := min chunkSize (state.window.skip + state.window.limit.getD chunkSize)
       let data ← input.read wanted.toUSize
       if data.isEmpty then break
       state ← consume q state data out.putStr

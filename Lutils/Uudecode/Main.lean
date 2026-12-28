@@ -4,10 +4,13 @@ import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Cli
 import Lutils.Shared.CopyFile
 import Lutils.Shared.TextApplet
+import Lutils.Uuencode.Format
 
 namespace Lutils
 
 namespace Uudecode
+
+open UuFormat
 
 open scoped TextApplet in
 private def parse (args : List String) : Except String TextApplet.Args := do
@@ -20,13 +23,13 @@ private def uuMode (raw : String) : Except String UInt32 := do
   let mut mode := 0
   for c in raw.toList do
     unless '0' ≤ c && c ≤ '7' do throw "invalid mode"
-    mode := mode * 8 + (c.toNat - 48)
-    if mode > 0o7777 then throw "invalid mode"
-  return (mode &&& 0o777).toUInt32
+    mode := mode * 8 + (c.toNat - '0'.toNat)
+    if mode > maxHeaderMode then throw "invalid mode"
+  return (mode &&& permissionMask).toUInt32
 
 private def uuValue (c : Char) : Except String Nat := do
-  unless 32 ≤ c.toNat && c.toNat ≤ 96 do throw "invalid encoded character"
-  return (c.toNat - 32) % 64
+  unless digitOffset ≤ c.toNat && c ≤ zeroDigit do throw "invalid encoded character"
+  return (c.toNat - digitOffset) % digitRadix
 
 -- Even a partial final group requires four valid characters.
 private def decodeGroup (chars : List Char) : Except String (UInt8 × UInt8 × UInt8 × List Char) := do
@@ -35,7 +38,7 @@ private def decodeGroup (chars : List Char) : Except String (UInt8 × UInt8 × U
   let y ← uuValue b
   let z ← uuValue c
   let w ← uuValue d
-  return ((x * 4 + y / 16).toUInt8, (y * 16 + z / 4).toUInt8, (z * 64 + w).toUInt8, more)
+  return ((x * 4 + y / 16).toUInt8, (y * 16 + z / 4).toUInt8, (z * digitRadix + w).toUInt8, more)
 
 /-- Decode the payload of a classic line, stopping at its declared byte count. -/
 def decodeGroups (out : ByteArray) (count : Nat) (chars : List Char) :
@@ -79,7 +82,7 @@ decreasing_by omega
 private def decodeUuLine (out : ByteArray) (line : String) : Except String ByteArray := do
   let head :: rest := line.toList | throw "short file"
   let count ← uuValue head
-  if count > 45 then throw "line too long"
+  if count > maxLineBytes then throw "line too long"
   decodeGroups out count rest
 
 private def decodeBase64 (bytes : ByteArray) : Except String ByteArray := do
@@ -87,7 +90,7 @@ private def decodeBase64 (bytes : ByteArray) : Except String ByteArray := do
   -- begin-base64 block permits padding only after its final digit.
   let mut padded := false
   for byte in bytes do
-    if byte == 61 then padded := true
+    if byte == '='.toNat.toUInt8 then padded := true
     else if padded then throw "data after base64 padding"
   let result := BaseEncoding.decode .base64 false bytes
   unless result.valid do throw "invalid base64"
@@ -97,10 +100,10 @@ private def decodeUuBody (lines : List String) (base64 : Bool) : Except String B
   let mut bytes := ByteArray.empty
   for line in lines do
     if base64 then
-      if line == "====" then return ← decodeBase64 bytes
+      if line == base64End then return ← decodeBase64 bytes
       bytes := bytes ++ line.toUTF8
     else
-      if line == "end" then return bytes
+      if line == classicEnd then return bytes
       bytes ← decodeUuLine bytes line
   throw "short file"
 
@@ -115,7 +118,7 @@ private def decode (opts : TextApplet.Args) (input : ByteArray) : Except String 
   let some text := String.fromUTF8? input | throw "invalid encoded input"
   let lines := (text.replace "\r\n" "\n").splitOn "\n"
   let header :: body := lines.dropWhile (fun s =>
-      !(s.startsWith "begin " || s.startsWith "begin-base64 "))
+      !(s.startsWith (classicHeader ++ " ") || s.startsWith (base64Header ++ " ")))
     | throw "no 'begin' line"
   let kind :: raw :: rest := header.splitOn " " | throw "invalid header"
   let mode ← uuMode raw
@@ -126,7 +129,7 @@ private def decode (opts : TextApplet.Args) (input : ByteArray) : Except String 
     if name == "." || name == ".." || name.contains '/' || name.contains '\\' ||
         name.toList.any (fun c => c.toNat < 32 || c.toNat == 127) then
       throw "unsafe stored name"
-  let data ← decodeUuBody body (kind == "begin-base64")
+  let data ← decodeUuBody body (kind == base64Header)
   return ⟨target, mode, data⟩
 
 #guard decodeUuLine "x".toUTF8 "%86)C9&4`" = .ok "xabcde".toUTF8
