@@ -3,43 +3,58 @@ import Lutils.Shared.TextApplet
 
 namespace Lutils
 
+private def ipv4Octets : Nat := 4
+private def octetBits : Nat := 8
+private def octetRadix : Nat := 2 ^ octetBits
+private def octetMask : Nat := octetRadix - 1
+private def maxOctetDigits : Nat := 3
+
+def ipv4Bits : Nat := ipv4Octets * octetBits
+def ipv4Max : Nat := 2 ^ ipv4Bits - 1
+
 private def ipv4? (input : String) : Option Nat := do
   let parts := input.splitOn "."
-  guard (parts.length == 4)
+  guard (parts.length == ipv4Octets)
   let mut number := 0
   for part in parts do
-    guard (!part.isEmpty && part.length ≤ 3)
+    guard (!part.isEmpty && part.length ≤ maxOctetDigits)
     let byte ← part.toNat?
-    guard (byte < 256)
-    number := number * 256 + byte
+    guard (byte < octetRadix)
+    number := number * octetRadix + byte
   return number
 
 private def dotted (value : Nat) : String :=
-  ".".intercalate ([24, 16, 8, 0].map fun shift => toString ((value >>> shift) &&& 255))
+  ".".intercalate ((List.range ipv4Octets).reverse.map fun i =>
+    toString ((value >>> (i * octetBits)) &&& octetMask))
 
-def ipv4Mask (bits : Nat) : Nat := 2 ^ 32 - 2 ^ (32 - bits)
+def ipv4Mask (bits : Nat) : Nat := 2 ^ ipv4Bits - 2 ^ (ipv4Bits - bits)
 
 /-- The host part of the mask spans exactly one CIDR block. -/
 theorem ipv4Mask_add_blockSize (bits : Nat) :
-    ipv4Mask bits + 2 ^ (32 - bits) = 2 ^ 32 :=
-  Nat.sub_add_cancel (Nat.pow_le_pow_right Nat.zero_lt_two (Nat.sub_le 32 bits))
+    ipv4Mask bits + 2 ^ (ipv4Bits - bits) = 2 ^ ipv4Bits :=
+  Nat.sub_add_cancel (Nat.pow_le_pow_right Nat.zero_lt_two (Nat.sub_le ipv4Bits bits))
 
 private def maskBits (mask : Nat) : Nat := Id.run do
   let mut count := 0
-  for i in [:32] do count := count + ((mask >>> i) &&& 1)
+  for i in [:ipv4Bits] do count := count + ((mask >>> i) &&& 1)
   return count
+
+private def classfulPrefix (ip : Nat) : Nat :=
+  let first := ip >>> (ipv4Bits - octetBits)
+  let classBStart := 128
+  let classCStart := 192
+  let networkOctets := if first < classBStart then 1 else if first < classCStart then 2 else 3
+  networkOctets * octetBits
 
 private def ipSettings (names : List String) : Except String (Nat × Nat) := do
   let address :: masks := names | throw "expected an address"
   let raw :: lens := address.splitOn "/" | throw "expected an address"
   let some ip := ipv4? raw | throw s!"bad IP address: {raw}"
   let mask ← match lens, masks with
-    | [], [] =>
-      let first := ip >>> 24
-      pure (ipv4Mask (if first < 128 then 8 else if first < 192 then 16 else 24))
+    | [], [] => pure (ipv4Mask (classfulPrefix ip))
     | [width], [] => do
       let some bits := width.toNat? | throw "invalid prefix"
-      if bits > 32 then throw "invalid prefix"
+      if bits > ipv4Bits then throw "invalid prefix"
       pure (ipv4Mask bits)
     | [], [value] => do
       let some mask := ipv4? value | throw s!"bad netmask: {value}"
@@ -51,21 +66,21 @@ namespace Ipcalc
 
 def network (ip mask : Nat) : Nat := ip &&& mask
 
-def broadcast (ip mask : Nat) : Nat := network ip mask + (0xffffffff - mask)
+def broadcast (ip mask : Nat) : Nat := network ip mask + (ipv4Max - mask)
 
 /-- A dotted mask need not be contiguous, but its broadcast must still fit IPv4. -/
-theorem broadcast_bounds (ip mask : Nat) (h : mask ≤ 0xffffffff) :
-    network ip mask ≤ broadcast ip mask ∧ broadcast ip mask ≤ 0xffffffff := by
+theorem broadcast_bounds (ip mask : Nat) (h : mask ≤ ipv4Max) :
+    network ip mask ≤ broadcast ip mask ∧ broadcast ip mask ≤ ipv4Max := by
   have hn : network ip mask ≤ mask := Nat.and_le_right
   unfold broadcast
   omega
 
 /-- The inclusive range from network to broadcast spans one full CIDR block. -/
 theorem cidr_size (ip bits : Nat) :
-    broadcast ip (ipv4Mask bits) - network ip (ipv4Mask bits) + 1 = 2 ^ (32 - bits) := by
-  have size : ipv4Mask bits + 2 ^ (32 - bits) = 4294967296 := ipv4Mask_add_blockSize bits
-  have positive := Nat.two_pow_pos (32 - bits)
-  unfold broadcast
+    broadcast ip (ipv4Mask bits) - network ip (ipv4Mask bits) + 1 = 2 ^ (ipv4Bits - bits) := by
+  have size := ipv4Mask_add_blockSize bits
+  have positive := Nat.two_pow_pos (ipv4Bits - bits)
+  unfold broadcast ipv4Max
   omega
 
 /-- Compute the complete output before writing it. A silent input error has no diagnostic. -/

@@ -15,9 +15,12 @@ theorem Query.singleLine (q : Query) :
   simp [validName] at h
   grind
 
+private def defaultHost : String := "whois.iana.org"
+private def defaultPort : UInt16 := 43
+
 structure Server where
   host : String
-  port : UInt16 := 43
+  port : UInt16 := defaultPort
 
 structure Command where
   server : Server
@@ -27,11 +30,11 @@ structure Command where
 open scoped TextApplet in
 def parse (args : List String) : Except String Command := do
   let opts ← cli% args ["-i", "-h" : required, "-p" : required]
-  let host := opts.get "-h" "whois.iana.org"
+  let host := opts.get "-h" defaultHost
   unless validName host do throw "invalid server"
-  let raw := opts.get "-p" "43"
+  let raw := opts.get "-p" (toString defaultPort)
   let some port := raw.toNat? | throw s!"invalid number '{raw}'"
-  unless 0 < port && port ≤ 65535 do throw s!"port out of range: {raw}"
+  unless 0 < port && port < UInt16.size do throw s!"port out of range: {raw}"
   if opts.operands.isEmpty then throw "missing name"
   let queries ← opts.operands.mapM fun name =>
     if h : validName name then pure (⟨name, h⟩ : Query)
@@ -45,6 +48,8 @@ inductive Record where
   | referral (host : String)
   deriving DecidableEq
 
+private def maxReferralHostLength : Nat := 254
+
 def Record.addLine (record : Record) (line : String) : Record := Id.run do
   let text := line.trimAscii.copy.toLower
   match record with
@@ -54,7 +59,7 @@ def Record.addLine (record : Record) (line : String) : Record := Id.run do
     for key in ["whois server:", "whois:"] do
       if let some value := text.dropPrefix? key then
         let host := value.trimAscii.copy
-        if !host.isEmpty && host.length ≤ 254 &&
+        if !host.isEmpty && host.length ≤ maxReferralHostLength &&
             host.toList.all (fun c => c.isAlphanum || c == '.' || c == '-') then
           return .referral host
     return .found
@@ -64,6 +69,9 @@ structure Reply where
   record : Record := .missing
   body : ByteArray := .empty
 
+private def lineFeed : UInt8 := '\n'.toNat.toUInt8
+private def carriageReturn : UInt8 := '\r'.toNat.toUInt8
+
 /-- Normalize line endings for display. WHOIS does not specify a character
 encoding, so a non-UTF-8 line must still reach stdout byte for byte. -/
 def parseReply (bytes : ByteArray) : Reply := Id.run do
@@ -71,13 +79,15 @@ def parseReply (bytes : ByteArray) : Reply := Id.run do
   let mut body := ByteArray.emptyWithCapacity bytes.size
   let mut start := 0
   for h : i in [:bytes.size] do
-    if bytes[i] == 10 || i + 1 == bytes.size then
-      let stop := if bytes[i] == 10 then i else i + 1
-      let stop := if stop > start && bytes[stop - 1]? == some 13 then stop - 1 else stop
+    let isLF := bytes[i] == lineFeed
+    if isLF || i + 1 == bytes.size then
+      let stop := if isLF then i else i + 1
+      let stop :=
+        if stop > start && bytes[stop - 1]? == some carriageReturn then stop - 1 else stop
       let line := bytes.extract start stop
       if let some text := String.fromUTF8? line then
         record := record.addLine text
-      body := (body ++ line).push 10
+      body := (body ++ line).push lineFeed
       start := i + 1
   return ⟨record, body⟩
 

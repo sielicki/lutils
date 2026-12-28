@@ -4,16 +4,27 @@ import Lutils.Shared.Md5
 
 namespace Lutils
 
+private def uuidByteCount : USize := 16
+private def md5VersionDigit : Char := '3'
+private def randomVersionDigit : Char := '4'
+
+-- Offsets count hex digits before hyphens are inserted (8-4-4-4-12).
+private def versionOffset : Nat := 12
+private def variantOffset : Nat := 16
+private def hyphenOffsets : List Nat := [8, versionOffset, variantOffset, 20]
+
+-- The UUID variant fixes the high two bits to 10 and preserves the low two.
+private def variantDigits : Array Char := #['8', '9', 'a', 'b']
 
 private def uuidText (hex : String) (version : Char) : String := Id.run do
   let mut out := ""
   let mut i := 0
   for c in hex.toList do
-    if [8, 12, 16, 20].contains i then out := out.push '-'
-    if i == 12 then out := out.push version
-    else if i == 16 then
+    if hyphenOffsets.contains i then out := out.push '-'
+    if i == versionOffset then out := out.push version
+    else if i == variantOffset then
       let bits := if c.isDigit then c.toNat - '0'.toNat else c.toNat - 'a'.toNat + 10
-      out := out.push (#['8', '9', 'a', 'b'][bits % 4]!)
+      out := out.push (variantDigits[bits % variantDigits.size]!)
     else out := out.push c
     i := i + 1
   return out
@@ -37,12 +48,12 @@ def runUuidgen : Applet := fun prog args => do
   try
     match args with
     | [] | ["-r"] | ["--random"] =>
-        IO.println (uuidText (hexEncode (← IO.getRandomBytes 16)) '4')
+        IO.println (uuidText (hexEncode (← IO.getRandomBytes uuidByteCount)) randomVersionDigit)
     | ["--namespace", key, "--name", name, "--md5"] | ["-n", key, "-N", name, "-m"] =>
         let some ns := uuidNamespace? key | do
           reportError prog s!"unknown namespace alias: '{key}'"
           return exitFail
-        IO.println (uuidText (Md5.digest (ns ++ name.toUTF8)) '3')
+        IO.println (uuidText (Md5.digest (ns ++ name.toUTF8)) md5VersionDigit)
     | _ =>
         reportError prog "expected -r or -n NS -N NAME -m"
         return exitFail
