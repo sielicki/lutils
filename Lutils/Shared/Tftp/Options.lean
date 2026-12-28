@@ -3,28 +3,37 @@ import Lutils.Shared.Tftp.Wire
 
 namespace Lutils.Tftp
 
-abbrev BlockSize := {n : Nat // 8 ≤ n ∧ n ≤ 65464}
-abbrev Seconds := {n : Nat // 1 ≤ n ∧ n ≤ 255}
+-- RFC 1350 default and RFC 2348 negotiated block sizes.
+def defaultBlockBytes : Nat := 512
+def minBlockBytes : Nat := 8
+abbrev BlockSize := {n : Nat // minBlockBytes ≤ n ∧ n ≤ maxBlockBytes}
+
+-- RFC 2349 timeout interval.
+def minTimeoutSeconds : Nat := 1
+def maxTimeoutSeconds : Nat := 255
+abbrev Seconds := {n : Nat // minTimeoutSeconds ≤ n ∧ n ≤ maxTimeoutSeconds}
 
 structure Settings where
-  block : BlockSize := ⟨512, by decide⟩
+  block : BlockSize := ⟨defaultBlockBytes, by decide⟩
   timeout : Option Seconds := none
   size : Option Nat := none
   deriving BEq
 
 def blockSize (n : Nat) : Option BlockSize :=
-  if h : 8 ≤ n ∧ n ≤ 65464 then some ⟨n, h⟩ else none
+  if h : minBlockBytes ≤ n ∧ n ≤ maxBlockBytes then some ⟨n, h⟩ else none
 
 def seconds (n : Nat) : Option Seconds :=
-  if h : 1 ≤ n ∧ n ≤ 255 then some ⟨n, h⟩ else none
+  if h : minTimeoutSeconds ≤ n ∧ n ≤ maxTimeoutSeconds then some ⟨n, h⟩ else none
 
 theorem blockSize_valid (n : Nat) :
     (blockSize n).isSome = true ↔ 8 ≤ n ∧ n ≤ 65464 := by
+  change (blockSize n).isSome = true ↔ minBlockBytes ≤ n ∧ n ≤ maxBlockBytes
   unfold blockSize
   split <;> simp_all
 
 theorem seconds_valid (n : Nat) :
     (seconds n).isSome = true ↔ 1 ≤ n ∧ n ≤ 255 := by
+  change (seconds n).isSome = true ↔ minTimeoutSeconds ≤ n ∧ n ≤ maxTimeoutSeconds
   unfold seconds
   split <;> simp_all
 
@@ -34,6 +43,9 @@ private def number (s : String) : Except Fault Nat := do
   let some n := s.toNat? | throw .negotiation
   return n
 
+private def maxWindowBlocks : Nat := 65535
+private def stopAndWaitBlocks : Nat := 1
+
 /-- RFC 2348 permits reducing a block size. RFC 2349 requires the same
 timeout, and the same upload size. A download asks for the size with zero.
 This implementation supports the stop-and-wait subset of RFC 7440. -/
@@ -42,7 +54,7 @@ def accepts (dir : Direction) (key : String) (asked actual : Nat) : Bool :=
   | "blksize" => (blockSize asked).isSome && (blockSize actual).isSome && actual ≤ asked
   | "timeout" => (seconds actual).isSome && actual == asked
   | "tsize" => if dir = .read then asked == 0 else actual == asked
-  | "windowsize" => 1 ≤ asked && asked ≤ 65535 && actual == 1
+  | "windowsize" => 1 ≤ asked && asked ≤ maxWindowBlocks && actual == stopAndWaitBlocks
   | _ => false
 
 theorem accepted_block (dir : Direction) (asked n : Nat)
@@ -87,7 +99,7 @@ def offer (r : Request) (readSize : Option Nat) : Except Fault (Fields × Settin
   for (key, value) in r.options do
     let actual := match key with
       | "timeout" | "blksize" => some value
-      | "windowsize" => some "1"
+      | "windowsize" => some (toString stopAndWaitBlocks)
       | "tsize" => if r.direction == .write then some value else readSize.map toString
       | _ => none
     let some actual := actual | continue
