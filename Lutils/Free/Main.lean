@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Linux
 import Lutils.Shared.LinuxMemory
+import Lutils.Shared.RoundNearest
 import Lutils.Shared.RoundUp
 import Lutils.Shared.TimeUnits
 
@@ -83,32 +85,39 @@ private def freeCount (raw : String) : IO Nat := do
     throw (IO.userError (failure ++ ": Numerical result out of range"))
   return count
 
-private def bytesPerKiB : Nat := 1024
-private def bytesPerKB : Nat := 1000
-
 -- Three display characters allow 999 or 9.9, regardless of the unit base.
 private def humanIntegerLimit : Nat := 1000
 private def humanTenthsLimit : Nat := 100
 
-private def freeSize (base power : Nat) (human : Bool) (kib : Nat) : String := Id.run do
-  let bytes := kib * bytesPerKiB
-  if !human then return toString (bytes / base^power)
+/-- Round to the nearest tenth, breaking exact ties toward the even digit. -/
+private def roundedTenths (bytes divisor : Nat) : Nat :=
+  roundHalfEven (bytes * 10) divisor
+
+-- Use the first unit that fits. Once the fractional digit no longer fits,
+-- truncate the original value so a rounded tenth cannot carry into the units.
+private def humanSize (base bytes : Nat) : String := Id.run do
   if bytes < humanIntegerLimit then return s!"{bytes}B"
   let mut divisor := 1
   for unit in ["K", "M", "G", "T", "P"] do
     divisor := divisor * base
-    let suffix := if base == bytesPerKB then unit else unit ++ "i"
-    let tenths := bytes * 10 / divisor
-    let rem := bytes * 10 % divisor
-    let roundUp := rem * 2 > divisor || (rem * 2 == divisor && tenths % 2 == 1)
-    let rounded := if roundUp then tenths + 1 else tenths
-    if rounded < humanTenthsLimit then return s!"{rounded / 10}.{rounded % 10}{suffix}"
-    if bytes / divisor < humanIntegerLimit || unit == "P" then return s!"{bytes / divisor}{suffix}"
+    let suffix := if base == ByteUnits.decimalStep then unit else unit ++ "i"
+    let tenths := roundedTenths bytes divisor
+    if tenths < humanTenthsLimit then return s!"{tenths / 10}.{tenths % 10}{suffix}"
+    let whole := bytes / divisor
+    if whole < humanIntegerLimit || unit == "P" then return s!"{whole}{suffix}"
   return toString bytes
+
+-- /proc/meminfo reports KiB even when the requested output uses SI units.
+private def freeSize (base power : Nat) (human : Bool) (kib : Nat) : String :=
+  let bytes := kib * ByteUnits.bytesPerKiB
+  if human then humanSize base bytes else toString (bytes / base^power)
 
 #guard freeSize 1024 1 true 999 == "999Ki"
 #guard freeSize 1024 1 true 1000 == "1.0Mi"
 #guard freeSize 1000 1 true 1000 == "1.0M"
+#guard freeSize 1024 1 true 1280 == "1.2Mi"
+#guard freeSize 1024 1 true 1792 == "1.8Mi"
+#guard freeSize 1000 1 false 1000 == "1024"
 
 namespace Free
 
@@ -155,7 +164,7 @@ end Free
 private def freeSnapshot (flags : List String) (power : Nat) : IO Unit := do
   let info ← memInfo
   let s ← IO.ofExcept (Free.snapshot info)
-  let base := if flags.contains "si" then bytesPerKB else bytesPerKiB
+  let base := if flags.contains "si" then ByteUnits.decimalStep else ByteUnits.binaryStep
   let format := freeSize base power (flags.contains "human")
   let column := fun n => padLeft 11 ' ' (format n)
   if flags.contains "line" then

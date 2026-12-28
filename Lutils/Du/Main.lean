@@ -138,17 +138,25 @@ theorem Mode.display_le_iff (mode : Mode) (total limit : Nat) :
   | apparent => exact bounds total
   | bytes => exact Iff.rfl
 
+-- Show a decimal place only when rounding up to tenths gives less than 10.0.
+private def humanTenthsLimit : Nat := 100
+
+/-- Promote to the next suffix when rounding up to whole units reaches the base.
+Keep the largest suffix even if the count overflows that range. -/
+private def humanUnit? (bytes base unit : Nat) (suffix : String) : Option String := do
+  let whole := ceilDiv bytes unit
+  guard (whole < base || suffix == "Q")
+  let tenths := ceilDiv (10 * bytes) unit
+  if tenths < humanTenthsLimit then return s!"{tenths / 10}.{tenths % 10}{suffix}"
+  return toString whole ++ suffix
+
 private def humanSize (bytes : Nat) (decimal : Bool) : String := Id.run do
   let base := if decimal then decimalStep else binaryStep
   if bytes < base then return toString bytes
   let mut unit := 1
   for suffix in [if decimal then "k" else "K", "M", "G", "T", "P", "E", "Z", "Y", "R", "Q"] do
     unit := unit * base
-    let n := ceilDiv bytes unit
-    if n ≥ base && suffix != "Q" then continue
-    let tenths := ceilDiv (10 * bytes) unit
-    if tenths < 100 then return s!"{tenths / 10}.{tenths % 10}{suffix}"
-    return toString n ++ suffix
+    if let some size := humanUnit? bytes base unit suffix then return size
   return toString bytes
 
 def Options.row (o : Options) (path : String) (n : Nat) : String :=
@@ -203,6 +211,8 @@ private def selection (args : List String) :=
 #guard humanSize 4096 false == "4.0K"
 #guard humanSize 10241 false == "11K"
 #guard humanSize 1000 true == "1.0k"
+#guard [9900, 9901].map (humanSize · true) == ["9.9k", "10k"]
+#guard [999000, 999001].map (humanSize · true) == ["999k", "1.0M"]
 #guard (parseArgs ["-m"]).toOption.any fun (o, _) => o.row "x" 2049 == "2\tx\n"
 #guard (record (({} : Seen).insert (1, 2)) true (2, 2)).1
 #guard (record (({} : Seen).insert (1, 2)) false (1, 2)).1
