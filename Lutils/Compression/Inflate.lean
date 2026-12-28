@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Compression.History
 /- Raw DEFLATE streams (RFC 1951). The enclosing format owns the trailer. -/
 
 namespace Lutils.Compression
@@ -113,23 +114,6 @@ private def matchDistance (data : ByteArray) (code : Nat) : Decoder Nat := do
   if code < 4 then return code + 1
   let extra := code / 2 - 1
   return 1 + ((2 + code % 2) <<< extra) + (← bits data extra)
-
-/-- Recompute the source index after every push so a match can copy itself. -/
-private def copyMatch (distance : Nat) (positive : 0 < distance) :
-    Nat → (out : ByteArray) → distance ≤ out.size → ByteArray
-  | 0, out, _ => out
-  | n + 1, out, valid =>
-    let byte := out[out.size - distance]'(by omega)
-    copyMatch distance positive n (out.push byte) (by rw [ByteArray.size_push]; omega)
-
-private theorem copyMatch_size (distance : Nat) (positive : 0 < distance)
-    (n : Nat) (out : ByteArray) (valid : distance ≤ out.size) :
-    (copyMatch distance positive n out valid).size = out.size + n := by
-  induction n generalizing out with
-  | zero => rfl
-  | succ n ih =>
-    rw [copyMatch, ih, ByteArray.size_push]
-    omega
 
 private def compressed (data out : ByteArray) (trees : Tree × Tree) : Decoder ByteArray := do
   let mut result := out
