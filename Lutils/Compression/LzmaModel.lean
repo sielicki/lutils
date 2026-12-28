@@ -76,6 +76,7 @@ theorem distanceSlot_fits (code : Nat) (fits : code < 2 ^ 32) :
   split
   · omega
   · have top := (Nat.log2_lt (k := 32) (show code ≠ 0 by omega)).mpr fits
+    dsimp only
     omega
 
 /-- The decoder's slot base and the low bits sent by the encoder recover
@@ -83,10 +84,10 @@ the original zero-based distance without truncation. -/
 theorem distance_roundtrip (code : Nat) :
     distanceBase (distanceSlot code) + code % 2 ^ suffixBits (distanceSlot code) = code := by
   by_cases short : code < firstSuffixSlot
-  · rw [distanceSlot, if_pos short, distanceBase, if_pos short]
+  · rw [distanceSlot, ite_eq_left short, distanceBase, ite_eq_left short]
     unfold firstSuffixSlot at short
     have width : suffixBits code = 0 := by unfold suffixBits; omega
-    simp [width]
+    rw [width, Nat.pow_zero, Nat.mod_one, Nat.add_zero]
   · have big : 4 ≤ code := Nat.le_of_not_gt short
     have nz : code ≠ 0 := by omega
     have top : 2 ≤ code.log2 := (Nat.le_log2 nz).mpr big
@@ -98,11 +99,11 @@ theorem distance_roundtrip (code : Nat) :
     have hi : leading < 4 := (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos k)).mpr (by omega)
     let slot := 2 * code.log2 + leading % 2
     have encoded : distanceSlot code = slot := by
-      simp only [distanceSlot, if_neg short, Nat.shiftRight_eq_div_pow, slot, leading, k]
+      simp only [distanceSlot, ite_eq_right short, Nat.shiftRight_eq_div_pow, slot, leading, k]
     have long : ¬slot < firstSuffixSlot := by unfold firstSuffixSlot; omega
     have width : suffixBits slot = k := by unfold suffixBits; omega
     have head : 2 + slot % 2 = leading := by omega
-    rw [encoded, distanceBase, if_neg long, width, head, Nat.shiftLeft_eq]
+    rw [encoded, distanceBase, ite_eq_right long, width, head, Nat.shiftLeft_eq]
     exact Nat.div_add_mod' code (2 ^ k)
 
 #guard [2, 3, 4, 5, 273].map slotTreeOffset == [0, 64, 128, 192, 192]

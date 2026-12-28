@@ -118,7 +118,7 @@ private theorem Offsets.update_explicit (r : Offsets) (distance literals : Nat)
     r.update (explicitOffset distance) literals = ⟨distance, r.first, r.second⟩ := by
   have fresh : distance + repeatValues > repeatValues := by omega
   unfold Offsets.update explicitOffset
-  rw [if_pos fresh, Nat.add_sub_cancel]
+  rw [ite_eq_left fresh, Nat.add_sub_cancel]
 
 structure History where
   offsets : Offsets := {}
