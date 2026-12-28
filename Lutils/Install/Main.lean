@@ -138,24 +138,30 @@ private def parse (args : List String) : Except String Plan := do
 #guard (Plan.mode <$> parse ["-Ttbin", "src"]) = .error "incompatible target options"
 #guard (parse ["-Cs", "src", "dst"]).toOption.isNone
 
+/-- The sticky bit is the lowest bit above the nine ordinary permissions. -/
+private def specialModeThreshold : Nat := Mode.stickyMask
+
 /-- Comparison never follows the destination through a symbolic link. A special
 permission bit on either file or the requested mode also forces installation. -/
 def comparable (src dst : FileStat) (mode : UInt32) : Bool :=
-  FileStat.typeBits src.mode == 0o100000 && FileStat.typeBits dst.mode == 0o100000 &&
-  src.permissions < 0o1000 && mode.toNat < 0o1000 && dst.permissions == mode.toNat &&
-  src.size == dst.size
+  FileStat.typeBits src.mode == FileStat.regularType &&
+  FileStat.typeBits dst.mode == FileStat.regularType &&
+  src.permissions < specialModeThreshold && mode.toNat < specialModeThreshold &&
+  dst.permissions == mode.toNat && src.size == dst.size
 
 theorem comparable_regular (src dst : FileStat) (mode : UInt32)
     (h : comparable src dst mode = true) :
     FileStat.typeBits src.mode = 0o100000 ∧ FileStat.typeBits dst.mode = 0o100000 ∧
       dst.permissions = mode.toNat ∧ dst.permissions < 0o1000 ∧ src.size = dst.size := by
-  simp only [comparable, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  simp only [comparable, FileStat.regularType, specialModeThreshold, Mode.stickyMask,
+    Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   omega
 
 #guard
   let file : FileStat := ⟨1, 2, 0o100755, 1, 0, 0, 42, 1, 0, none⟩
   comparable file file 0o755 && !comparable file { file with mode := 0o120755 } 0o755 &&
-    !comparable { file with mode := 0o104755 } file 0o755
+    !comparable { file with mode := 0o104755 } file 0o755 &&
+    !comparable file { file with mode := 0o101000 } 0o1000
 
 private def sameFile (a b : FileStat) : Bool :=
   a.device == b.device && a.inode == b.inode
@@ -304,7 +310,7 @@ def runInstall : Applet := fun prog args => do
       return exitOk
     | .files dest createDir opts =>
       let backup ← opts.backup.resolve
-      if opts.compare && plan.mode >= 0o1000 then
+      if opts.compare && plan.mode.toNat >= Install.specialModeThreshold then
         reportError prog "the --compare (-C) option is ignored when you specify a mode with non-permission bits"
       if let some dir := createDir then Install.createParents dir plan.verbose
       dest.forSources prog (Install.installOne prog plan.mode plan.verbose opts backup)
