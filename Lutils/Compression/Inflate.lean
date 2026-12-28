@@ -3,7 +3,36 @@ import Lutils.Compression.History
 /- Raw DEFLATE streams (RFC 1951). The enclosing format owns the trailer. -/
 
 namespace Lutils.Compression
+namespace Deflate
+
+-- RFC 1951 §3.2.3–4. BFINAL and BTYPE precede the optional alignment
+-- padding and the pair of complementary LEN and NLEN fields.
+def blockHeaderBits : Nat := 3
+def storedLengthBytes : Nat := 2
+def maxStoredLength : Nat := 0xffff
+
+-- RFC 1951 §3.2.5. The longest match has its own symbol with no extra bits.
+def endOfBlock : Nat := 256
+def firstLengthCode : Nat := endOfBlock + 1
+def maxLengthCode : Nat := 285
+def minMatchLength : Nat := 3
+def maxMatchLength : Nat := 258
+def maxMatchDistance : Nat := 32768
+
+-- RFC 1951 §3.2.6 fixed literal and length alphabet.
+def firstNineBitLiteral : Nat := 144
+def firstEightBitLength : Nat := 280
+def fixedDistanceBits : Nat := 5
+
+end Deflate
+
 namespace Inflate
+open Deflate
+
+private def maxCodeBits : Nat := 15
+private def maxDistanceCode : Nat := 29
+-- The fixed tree includes reserved symbols 286 and 287.
+private def fixedSymbolCount : Nat := 288
 
 -- The absolute bit offset is the only parser state. Keep the growing byte
 -- array separate so that both literals and overlapping matches append in place.
@@ -15,7 +44,7 @@ never authorizes a read past the input, even on the last partial code. -/
   let base := pos / 8
   let byte (i : Nat) : Nat :=
     if h : base + i < data.size then data[base + i].toNat else 0
-  (byte 0 + 256 * byte 1 + 65536 * byte 2) >>> (pos % 8)
+  (byte 0 + (byte 1 <<< 8) + (byte 2 <<< 16)) >>> (pos % 8)
 
 @[inline] private def bits (data : ByteArray) (width : Nat) : Decoder Nat := fun pos =>
   if pos + width > data.size * 8 then .error "truncated DEFLATE field"
@@ -27,7 +56,7 @@ private abbrev Tree := Array (Array Nat)
 
 private def buildTree (lengths : Array Nat) (requireFull : Bool := false) : Except String Tree := do
   let depth := lengths.foldl max 0
-  if depth > 15 then throw "invalid DEFLATE code length"
+  if depth > maxCodeBits then throw "invalid DEFLATE code length"
   let mut slots := 1
   let mut tree := #[]
   for width in [1:depth + 1] do
@@ -61,9 +90,19 @@ private def symbol (data : ByteArray) (tree : Tree) : Decoder Nat := fun pos => 
   throw "invalid DEFLATE code"
 
 private def fixedTrees : Except String (Tree × Tree) := do
-  let lengths := (Array.range 288).map fun i =>
-    if i < 144 then 8 else if i < 256 then 9 else if i < 280 then 7 else 8
-  return (← buildTree lengths, ← buildTree (Array.replicate 32 5))
+  let lengths := (Array.range fixedSymbolCount).map fun i =>
+    if i < firstNineBitLiteral then 8
+    else if i < endOfBlock then 9
+    else if i < firstEightBitLength then 7
+    else 8
+  let distances := Array.replicate (1 <<< fixedDistanceBits) fixedDistanceBits
+  return (← buildTree lengths, ← buildTree distances)
+
+-- RFC 1951 §3.2.7. The code-length alphabet adds three repeat symbols.
+private abbrev codeLengthCount : Nat := 19
+@[match_pattern] private abbrev Repeat.previous : Nat := 16
+@[match_pattern] private abbrev Repeat.shortZero : Nat := 17
+@[match_pattern] private abbrev Repeat.longZero : Nat := 18
 
 -- Repeats can span the boundary between the two alphabets.
 private def readLengths (data : ByteArray) (tree : Tree) (count : Nat) : Decoder (Array Nat) := do
@@ -72,48 +111,55 @@ private def readLengths (data : ByteArray) (tree : Tree) (count : Nat) : Decoder
     if lengths.size == count then break
     let code ← symbol data tree
     let (width, copies) ← match code with
-      | 16 => do
+      | Repeat.previous => do
         let some prev := lengths.back? | throw "missing previous DEFLATE length"
         pure (prev, 3 + (← bits data 2))
-      | 17 => do pure (0, 3 + (← bits data 3))
-      | 18 => do pure (0, 11 + (← bits data 7))
+      | Repeat.shortZero => do pure (0, 3 + (← bits data 3))
+      | Repeat.longZero => do pure (0, 11 + (← bits data 7))
       | n => pure (n, 1)
     if lengths.size + copies > count then throw "too many DEFLATE lengths"
     for _ in [:copies] do lengths := lengths.push width
   return lengths
 
 private def dynamicTrees (data : ByteArray) : Decoder (Tree × Tree) := do
-  let literals := 257 + (← bits data 5)
+  -- HLIT counts the codes following the mandatory end-of-block symbol.
+  let literals := firstLengthCode + (← bits data 5)
   let distances := 1 + (← bits data 5)
   let count := 4 + (← bits data 4)
-  if literals > 286 then throw "invalid DEFLATE literal count"
-  let order : List (Fin 19) :=
+  if literals > maxLengthCode + 1 then throw "invalid DEFLATE literal count"
+  let order : List (Fin codeLengthCount) :=
     [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
-  let mut widths : Vector Nat 19 := Vector.replicate 19 0
+  let mut widths : Vector Nat codeLengthCount := Vector.replicate codeLengthCount 0
   for i in order.take count do
     widths := widths.set i.val (← bits data 3) i.isLt
   let codes ← liftM (buildTree widths.toArray true)
   let lengths ← readLengths data codes (literals + distances)
-  if lengths.getD 256 0 == 0 then throw "missing DEFLATE end code"
+  if lengths.getD endOfBlock 0 == 0 then throw "missing DEFLATE end code"
   let lit ← liftM (buildTree (lengths.extract 0 literals))
   let dist ← liftM (buildTree (lengths.extract literals lengths.size))
   return (lit, dist)
 
 -- In each group, the number of extra bits increases by one and the
--- interval for each symbol doubles. Code 285 is the special maximum.
+-- interval for each symbol doubles.
 private def matchLength (data : ByteArray) (code : Nat) : Decoder Nat := do
-  if code > 285 then throw "reserved DEFLATE length"
-  if code == 285 then return 258
-  let i := code - 257
-  if i < 8 then return i + 3
+  if code > maxLengthCode then throw "reserved DEFLATE length"
+  if code == maxLengthCode then return maxMatchLength
+  let i := code - firstLengthCode
+  if i < 8 then return i + minMatchLength
   let extra := i / 4 - 1
-  return 3 + ((4 + i % 4) <<< extra) + (← bits data extra)
+  return minMatchLength + ((4 + i % 4) <<< extra) + (← bits data extra)
 
 private def matchDistance (data : ByteArray) (code : Nat) : Decoder Nat := do
-  if code > 29 then throw "reserved DEFLATE distance"
+  if code > maxDistanceCode then throw "reserved DEFLATE distance"
   if code < 4 then return code + 1
   let extra := code / 2 - 1
   return 1 + ((2 + code % 2) <<< extra) + (← bits data extra)
+
+-- Check the last valid codes, their extra bit counts and the first reserved codes.
+#guard ((matchLength .empty 285).run 0).toOption == some (258, 0)
+#guard ((matchLength .empty 286).run 0).toOption.isNone
+#guard ((matchDistance ⟨#[0xff, 0x1f]⟩ 29).run 0).toOption == some (32768, 13)
+#guard ((matchDistance ⟨#[0xff, 0xff]⟩ 30).run 0).toOption.isNone
 
 private def compressed (data out : ByteArray) (trees : Tree × Tree) : Decoder ByteArray := do
   let mut result := out
@@ -121,9 +167,9 @@ private def compressed (data out : ByteArray) (trees : Tree × Tree) : Decoder B
   let remaining := data.size * 8 - (← get)
   for _ in [:remaining] do
     let code ← symbol data trees.1
-    if code < 256 then
+    if code < endOfBlock then
       result := result.push code.toUInt8
-    else if code == 256 then
+    else if code == endOfBlock then
       return result
     else
       let len ← matchLength data code
@@ -136,19 +182,20 @@ private def compressed (data out : ByteArray) (trees : Tree × Tree) : Decoder B
 private def stored (data out : ByteArray) : Decoder ByteArray := do
   let aligned := ((← get) + 7) / 8
   set (8 * aligned)
-  let len ← bits data 16
-  let complement ← bits data 16
-  if len + complement != 65535 then throw "invalid stored DEFLATE length"
-  let stop := aligned + 4 + len
+  let len ← bits data (8 * storedLengthBytes)
+  let complement ← bits data (8 * storedLengthBytes)
+  if len + complement != maxStoredLength then throw "invalid stored DEFLATE length"
+  let start := aligned + 2 * storedLengthBytes
+  let stop := start + len
   if stop > data.size then throw "truncated stored DEFLATE block"
   set (8 * stop)
-  return data.copySlice (aligned + 4) out out.size len false
+  return data.copySlice start out out.size len false
 
 private def blocks (data : ByteArray) : Decoder ByteArray := do
   let mut out := ByteArray.empty
-  -- At least three bits per block, even when it produces no bytes.
-  for _ in [:data.size * 8 / 3] do
-    let header ← bits data 3
+  -- Even empty blocks consume a header.
+  for _ in [:data.size * 8 / blockHeaderBits] do
+    let header ← bits data blockHeaderBits
     match header / 2 with
     | 0 => out ← stored data out
     | 1 => out ← compressed data out (← liftM fixedTrees)
