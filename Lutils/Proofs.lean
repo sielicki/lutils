@@ -16,8 +16,7 @@ import Lutils.Shared.ProofGuard
 import Lutils.Shared.Rpm
 import Lutils.Tar.Member
 import Lutils.Unzip.Main
-import Lutils.Shared.Ubifs.Leaf
-import Lutils.Shared.Ubifs.Volume
+import Lutils.Shared.Ubifs.Node
 import Lutils.Uudecode.Main
 import Lutils.Wc.Main
 import Lutils.Xxd.Main
@@ -45,6 +44,7 @@ open scoped Lutils
 #guard_proofs Lutils.Ubifs.Kind.ofCode_code, Lutils.Ubifs.Frame.readAt_valid
 #guard_proofs Lutils.Ubifs.Key.word_parts, Lutils.Ubifs.maskHash_range, Lutils.Ubifs.DataBlock.end_bound
 #guard_proofs Lutils.Ubifs.BranchTable.bounds, Lutils.Ubifs.Geometry.target_bounds
+#guard_proofs Lutils.Ubifs.Orphans.word_parts, Lutils.Ubifs.align8_bounds, Lutils.Ubifs.Located.progress
 #guard_proofs Lutils.Tar.permissions_bit, Lutils.Tar.permissions_bound
 #guard_proofs Lutils.Unzip.Member.contents_valid
 #guard_proofs Lutils.Uudecode.decodeGroups_size
