@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Linux
 import Lutils.Shared.TextApplet
 
@@ -80,6 +81,10 @@ def parseQuery (args : List String) : Option Query := do
 #guard (parseQuery ["--"]).isNone
 #guard (parseQuery ["-a", "-qx"]).isNone
 
+-- Linux SHMMIN and SEMVMX limits are fixed, unlike the sysctl values.
+private def minSegmentBytes : Nat := 1
+private def maxSemaphoreValue : Nat := 32767
+
 def printLimits (root : System.FilePath) (table : Table) : IO Unit := do
   let limit := fun key : String => textAt (root / "proc/sys/kernel" / key).toString
   match table with
@@ -92,9 +97,9 @@ def printLimits (root : System.FilePath) (table : Table) : IO Unit := do
     let bytes ← number (← limit "shmmax")
     IO.println "------ Shared Memory Limits --------"
     IO.println s!"max number of segments = {← limit "shmmni"}"
-    IO.println s!"max seg size (kbytes) = {bytes / 1024}"
+    IO.println s!"max seg size (kbytes) = {bytes / ByteUnits.bytesPerKiB}"
     IO.println s!"max total shared memory (pages) = {← limit "shmall"}"
-    IO.println "min seg size (bytes) = 1" -- Linux SHMMIN
+    IO.println s!"min seg size (bytes) = {minSegmentBytes}"
   | .sem =>
     let [perArray, total, ops, arrays] := wordsOf (← limit "sem") | usageError
     IO.println "------ Semaphore Limits --------"
@@ -102,7 +107,7 @@ def printLimits (root : System.FilePath) (table : Table) : IO Unit := do
     IO.println s!"max semaphores per array = {perArray}"
     IO.println s!"max semaphores system wide = {total}"
     IO.println s!"max ops per semop call = {ops}"
-    IO.println "semaphore max value = 32767" -- Linux SEMVMX
+    IO.println s!"semaphore max value = {maxSemaphoreValue}"
 
 private def ipcColumns (widths : List Nat) (values : List String) : String :=
   " ".intercalate (List.zipWith (fun w (s : String) =>
@@ -122,24 +127,36 @@ private def Table.layout : Table → Layout
   | .shm => ⟨"shm", "Shared Memory Segments", "shmid", ["bytes", "nattch", "status"], [10, 10, 12]⟩
   | .sem => ⟨"sem", "Semaphore Arrays", "semid", ["nsems"], [10]⟩
 
+-- /proc/sysvipc prints octal digits, which parseNumber reads as decimal.
+-- Split off the last three digits before interpreting the leading flags.
+private def permissionScale : Nat := 1000
+
+private def segmentStatus (mode : Nat) : String :=
+  let flags := mode / permissionScale
+  let shmDest := 1
+  let shmLocked := 2
+  let dest := if flags &&& shmDest != 0 then "dest" else ""
+  let locked := if flags &&& shmLocked != 0 then "locked" else ""
+  ipcColumns [6, 6] [dest, locked]
+
+#guard [777, 1600, 2600, 3600].map (wordsOf ∘ segmentStatus) ==
+  [[], ["dest"], ["locked"], ["dest", "locked"]]
+
 def renderRow (table : Table) (names : List (String × String)) (header : List String)
     (line : String) : Except String String := do
   let fields := header.zip (wordsOf line)
   let get := fun key : String => (fields.lookup key).getD ""
   let some raw := (get "key").toInt? | throw "invalid arguments (see --help)"
-  let key := "0x" ++ padLeft 8 '0' (String.ofList (Nat.toDigits 16 (raw % 4294967296).toNat)).toLower
+  let unsignedKey := (raw % Int.ofNat UInt32.size).toNat
+  let key := "0x" ++ padLeft 8 '0' (String.ofList (Nat.toDigits 16 unsignedKey)).toLower
   let uid := get "uid"
   let owner := ((names.lookup uid).getD uid).take (if table == .sem then 9 else 10)
   let mode ← parseNumber (get "perms")
   let details := match table with
     | .msg => [get "cbytes", get "qnum"]
-    | .shm =>
-      -- The leading octal digit holds SHM_DEST and SHM_LOCKED.
-      let dest := if mode / 1000 % 2 == 1 then "dest" else ""
-      let locked := if mode / 2000 % 2 == 1 then "locked" else ""
-      [get "size", get "nattch", ipcColumns [6, 6] [dest, locked]]
+    | .shm => [get "size", get "nattch", segmentStatus mode]
     | .sem => [get "nsems"]
-  let basic := common [key, get table.layout.idCol, owner.copy, toString (mode % 1000)]
+  let basic := common [key, get table.layout.idCol, owner.copy, toString (mode % permissionScale)]
   return basic ++ " " ++ ipcColumns table.layout.widths details
 
 #guard (renderRow .msg [("100", "owner")] ["key", "msqid", "perms", "cbytes", "qnum", "uid"]

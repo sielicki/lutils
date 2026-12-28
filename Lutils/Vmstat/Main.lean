@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Linux
 import Lutils.Shared.LinuxMemory
 
@@ -26,24 +27,24 @@ theorem used_accounting (total free available : Nat) (h : free ≤ total) :
 
 structure Display where
   label : Char := 'K'
-  bytes : Nat := 1024
+  bytes : Nat := ByteUnits.bytesPerKiB
 
 def parseDisplay (arg : String) : Except String Display := do
   -- procps chooses the unit from the first character of the option argument.
   let label := arg.toList.headD '\x00'
   let bytes ← match label with
     | 'b' | 'B' => pure 1
-    | 'k' => pure 1000
-    | 'K' => pure 1024
-    | 'm' => pure 1000000
-    | 'M' => pure 1048576
+    | 'k' => pure ByteUnits.bytesPerKB
+    | 'K' => pure ByteUnits.bytesPerKiB
+    | 'm' => pure ByteUnits.bytesPerMB
+    | 'M' => pure ByteUnits.bytesPerMiB
     | _ => throw "-S requires k, K, m or M (default is KiB)"
   return { label, bytes }
 
-def Display.scale (d : Display) (kib : Nat) : Nat := kib * 1024 / d.bytes
+def Display.scale (d : Display) (kib : Nat) : Nat := kib * ByteUnits.bytesPerKiB / d.bytes
 
 theorem scale_default (kib : Nat) : Display.scale {} kib = kib :=
-  Nat.mul_div_cancel kib (by decide : 0 < 1024)
+  Nat.mul_div_cancel kib (by decide : 0 < ByteUnits.bytesPerKiB)
 
 #guard (statCounter ["intr_extra 999", "intr  23 17 6"] "intr").toOption == some 23
 #guard match statCounter ["ctxt bogus"] "ctxt" with
@@ -53,6 +54,8 @@ theorem scale_default (kib : Nat) : Display.scale {} kib = kib :=
   | .error msg => msg == "missing counter: intr"
   | _ => false
 #guard used 100 10 120 == 90
+#guard (["b", "k", "K", "m", "M"].mapM parseDisplay).toOption.map (·.map Display.bytes) ==
+  some [1, 1000, 1024, 1000000, 1048576]
 #guard ((parseDisplay "MiB").toOption.map (·.scale 2047)) == some 1
 #guard (parseDisplay "").toOption.isNone
 
