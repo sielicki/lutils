@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Streaming, byte-preserving columns and serial records. -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.DelimitedReader
 
 namespace Lutils
@@ -12,7 +13,7 @@ structure PasteDelimiters where
   bytes : Array PasteDelimiter
   nonempty : 0 < bytes.size
 
-def PasteDelimiters.default : PasteDelimiters := ⟨#[some 9], by decide⟩
+def PasteDelimiters.default : PasteDelimiters := ⟨#[some Ascii.Control.ht.byte], by decide⟩
 
 /-- The delimiter at a column boundary, counted from zero. -/
 def PasteDelimiters.at (ds : PasteDelimiters) (index : Nat) : PasteDelimiter :=
@@ -30,41 +31,40 @@ inductive PasteMode where
 structure PasteOptions where
   mode : PasteMode := .parallel
   delimiters : PasteDelimiters := PasteDelimiters.default
-  terminator : UInt8 := 10
+  terminator : UInt8 := Ascii.Control.lf.byte
   files : List String := []
+
+/-- In a paste delimiter list, \0 skips a boundary and \a stays a literal
+letter. Other unknown escapes also keep the byte after the backslash. -/
+private def pasteEscape (byte : UInt8) : PasteDelimiter :=
+  let c := Char.ofNat byte.toNat
+  if c == '0' then none
+  else match Ascii.Control.ofEscape? c with
+    | some .bel | none => some byte
+    | some control => some control.byte
 
 /-- Interpret GNU delimiter escapes over bytes, preserving arbitrary UTF-8. -/
 def pasteParseDelimiters (value : String) : Except String PasteDelimiters := Id.run do
-  let input := value.toUTF8
   let mut items : Array PasteDelimiter := #[]
-  let mut i := 0
-  while i < input.size do
-    if h : i < input.size then
-     let c := input[i]'h
-     if c == 92 && !(i + 1 < input.size) then
-       return .error s!"delimiter list ends with an unescaped backslash: {value}"
-     if hnext : c == 92 && i + 1 < input.size then
-      have hbound : i + 1 < input.size := by
-        simp only [Bool.and_eq_true] at hnext
-        exact of_decide_eq_true hnext.2
-      let escaped := input[i + 1]'hbound
-      let byte := match escaped.toNat with
-        | 48 => none
-        | 110 => some 10
-        | 116 => some 9
-        | 114 => some 13
-        | 98 => some 8
-        | 102 => some 12
-        | 118 => some 11
-        | 92 => some 92
-        | _ => some escaped
-      items := items.push byte
-      i := i + 2
-     else
-       items := items.push (some c)
-       i := i + 1
+  let mut escaped := false
+  for byte in value.toUTF8 do
+    if escaped then
+      items := items.push (pasteEscape byte)
+      escaped := false
+    else if byte == '\\'.toNat.toUInt8 then
+      escaped := true
+    else
+      items := items.push (some byte)
+  if escaped then
+    return .error s!"delimiter list ends with an unescaped backslash: {value}"
   if h : 0 < items.size then return .ok ⟨items, h⟩
   return .ok ⟨#[none], by decide⟩
+
+#guard (pasteParseDelimiters "\\0\\n\\t\\r\\b\\f\\v\\a\\\\").toOption.any fun ds =>
+  ds.bytes == #[none, some 10, some 9, some 13, some 8, some 12, some 11, some 97, some 92]
+#guard (pasteParseDelimiters "\\é").toOption.any fun ds => ds.bytes == #[some 0xc3, some 0xa9]
+#guard (pasteParseDelimiters "\\").toOption.isNone
+#guard (pasteParseDelimiters "").toOption.any fun ds => ds.bytes == #[none]
 
 private def pasteParse (args : List String) : Except String PasteOptions :=
   go {} false args
@@ -77,7 +77,8 @@ where
       else if arg == "-" || !arg.startsWith "-" then
         go { opts with files := opts.files ++ [arg] } false rest
       else if arg == "--serial" then go { opts with mode := .serial } false rest
-      else if arg == "--zero-terminated" then go { opts with terminator := 0 } false rest
+      else if arg == "--zero-terminated" then
+        go { opts with terminator := Ascii.Control.nul.byte } false rest
       else if arg == "--delimiters" || arg == "-d" then
         match rest with
         | [] => .error s!"option '{arg}' requires an argument"
@@ -105,7 +106,7 @@ where
   short (opts : PasteOptions) : List Char → Except String PasteOptions
     | [] => .ok opts
     | 's' :: tail => short { opts with mode := .serial } tail
-    | 'z' :: tail => short { opts with terminator := 0 } tail
+    | 'z' :: tail => short { opts with terminator := Ascii.Control.nul.byte } tail
     | 'd' :: tail =>
         (pasteParseDelimiters (String.ofList tail)).map fun ds =>
           { opts with delimiters := ds }
@@ -203,7 +204,7 @@ private def pasteSerial (source : PasteSource) (opts : PasteOptions)
     reader := next
     let some record := record | break
     row := pasteStep opts.delimiters row (some record)
-    if row.2.size >= 64 * 1024 then
+    if row.2.size >= ByteChunkSize.sixtyFourKiB.value.toNat then
       output.write row.2
       row := (row.1, ByteArray.empty)
   output.write (row.2.push opts.terminator)
@@ -231,7 +232,7 @@ private def pasteParallel (initial : Array PasteSource) (opts : PasteOptions)
     sources := nextSources
     if !records.any Option.isSome then break
     buffer := pasteRow opts.delimiters opts.terminator records buffer
-    if buffer.size >= 64 * 1024 then
+    if buffer.size >= ByteChunkSize.sixtyFourKiB.value.toNat then
       output.write buffer
       buffer := ByteArray.empty
   if !buffer.isEmpty then output.write buffer
@@ -247,8 +248,8 @@ def runPaste : Applet := fun prog args => do
         reportError prog message
         return exitFail
   let paths := if opts.files.isEmpty then ["-"] else opts.files
-  let repeatedStdin := (paths.filter (· == "-")).length > 1
-  let chunkSize := if repeatedStdin then 1 else 64 * 1024
+  -- Readers sharing stdin must never read ahead into another column's record.
+  let chunkSize : USize := if paths.count "-" > 1 then 1 else ByteChunkSize.sixtyFourKiB.value
   let output ← IO.getStdout
   let mut failed := false
   match opts.mode with

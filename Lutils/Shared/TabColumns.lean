@@ -1,16 +1,61 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Shared UTF-8 display-column tracking for tab-aware applets. -/
+import Init.Data.String.Decode
 import Lutils.Shared.Ascii
 import Lutils.Shared.UnicodeWidth
 
 namespace Lutils
 
-/-- Minimal UTF-8 decoder state carried across input chunks. -/
+/-- A prefix records the expected sequence length and the bytes already
+read. A complete sequence goes straight to Lean's checked UTF-8 decoder. -/
+inductive TabUtf8.Prefix where
+  | empty
+  | twoLead (a : UInt8)
+  | threeLead (a : UInt8)
+  | threePair (a b : UInt8)
+  | fourLead (a : UInt8)
+  | fourPair (a b : UInt8)
+  | fourTriple (a b c : UInt8)
+
+/-- Decoder state carried across input chunks. -/
 structure TabUtf8 where
-  remaining : Nat := 0
-  value : Nat := 0
-  minimum : Nat := 0
-  seen : Nat := 0
+  pending : TabUtf8.Prefix := .empty
+
+namespace TabUtf8
+
+/-- Continuations whose display width is still undecided. -/
+def seen (utf8 : TabUtf8) : Nat :=
+  match utf8.pending with
+  | .empty | .twoLead _ | .threeLead _ | .fourLead _ => 0
+  | .threePair .. | .fourPair .. => 1
+  | .fourTriple .. => 2
+
+theorem seen_le_two (utf8 : TabUtf8) : utf8.seen ≤ 2 := by
+  unfold seen
+  cases utf8.pending <;> simp
+
+private def asciiLimit : Nat := 0x80
+private def firstMultibyteLead : UInt8 := 0xc2
+private def lastMultibyteLead : UInt8 := 0xf4
+
+/-- The prefix bits alone would also admit C0/C1 (always overlong) and
+F5–F7 (above U+10FFFF). Count those bytes immediately as malformed. -/
+private def start (byte : UInt8) : TabUtf8 :=
+  if byte < firstMultibyteLead || lastMultibyteLead < byte then {}
+  else
+    match ByteArray.utf8DecodeChar?.parseFirstByte byte with
+    | .oneMore => ⟨.twoLead byte⟩
+    | .twoMore => ⟨.threeLead byte⟩
+    | .threeMore => ⟨.fourLead byte⟩
+    | .invalid | .done => {}
+
+private theorem start_seen (byte : UInt8) : (start byte).seen = 0 := by
+  unfold start
+  split
+  · rfl
+  · cases ByteArray.utf8DecodeChar?.parseFirstByte byte <;> rfl
+
+end TabUtf8
 
 /-- When a control interrupts a scalar, count each unfinished byte as one
 cell. The lead byte already advanced the column, leaving only continuations. -/
@@ -21,30 +66,43 @@ structure TabColumnState where
   column : Nat := 0
   utf8 : TabUtf8 := {}
 
-def TabColumnState.advance (state : TabColumnState) (byte : UInt8)
-    (unicode : Bool) : TabColumnState :=
-  let b := byte.toNat
-  let single : TabColumnState := { column := state.utf8.finishColumn state.column + 1 }
-  if !unicode || b < 128 then single
-  else if state.utf8.remaining > 0 && 128 ≤ b && b < 192 then
-    let scalar := state.utf8.value * 64 + b % 64
-    if state.utf8.remaining > 1 then
-      let decoder := { state.utf8 with
-        remaining := state.utf8.remaining - 1
-        value := scalar
-        seen := state.utf8.seen + 1 }
-      { state with utf8 := decoder }
-    else if scalar ≥ state.utf8.minimum && scalar ≤ 0x10ffff &&
-        !(0xd800 ≤ scalar && scalar ≤ 0xdfff) then
-      { column := state.column + unicodeScalarCells scalar - 1 }
-    else single
-  else if 194 ≤ b && b ≤ 223 then
-    { single with utf8 := { remaining := 1, value := b % 32, minimum := 128 } }
-  else if 224 ≤ b && b ≤ 239 then
-    { single with utf8 := { remaining := 2, value := b % 16, minimum := 2048 } }
-  else if 240 ≤ b && b ≤ 244 then
-    { single with utf8 := { remaining := 3, value := b % 8, minimum := 65536 } }
-  else single
+namespace TabColumnState
+
+private def countByte (state : TabColumnState) : TabColumnState :=
+  { column := state.utf8.finishColumn state.column + 1 }
+
+/-- Replace the cell reserved for the lead byte with the scalar's actual
+width. Malformed sequences consume one cell per byte. -/
+private def complete (state : TabColumnState) : Option Char → TabColumnState
+  | some c => { column := state.column + unicodeScalarCells c.toNat - 1 }
+  | none => state.countByte
+
+private theorem complete_le (state : TabColumnState) (decoded : Option Char) :
+    let next := state.complete decoded
+    next.column + next.utf8.seen ≤ state.column + state.utf8.seen + 1 := by
+  cases decoded with
+  | none => exact Nat.le_refl _
+  | some c =>
+    have := unicodeScalarCells_le_two c.toNat
+    change state.column + unicodeScalarCells c.toNat - 1 ≤ _
+    omega
+
+open ByteArray.utf8DecodeChar? in
+def advance (state : TabColumnState) (byte : UInt8) (unicode : Bool) : TabColumnState :=
+  if !unicode || byte.toNat < TabUtf8.asciiLimit then state.countByte
+  else if !byte.isUTF8ContinuationByte then
+    { state.countByte with utf8 := TabUtf8.start byte }
+  else
+    match state.utf8.pending with
+    | .empty => state.countByte
+    | .twoLead a => state.complete (assemble₂ a byte)
+    | .threeLead a => { state with utf8 := ⟨.threePair a byte⟩ }
+    | .threePair a b => state.complete (assemble₃ a b byte)
+    | .fourLead a => { state with utf8 := ⟨.fourPair a byte⟩ }
+    | .fourPair a b => { state with utf8 := ⟨.fourTriple a b byte⟩ }
+    | .fourTriple a b c => state.complete (assemble₄ a b c byte)
+
+end TabColumnState
 
 /-- A newline resets the cursor, backspace stops at the left margin and
 NUL occupies no cells. Each applet handles horizontal tabs separately. -/
@@ -62,16 +120,21 @@ theorem TabColumnState.advance_ascii (state : TabColumnState) (byte : UInt8)
     (unicode : Bool) (h : byte.toNat < 128) :
     state.advance byte unicode =
       { state with column := state.column + state.utf8.seen + 1, utf8 := {} } := by
-  simp [TabColumnState.advance, TabUtf8.finishColumn, h]
+  simp [TabColumnState.advance, TabUtf8.asciiLimit, h, TabColumnState.countByte, TabUtf8.finishColumn]
 
 /-- Counting pending bytes as single cells, one byte adds at most one column. -/
 theorem TabColumnState.advance_le (state : TabColumnState) (byte : UInt8) (unicode : Bool) :
     let next := state.advance byte unicode
     next.column + next.utf8.seen ≤ state.column + state.utf8.seen + 1 := by
-  have := unicodeScalarCells_le_two (state.utf8.value * 64 + byte.toNat % 64)
-  simp only [TabColumnState.advance, TabUtf8.finishColumn]
-  repeat' split
-  all_goals simp <;> omega
+  simp only [TabColumnState.advance]
+  split
+  · exact Nat.le_refl _
+  split
+  · simp [TabColumnState.countByte, TabUtf8.start_seen, TabUtf8.finishColumn]
+  cases h : state.utf8.pending <;> first
+    | exact state.complete_le _
+    | exact Nat.le_refl _
+    | simp only [TabUtf8.seen, h] <;> omega
 
 -- A split prefix of 界 may complete a wide scalar or be interrupted by ASCII.
 #guard
@@ -81,10 +144,35 @@ theorem TabColumnState.advance_le (state : TabColumnState) (byte : UInt8) (unico
 -- A combining acute accent takes back the cell reserved for its lead byte.
 #guard ((({ column := 4 } : TabColumnState).advance 0xcc true).advance 0x81 true).column == 4
 
+-- Check every possible first byte against the UTF-8 lead ranges.
+#guard (List.range UInt8.size).all fun n =>
+  let state := ({} : TabColumnState).advance n.toUInt8 true
+  state.column == 1 && match state.utf8.pending with
+    | .empty => n < 0xc2 || n > 0xf4
+    | .twoLead _ => 0xc2 ≤ n && n ≤ 0xdf
+    | .threeLead _ => 0xe0 ≤ n && n ≤ 0xef
+    | .fourLead _ => 0xf0 ≤ n && n ≤ 0xf4
+    | _ => false
+
+-- Overlong encodings, a surrogate and a value above U+10FFFF each cost
+-- one cell per byte. A fresh lead can interrupt an unfinished sequence.
+#guard
+  let cells := fun (bytes : List UInt8) =>
+    (bytes.foldl (fun s b => TabColumnState.advance s b true) {}).column
+  cells [0xc2, 0x80] == 1 &&
+    cells [0xe0, 0x80, 0x80] == 3 &&
+    cells [0xed, 0xa0, 0x80] == 3 &&
+    cells [0xf0, 0x80, 0x80, 0x80] == 4 &&
+    cells [0xf0, 0x9f, 0x98, 0x80] == 2 &&
+    cells [0xf4, 0x8f, 0xbf, 0xbf] == 1 &&
+    cells [0xf4, 0x90, 0x80, 0x80] == 4 &&
+    cells [0xf0, 0x9f, 0xcc, 0x81] == 2
+
 #guard
   let start : TabColumnState := {}
   let pending := (start.advance 0xf0 true).advance 0x9f true
   (start.advanceNonTab 8 true).column == 0 &&
+    (pending.advance 0x80 false).column == 3 &&
     (pending.advanceNonTab 8 true).column == 1 &&
     (pending.advanceNonTab 0 true).column == 2 &&
     (pending.advanceNonTab 10 true).column == 0

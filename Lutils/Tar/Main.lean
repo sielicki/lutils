@@ -49,11 +49,7 @@ private def tarSelection (opts : Tar.Options) : IO Tar.Selection := do
     throw (IO.userError "refusing unrestricted extraction with an empty member list")
   return {result with members := result.members.reverse}
 
--- Use all three digits so a following digit in the filename is unambiguous.
-private def tarEscapedByte (byte : UInt8) : String :=
-  "\\" ++ padLeft Octal.byteDigits '0' (String.ofList (Nat.toDigits Octal.radix byte.toNat))
-
-#guard ([0, 31, 127, 255] : List UInt8).map tarEscapedByte == ["\\000", "\\037", "\\177", "\\377"]
+#guard ([0, 31, 127, 255] : List UInt8).map Octal.quoteByte == ["\\000", "\\037", "\\177", "\\377"]
 
 /-- Keep each listed member on one line and escape terminal controls. -/
 private def tarDisplayName (name : String) : String := Id.run do
@@ -71,7 +67,7 @@ private def tarDisplayName (name : String) : String := Id.run do
     | n =>
       if n < 32 || (127 ≤ n && n < 160) then
         for byte in (String.singleton c).toUTF8.toList do
-          out := out ++ tarEscapedByte byte
+          out := out ++ Octal.quoteByte byte
       else out := out.push c
   return out
 

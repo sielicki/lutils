@@ -1,33 +1,36 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 
 namespace Lutils.Xargs
+
+def nulDelimiter : String := String.singleton Ascii.Control.nul.char
+
+private def numericDelimiter (base : Nat) (digits : List Char) : Option String := do
+  guard (!digits.isEmpty)
+  let mut value := 0
+  for c in digits do
+    let digit := "0123456789abcdef".toList.idxOf c.toLower
+    guard (digit < base)
+    value := value * base + digit
+    guard (value ≤ Ascii.Control.del.byte.toNat)
+  return String.singleton (Char.ofNat value)
 
 /-- Explicit delimiters bypass quote and whitespace parsing. The input and
 arguments are UTF-8 strings, so a single-byte delimiter must be ASCII. -/
 private def xargsDelimiter (raw : String) : Option String := do
   if raw.utf8ByteSize == 1 && raw != "\\" then return raw
-  match raw with
-  | "\\\\" => return "\\"
-  | "\\a" => return "\x07"
-  | "\\b" => return "\x08"
-  | "\\f" => return "\x0c"
-  | "\\n" => return "\n"
-  | "\\r" => return "\r"
-  | "\\t" => return "\t"
-  | "\\v" => return "\x0b"
-  | _ =>
-    let '\\' :: rest := raw.toList | none
-    let (base, digits) := match rest with
-      | 'x' :: tail => (16, tail)
-      | _ => (8, rest)
-    if digits.isEmpty then none
-    let mut value := 0
-    for c in digits do
-      let digit := "0123456789abcdef".toList.idxOf c.toLower
-      if digit >= base then none
-      value := value * base + digit
-      if value >= 128 then none
-    return String.singleton (Char.ofNat value)
+  let '\\' :: rest := raw.toList | none
+  if let [c] := rest then
+    if c == '\\' then return "\\"
+    if let some control := Ascii.Control.ofEscape? c then return String.singleton control.char
+  match rest with
+  | 'x' :: digits => numericDelimiter 16 digits
+  | digits => numericDelimiter 8 digits
+
+#guard ["\\a", "\\b", "\\f", "\\n", "\\r", "\\t", "\\v", "\\\\"].filterMap xargsDelimiter ==
+  ["\x07", "\x08", "\x0c", "\n", "\r", "\t", "\x0b", "\\"]
+#guard ["\\0", "\\177", "\\x7F"].filterMap xargsDelimiter == ["\x00", "\x7f", "\x7f"]
+#guard ["\\", "\\x", "\\8", "\\200", "\\x80", "é"].all fun raw => (xargsDelimiter raw).isNone
 
 inductive Group where
   | unlimited
@@ -108,7 +111,7 @@ def parse (args : List String) : Except String Request := do
         opts := { opts with argFile := file }
         rest := more
     | "-0" :: more | "--null" :: more =>
-        opts := { opts with delimiter := some "\x00" }
+        opts := { opts with delimiter := some nulDelimiter }
         rest := more
     | "-d" :: raw :: more | "--delimiter" :: raw :: more =>
         let some sep := xargsDelimiter raw | throw "expected a single ASCII delimiter or escape"
