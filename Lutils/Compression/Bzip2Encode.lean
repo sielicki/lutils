@@ -1,9 +1,15 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Compression.Bzip2Format
 import Lutils.Shared.LegacySum
 import Lutils.Shared.RoundUp
 
 namespace Lutils.Compression
+open Bzip2Format
+
 namespace Bzip2Encoder
+
+private def inputChunkSize : Nat := 64 * 1024
+private def maxRunLength : Nat := 255
 
 /-- Hold at most seven unwritten bits between fields, including across block boundaries. -/
 private structure Writer where
@@ -24,7 +30,7 @@ private def Writer.finish (out : Writer) : ByteArray :=
   else out.bytes.push (out.pending <<< (8 - out.count)).toUInt8
 
 private def blockCRC (data : ByteArray) : UInt32 :=
-  ~~~(foldBytes LegacySum.crcStep 0xffffffff data)
+  ~~~(foldBytes LegacySum.crcStep blockCRCSeed data)
 
 /-- Four equal bytes require a count even when the run ends at exactly four. -/
 private def packRuns (data : ByteArray) : ByteArray := Id.run do
@@ -32,13 +38,13 @@ private def packRuns (data : ByteArray) : ByteArray := Id.run do
   let mut last : UInt8 := 0
   let mut count := 0
   for byte in data do
-    if byte != last || count == 255 then
-      if count >= 4 then out := out.push (count - 4).toUInt8
+    if byte != last || count == maxRunLength then
+      if count >= runPrefixLength then out := out.push (count - runPrefixLength).toUInt8
       count := 0
-    if count < 4 then out := out.push byte
+    if count < runPrefixLength then out := out.push byte
     last := byte
     count := count + 1
-  if count >= 4 then out := out.push (count - 4).toUInt8
+  if count >= runPrefixLength then out := out.push (count - runPrefixLength).toUInt8
   return out
 
 /-- Back up by one prefix in the existing order, then stably sort by the new
@@ -66,7 +72,7 @@ splits no class, the remaining ties are identical periodic rotations. -/
 private def rotations (data : ByteArray) : Array Nat := Id.run do
   let n := data.size
   let mut rank := data.data.map UInt8.toNat
-  let mut buckets := 256
+  let mut buckets := UInt8.size
   let mut order := sortStarts rank (Array.range n) 0 buckets
   let mut width := 1
   for _ in [:n.log2 + 1] do
@@ -100,10 +106,10 @@ private def burrowsWheeler (data : ByteArray) : Nat × ByteArray := Id.run do
   return (row, column)
 
 private def alphabet (column : ByteArray) : Array UInt8 := Id.run do
-  let mut used := Array.replicate 256 false
+  let mut used := Array.replicate UInt8.size false
   for byte in column do
     used := used.setIfInBounds byte.toNat true
-  return ((Array.range 256).filter fun i => used.getD i false).map UInt8.ofNat
+  return ((Array.range UInt8.size).filter fun i => used.getD i false).map UInt8.ofNat
 
 /-- RUNA and RUNB are the digits 1 and 2, least significant first. -/
 private def putRun (out : Array Nat) (n : Nat) : Array Nat :=
@@ -149,31 +155,31 @@ private def moveToFront (column : ByteArray) (initial : Array UInt8) : Array Nat
         symbols := symbols.push (i + 1)
         break
       carry := old
-  return (putRun symbols run).push (table.size + 1)
+  return (putRun symbols run).push (endOfBlock table.size)
 
 private def writeAlphabet (out : Writer) (table : Array UInt8) : Writer := Id.run do
-  let mut groups := Array.replicate 16 0
+  let mut groups := Array.replicate alphabetGroupCount 0
   for byte in table do
-    let bit := 1 <<< (15 - byte.toNat % 16)
-    groups := groups.modify (byte.toNat / 16) (· ||| bit)
+    let bit := 1 <<< (alphabetGroupSize - 1 - byte.toNat % alphabetGroupSize)
+    groups := groups.modify (byte.toNat / alphabetGroupSize) (· ||| bit)
   let mut out := out
   for mask in groups do
     out := out.put 1 (if mask == 0 then 0 else 1)
   for mask in groups do
-    if mask != 0 then out := out.put 16 mask
+    if mask != 0 then out := out.put alphabetGroupSize mask
   return out
 
 /-- Use two identical complete canonical trees. Split just enough leaves of the
 shorter length to fit the alphabet, keeping the frequent low indices short. -/
 private def writeSymbols (out : Writer) (size : Nat) (symbols : Array Nat) : Writer := Id.run do
-  let selectors := ceilDiv symbols.size 50
-  let mut out := (out.put 3 2).put 15 selectors
+  let selectors := ceilDiv symbols.size symbolsPerSelector
+  let mut out := (out.put tableCountBits minTables).put selectorCountBits selectors
   for _ in [:selectors] do
     out := out.put 1 0
   let width := size.log2
   let short := (1 <<< (width + 1)) - size
-  for _ in [:2] do
-    out := out.put 5 width
+  for _ in [:minTables] do
+    out := out.put initialLengthBits width
     for i in [:size] do
       if i == short then out := out.put 2 2  -- 10 increases the next code length.
       out := out.put 1 0
@@ -186,9 +192,9 @@ private def writeBlock (out : Writer) (data : ByteArray) (crc : UInt32) : Writer
   let (row, column) := burrowsWheeler (packRuns data)
   let table := alphabet column
   let symbols := moveToFront column table
-  let out := (out.put 48 0x314159265359).put 32 crc.toNat
-  let out := (out.put 1 0).put 24 row
-  writeSymbols (writeAlphabet out table) (table.size + 2) symbols
+  let out := (out.put markerBits blockMarker).put crcBits crc.toNat
+  let out := (out.put 1 0).put originBits row
+  writeSymbols (writeAlphabet out table) (symbolCount table.size) symbols
 
 #guard blockCRC "123456789".toUTF8 == 0xfc891918
 #guard packRuns "aaaaBBBBBccc".toUTF8 == "aaaa\x00BBBB\x01ccc".toUTF8
@@ -203,12 +209,12 @@ to five leaves each 64 KiB input chunk within the 100 kB BZh1 block limit. -/
 def bzip2Encode (data : ByteArray) : Except String ByteArray := do
   let mut out : Writer := { bytes := "BZh1".toUTF8 }
   let mut combined : UInt32 := 0
-  for start in [0:data.size:65536] do
-    let block := data.extract start (start + 65536)
+  for start in [0:data.size:inputChunkSize] do
+    let block := data.extract start (start + inputChunkSize)
     let crc := blockCRC block
     out := writeBlock out block crc
     combined := ((combined <<< 1) ||| (combined >>> 31)) ^^^ crc
-  return ((out.put 48 0x177245385090).put 32 combined.toNat).finish
+  return ((out.put markerBits endMarker).put crcBits combined.toNat).finish
 
 #guard (bzip2Encode ByteArray.empty).toOption ==
   some (ByteArray.mk #[66, 90, 104, 49, 0x17, 0x72, 0x45, 0x38, 0x50, 0x90, 0, 0, 0, 0])

@@ -1,11 +1,18 @@
 -- SPDX-License-Identifier: Apache-2.0
-/- Bzip2 wire format, MSB first. Blocks need not start on a byte boundary.
-   https://github.com/dsnet/compress/blob/master/doc/bzip2-format.pdf -/
 import Batteries.Data.Except
+import Lutils.Compression.Bzip2Format
 import Lutils.Shared.LegacySum
 
 namespace Lutils.Compression
+open Bzip2Format
+
 namespace Bzip2Decode
+
+private def headerMagic : Nat := 0x425a68  -- BZh
+private def headerMagicBits : Nat := 24
+private def blockSizeUnit : Nat := 100000
+private def footerBytes : Nat := (markerBits + crcBits) / 8
+private def minMemberBytes : Nat := headerMagicBits / 8 + 1 + footerBytes
 
 private structure Input where
   data : ByteArray
@@ -24,14 +31,14 @@ private def bits (width : Nat) : Decoder Nat := fun input => do
   return (value, {input with pos := input.pos + width})
 
 private def readAlphabet : Decoder (Array Nat) := do
-  let groups ← bits 16
+  let groups ← bits alphabetGroupCount
   let mut alphabet := #[]
-  for i in [:16] do
-    if groups &&& (1 <<< (15 - i)) != 0 then
-      let mask ← bits 16
-      for j in [:16] do
-        if mask &&& (1 <<< (15 - j)) != 0 then
-          alphabet := alphabet.push (16 * i + j)
+  for i in [:alphabetGroupCount] do
+    if groups &&& (1 <<< (alphabetGroupCount - 1 - i)) != 0 then
+      let mask ← bits alphabetGroupSize
+      for j in [:alphabetGroupSize] do
+        if mask &&& (1 <<< (alphabetGroupSize - 1 - j)) != 0 then
+          alphabet := alphabet.push (alphabetGroupSize * i + j)
   if alphabet.isEmpty then throw "empty bzip2 alphabet"
   return alphabet
 
@@ -43,7 +50,7 @@ private def toFront (items : Array Nat) (rank : Nat) : Array Nat := Id.run do
   return order
 
 private def readSelectors (groups : Nat) : Decoder (Array Nat) := do
-  let count ← bits 15
+  let count ← bits selectorCountBits
   if count == 0 then throw "missing bzip2 selectors"
   let mut order := Array.range groups
   let mut selections := #[]
@@ -63,7 +70,7 @@ private def readLength (initial : Nat) : Decoder Nat := do
   let input ← get
   let mut width := initial
   for _ in [:input.data.size * 8 - input.pos + 1] do
-    if width == 0 || width > 20 then throw "invalid bzip2 code length"
+    if width == 0 || width > maxCodeLength then throw "invalid bzip2 code length"
     if (← bits 1) == 0 then return width
     width := if (← bits 1) == 0 then width + 1 else width - 1
   throw "truncated bzip2 code length"
@@ -72,14 +79,14 @@ private def readLength (initial : Nat) : Decoder Nat := do
 private abbrev Table := Array (Array Nat)
 
 private def readTable (symbols : Nat) : Decoder Table := do
-  let mut width ← bits 5
+  let mut width ← bits initialLengthBits
   let mut lengths := #[]
   for _ in [:symbols] do
     width ← readLength width
     lengths := lengths.push width
   let mut free := 1
   let mut table := #[]
-  for n in [1:21] do
+  for n in [1:maxCodeLength + 1] do
     let mut row := #[]
     for h : sym in [:lengths.size] do
       if lengths[sym] == n then row := row.push sym
@@ -118,21 +125,22 @@ private theorem runCount_bounds (size limit weight symbol count : Nat)
 /-- Each selector covers at most 50 symbols. Runs can span selector boundaries. -/
 private def readColumn (limit : Nat) : Decoder ByteArray := do
   let alphabet ← readAlphabet
-  let groups ← bits 3
-  if groups < 2 || groups > 6 then throw "invalid bzip2 table count"
+  let eob := endOfBlock alphabet.size
+  let groups ← bits tableCountBits
+  if groups < minTables || groups > maxTables then throw "invalid bzip2 table count"
   let selectors ← readSelectors groups
   let mut tables := #[]
   for _ in [:groups] do
-    tables := tables.push (← readTable (alphabet.size + 2))
+    tables := tables.push (← readTable (symbolCount alphabet.size))
   let mut order := alphabet
   let mut column := ByteArray.empty
   let mut weight := 1
   for group in selectors do
     let some table := tables[group]? | throw "invalid bzip2 selector"
-    for _ in [:50] do
+    for _ in [:symbolsPerSelector] do
       let sym ← readSymbol table
-      if sym == alphabet.size + 1 then return column
-      if sym < 2 then
+      if sym == eob then return column
+      if sym < runSymbolCount then
         let some count := runCount column.size limit weight sym
           | throw "bzip2 block exceeds size limit"
         let some b := order[0]? | throw "empty bzip2 alphabet"
@@ -149,11 +157,11 @@ private def readColumn (limit : Nat) : Decoder ByteArray := do
 
 /-- Stable counting sort of the last column maps each row to the next rotation. -/
 private def nextRows (column : ByteArray) : Array Nat := Id.run do
-  let mut starts := Array.replicate 256 0
+  let mut starts := Array.replicate UInt8.size 0
   for b in column do
     starts := starts.setIfInBounds b.toNat (starts.getD b.toNat 0 + 1)
   let mut total := 0
-  for i in [:256] do
+  for i in [:UInt8.size] do
     let count := starts.getD i 0
     starts := starts.setIfInBounds i total
     total := total + count
@@ -205,7 +213,7 @@ private def intervals : Array Nat := #[
 -- Bzip2 uses the same MSB-first polynomial as POSIX cksum, with a
 -- different seed and no length suffix.
 private def crcTable : Array UInt32 :=
-  (Array.range 256).map fun i => LegacySum.crcStep 0 i.toUInt8
+  (Array.range UInt8.size).map fun i => LegacySum.crcStep 0 i.toUInt8
 
 @[inline] private def crcByte (crc : UInt32) (b : UInt8) : UInt32 :=
   let index := (crc >>> 24).toNat ^^^ b.toNat
@@ -223,7 +231,7 @@ private def restore (column : ByteArray) (origin : Nat) (randomized : Bool)
   let mut last : UInt8 := 0
   let mut same := 0
   let mut out := initial
-  let mut crc : UInt32 := 0xffffffff
+  let mut crc := blockCRCSeed
   for _ in [:column.size] do
     let some next := rows[row]? | throw "invalid bzip2 rotation"
     row := next
@@ -232,10 +240,10 @@ private def restore (column : ByteArray) (origin : Nat) (randomized : Bool)
     if randomized then
       if remaining == 0 then
         remaining := intervals.getD flip 0
-        flip := (flip + 1) % 512
+        flip := (flip + 1) % intervals.size
       remaining := remaining - 1
       if remaining == 1 then b := b ^^^ 1
-    if same == 4 then
+    if same == runPrefixLength then
       for _ in [:b.toNat] do
         out := out.push last
         crc := crcByte crc last
@@ -245,30 +253,30 @@ private def restore (column : ByteArray) (origin : Nat) (randomized : Bool)
       last := b
       out := out.push b
       crc := crcByte crc b
-  if same == 4 then throw "missing bzip2 run count"
+  if same == runPrefixLength then throw "missing bzip2 run count"
   if (~~~crc) != expected then throw "bzip2 block CRC mismatch"
   return out
 
 private def readMember (initial : ByteArray) : Decoder ByteArray := do
-  if (← bits 24) != 0x425a68 then throw "invalid bzip2 header"
+  if (← bits headerMagicBits) != headerMagic then throw "invalid bzip2 header"
   let level ← bits 8
-  if level < 49 || level > 57 then throw "invalid bzip2 block size"
-  let limit := (level - 48) * 100000
+  if level < '1'.toNat || level > '9'.toNat then throw "invalid bzip2 block size"
+  let limit := (level - '0'.toNat) * blockSizeUnit
   let mut combined : UInt32 := 0
   let mut out := initial
-  -- Every block and footer consumes at least 48 marker and 32 checksum bits.
+  -- Each block consumes at least the same marker and CRC widths as the footer.
   let input ← get
-  for _ in [:input.data.size / 10 + 1] do
-    let marker ← bits 48
-    let crc := (← bits 32).toUInt32
-    if marker == 0x177245385090 then
+  for _ in [:input.data.size / footerBytes + 1] do
+    let marker ← bits markerBits
+    let crc := (← bits crcBits).toUInt32
+    if marker == endMarker then
       if combined != crc then throw "bzip2 stream CRC mismatch"
       let cursor ← get
       set {cursor with pos := (cursor.pos + 7) / 8 * 8}
       return out
-    if marker != 0x314159265359 then throw "invalid bzip2 block marker"
+    if marker != blockMarker then throw "invalid bzip2 block marker"
     let randomized := (← bits 1) == 1
-    let origin ← bits 24
+    let origin ← bits originBits
     if origin >= limit then throw "invalid bzip2 rotation"
     let column ← readColumn limit
     match restore column origin randomized crc out with
@@ -285,7 +293,7 @@ Each member consumes at least four header bytes and ten footer bytes. -/
 def bzip2Decode (data : ByteArray) : Except String ByteArray := do
   let mut input : Input := {data}
   let mut out := ByteArray.empty
-  for _ in [:data.size / 14 + 1] do
+  for _ in [:data.size / minMemberBytes + 1] do
     let (bytes, cursor) ← (readMember out).run input
     if cursor.pos == data.size * 8 then return bytes
     input := cursor
