@@ -5,6 +5,7 @@ import Lutils.Shared.Common
 import Lutils.Shared.ExecStatus
 import Lutils.Shared.Owner
 import Lutils.Shared.ProcessId
+import Lutils.Shared.Signals
 
 namespace Lutils.Posix
 
@@ -112,26 +113,24 @@ theorem parsePriority_iff (level : String) (shifted : UInt32) :
 #guard parsePriority "+19" = .ok 39
 #guard parsePriority "20" = .error "priority out of range"
 
-private def signals : List (String × Nat) :=
-  [("HUP", 1), ("INT", 2), ("QUIT", 3), ("KILL", 9), ("PIPE", 13),
-   ("ALRM", 14), ("TERM", 15)]
+-- Keep the smaller applets' vocabulary separate from Linux signal numbering.
+private def supportedNames := ["HUP", "INT", "QUIT", "KILL", "PIPE", "ALRM", "TERM"]
 
 /-- The small process utilities accept a SIG prefix on names and numbers.
 The standalone kill command has its own, stricter rules for numeric signals. -/
 def signalCode? (raw : String) : Option Nat :=
-  let name := raw.toUpper
-  let key := if name.startsWith "SIG" then (name.drop 3).copy else name
-  key.toNat? <|> signals.lookup key
+  let key := Signals.withoutPrefix raw.toUpper
+  if supportedNames.contains key then Signals.table.lookup key else key.toNat?
 
 def parseSignalNumber (raw : String) : Except String UInt32 :=
   match signalCode? raw with
-  | some n => if n ≤ 64 then .ok n.toUInt32 else .error "unknown signal"
+  | some n => if n ≤ Signals.maxNumber then .ok n.toUInt32 else .error "unknown signal"
   | none => .error "unknown signal"
 
 /-- The native signal number is in range and equals the unbounded parsed value. -/
 theorem parseSignalNumber_iff (raw : String) (sig : UInt32) :
     parseSignalNumber raw = .ok sig ↔ signalCode? raw = some sig.toNat ∧ sig.toNat ≤ 64 := by
-  unfold parseSignalNumber
+  unfold parseSignalNumber Signals.maxNumber
   cases signalCode? raw with
   | none => simp
   | some n =>
@@ -140,6 +139,8 @@ theorem parseSignalNumber_iff (raw : String) (sig : UInt32) :
     · simp [h]
       omega
 
+#guard supportedNames.map signalCode? == [some 1, some 2, some 3, some 9, some 13, some 14, some 15]
+#guard (signalCode? "SIGPOLL").isNone && (signalCode? "SIGSIGINT").isNone
 #guard parseSignalNumber "sigint" = .ok 2
 #guard parseSignalNumber "SIG9" = .ok 9
 #guard parseSignalNumber "0" = .ok 0
