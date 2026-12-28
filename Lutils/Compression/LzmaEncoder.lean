@@ -148,7 +148,7 @@ private def Encoder.length (e : Encoder) (pos len : Nat) (rep : Bool) : Encoder 
   let enc := e.bit (lengthFlag rep 0) (decide (len ≥ middleLength))
   if len < middleLength then
     let low := lengthTree rep (2 + pos % 4 * 8) (by unfold highTree midTree; omega)
-    enc.tree low 3 (len - 2)
+    enc.tree low 3 (len - minLength)
   else
     let enc := enc.bit (lengthFlag rep 1) (decide (len ≥ highLength))
     if len < highLength then
@@ -156,28 +156,39 @@ private def Encoder.length (e : Encoder) (pos len : Nat) (rep : Bool) : Encoder 
       enc.tree mid 3 (len - middleLength)
     else enc.tree (lengthTree rep highTree (Nat.le_refl _)) 8 (len - highLength)
 
-/-- The slot encodes the leading two bits of a zero-based distance.
-Longer distances leave only the lowest four bits probability-coded. -/
-private def Encoder.offset (e : Encoder) (len dist : Nat) : Encoder := Id.run do
-  let slotTree : Fin treeBaseLimit :=
-    ⟨slotBase + 64 * min 3 (len - 2), by unfold slotBase treeBaseLimit; omega⟩
-  if dist < 4 then return e.tree slotTree 6 dist
-  let count := dist.log2 - 1
-  let slot := 2 * (count + 1) + (dist >>> count) % 2
-  let enc := e.tree slotTree 6 slot
-  if h : slot < firstDirectSlot then
-    return enc.tree ⟨suffixBase + 32 * (slot - 4), by
-      unfold suffixBase treeBaseLimit
-      unfold firstDirectSlot at h
-      omega⟩ count dist true
-  let ⟨coder, probs, state, distance⟩ := enc
+/-- Direct bits always divide the range in half, without updating a probability. -/
+private def Coder.direct (coder : Coder) (value width : Nat) : Coder := Id.run do
   let mut c := coder
-  for i in [:(count - 4)] do
+  for i in [:width] do
     let half := c.width >>> 1
-    let one := (dist >>> (count - 1 - i)) % 2 == 1
+    let one := (value >>> (width - 1 - i)) % 2 == 1
     c := c.select (if one then half else 0) half
-  let enc : Encoder := ⟨c, probs, state, distance⟩
-  return enc.tree ⟨alignBase, by decide⟩ 4 dist true
+  return c
+
+/-- Each short suffix gets a disjoint tree large enough for the widest
+short suffix, at the slot just before direct coding begins. -/
+private def suffixTree (slot : Nat) (short : slot < firstDirectSlot) : Fin treeBaseLimit :=
+  let stride := 2 ^ suffixBits (firstDirectSlot - 1)
+  ⟨suffixBase + stride * (slot - firstSuffixSlot), by
+    rw [show stride = 32 by unfold stride; decide]
+    unfold suffixBase treeBaseLimit firstSuffixSlot
+    unfold firstDirectSlot at short
+    omega⟩
+
+private def Encoder.offset (e : Encoder) (len dist : Nat) : Encoder :=
+  let slotTree : Fin treeBaseLimit := ⟨slotBase + slotTreeOffset len, by
+    unfold slotBase slotTreeOffset treeBaseLimit
+    rw [show slotsPerTree = 64 by decide, show distanceContexts = 4 by decide]
+    omega⟩
+  let slot := distanceSlot dist
+  let enc := e.tree slotTree slotBits slot
+  if slot < firstSuffixSlot then enc
+  else if h : slot < firstDirectSlot then
+    enc.tree (suffixTree slot h) (suffixBits slot) dist true
+  else
+    let coder := enc.coder.direct (dist >>> alignmentBits) (directBits slot)
+    let aligned := { enc with coder }
+    aligned.tree ⟨alignBase, by decide⟩ alignmentBits dist true
 
 /-- Reuse the previous distance when possible. A new distance also covers
 the LZMA-alone end marker, encoded as a length-two match at 2^32. -/
@@ -235,7 +246,7 @@ private def encode (data : ByteArray) (alone : Bool) : ByteArray := Id.run do
     let prev : UInt8 := if i = 0 then 0 else data[i - 1]'(by omega)
     let prediction := data[i - enc.distance]'(by omega)
     enc := enc.literal i prev prediction byte
-  if alone then enc := enc.copy data.size 2 (endDistanceCode + 1)
+  if alone then enc := enc.copy data.size minLength (endDistanceCode + 1)
   let mut c := enc.coder
   -- Flush the cached byte and the four remaining bytes of the low endpoint.
   for _ in [:rangeBytes] do c := c.shift

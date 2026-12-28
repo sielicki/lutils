@@ -95,25 +95,29 @@ private def highTree := midTree + positions * 8
 private def lengthTreeSize := highTree + 256
 private def repLengthBase := lengthBase + lengthTreeSize
 private def slotBase := repLengthBase + lengthTreeSize
-private def suffixBase := slotBase + 4 * 64
-private def alignBase := suffixBase + 128
-private def literalBase := alignBase + 16
+private def suffixBase := slotBase + distanceContexts * slotsPerTree
+-- The short suffix trees are indexed by the base of each slot.
+private def alignBase := suffixBase + distanceBase firstDirectSlot
+private def literalBase := alignBase + 2 ^ alignmentBits
 
 private def matchLength (base pos : Nat) : Bits Nat := do
-  if (← bit base) == 0 then return 2 + (← tree (base + 2 + pos * 8) 3)
+  if (← bit base) == 0 then return minLength + (← tree (base + 2 + pos * 8) 3)
   if (← bit (base + 1)) == 0 then return middleLength + (← tree (base + midTree + pos * 8) 3)
   return highLength + (← tree (base + highTree) 8)
 
+private def distanceSuffix (slot base : Nat) : Bits Nat := do
+  if slot < firstDirectSlot then return ← tree (suffixBase + base) (suffixBits slot) true
+  let mut high := 0
+  for _ in [:directBits slot] do high := high * 2 + (← direct)
+  let low ← tree alignBase alignmentBits true
+  return (high <<< alignmentBits) + low
+
 /-- Distances on the wire are zero-based, with all ones reserved for the marker. -/
 private def distanceCode (len : Nat) : Bits Nat := do
-  let slot ← tree (slotBase + 64 * min 3 (len - 2)) 6
-  if slot < 4 then return slot
-  let count := slot / 2 - 1
-  let base := (2 + slot % 2) <<< count
-  if slot < firstDirectSlot then return base + (← tree (suffixBase + base) count true)
-  let mut high := 0
-  for _ in [:count - 4] do high := high * 2 + (← direct)
-  return base + high * 16 + (← tree alignBase 4 true)
+  let slot ← tree (slotBase + slotTreeOffset len) slotBits
+  let base := distanceBase slot
+  if slot < firstSuffixSlot then return base
+  return base + (← distanceSuffix slot base)
 
 /-- Keep one-based distances so that a copy always starts at size - first. -/
 private structure Machine where
@@ -233,6 +237,18 @@ private def alone (input : ByteArray) : Except String ByteArray := do
     expected false
   return out
 
+private def sizeFieldBytes := 2
+private def sizeHighBits := 5
+
+/-- LZMA2 stores sizes minus one. Compressed chunks extend the unpacked
+size with five high bits from the control byte. Other sizes use just the word. -/
+private def chunkSize (low : Nat) (control : UInt8 := 0) : Nat :=
+  let high := control.toNat % (2 ^ sizeHighBits)
+  high * UInt16.size + low + 1
+
+#guard chunkSize 0 == 1 && chunkSize 65535 == 65536
+#guard chunkSize 0 0xe1 == 65537 && chunkSize 65535 0xff == 2097152
+
 private def chunks (input : ByteArray) (offset dictSize : Nat) :
     Except String (ByteArray × Nat) := do
   let mut pos := offset
@@ -247,18 +263,18 @@ private def chunks (input : ByteArray) (offset dictSize : Nat) :
       resetAt := out.size
       models := none
     else if out.size == 0 then throw "missing LZMA2 dictionary reset"
-    let low ← word input pos 2
-    pos := pos + 2
+    let low ← word input pos sizeFieldBytes
+    pos := pos + sizeFieldBytes
     if control ≤ storedContinue then
-      let count := low + 1
+      let count := chunkSize low
       if pos + count > input.size then throw "truncated uncompressed LZMA2 chunk"
       out := input.copySlice pos out out.size count false
       pos := pos + count
     else
       if control < compressed then throw "invalid LZMA2 control"
-      let unpacked := (control.toNat % 32) * 65536 + low + 1
-      let packed := (← word input pos 2) + 1
-      pos := pos + 2
+      let unpacked := chunkSize low control
+      let packed := chunkSize (← word input pos sizeFieldBytes)
+      pos := pos + sizeFieldBytes
       if control ≥ resetProperties then
         let props ← properties (← word input pos 1) true
         models := some (fresh props)
