@@ -23,6 +23,7 @@ import Lutils.Mkfifo.Main
 import Lutils.Reformime.Main
 import Lutils.Setfacl.Main
 import Lutils.Shared.Acl.Entries
+import Lutils.Shared.LegacySum
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Calculator
 import Lutils.Shared.Copy
@@ -146,6 +147,7 @@ open scoped Lutils
 #guard_proofs Lutils.Sysstat.hundredths_error, Lutils.Sysstat.hundredths_le, Lutils.Usleep.sleepMillis_bounds
 #guard_proofs Lutils.Xxd.first_row_error
 #guard_proofs Lutils.Setfacl.removeAll_masked
+#guard_proofs Lutils.LegacySum.bsdBlocks_bounds, Lutils.LegacySum.sysvBlocks_bounds
 #guard_proofs Lutils.BaseEncoding.invalidDigit_outside_alphabet, Lutils.BaseEncoding.packZ85_roundtrip
 #guard_proofs Lutils.BaseEncoding.alphabet_nodup, Lutils.BaseEncoding.pack64_roundtrip,
   Lutils.BaseEncoding.pack32_roundtrip, Lutils.BaseEncoding.blockTail_size
