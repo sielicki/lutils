@@ -7,12 +7,18 @@ import Lutils.Shared.HeadTail
 namespace Lutils
 namespace Od
 
+-- Byte counts for the C, S, I and L size suffixes accepted by -t.
+private def charBytes : Nat := 1
+private def shortBytes : Nat := 2
+private def intBytes : Nat := 4
+private def longBytes : Nat := 8
+
 inductive Format where
   | chars
   | unsigned (radix : Dump.Radix) (size : Nat)
 
 def Format.size : Format → Nat
-  | .chars => 1
+  | .chars => charBytes
   | .unsigned _ n => n
 
 private def parseFormat (s : String) : Except String Format := do
@@ -23,10 +29,10 @@ private def parseFormat (s : String) : Except String Format := do
     | "u" => pure .decimal
     | _ => throw "unsupported dump format"
   let size ← match (s.drop 1).copy with
-    | "1" | "C" => pure 1
-    | "2" | "S" => pure 2
-    | "4" | "I" | "" => pure 4
-    | "8" | "L" => pure 8
+    | "1" | "C" => pure charBytes
+    | "2" | "S" => pure shortBytes
+    | "4" | "I" | "" => pure intBytes
+    | "8" | "L" => pure longBytes
     | _ => throw "unsupported dump format"
   return .unsigned radix size
 
@@ -46,12 +52,17 @@ private def count? (raw : String) : Option Nat := do
     n := n * base + d
   return n * scale
 
+private def defaultFormat : Format := .unsigned .octal shortBytes
+private def defaultWidth : Nat := 16
+private def bareWidth : Nat := 32
+private def hexAddressWidth : Nat := 6
+
 structure Options where
   address : Dump.Address := .octal
-  format : Format := .unsigned .octal 2
+  format : Format := defaultFormat
   bigEndian : Bool := false
   verbose : Bool := false
-  width : Nat := 16
+  width : Nat := defaultWidth
   warning : Option String := none
   skip : Nat := 0
   stop : Option Nat := none
@@ -68,18 +79,22 @@ def parse (args : List String) : Except String Options := do
   let address : Dump.Address ← match (value "-A" "--address-radix").getD "o" with
     | "n" => pure .none
     | "o" => pure .octal
-    | "x" => pure (.hex 6)
+    | "x" => pure (.hex hexAddressWidth)
     | "d" => pure .decimal
     | _ => throw "invalid address base"
-  let defaultFormat := if opts.has "-b" then "o1" else if opts.has "-x" then "x2"
-    else if opts.has "-c" then "c" else if opts.has "-d" then "u2" else "o2"
-  let format ← parseFormat ((value "-t" "--format").getD defaultFormat)
+  let shorthand : Format :=
+    if opts.has "-b" then .unsigned .octal charBytes
+    else if opts.has "-x" then .unsigned .hex shortBytes
+    else if opts.has "-c" then .chars
+    else if opts.has "-d" then .unsigned .decimal shortBytes
+    else defaultFormat
+  let format := (← (value "-t" "--format").mapM parseFormat).getD shorthand
   let bigEndian ← match opts.get "--endian" "little" with
     | "big" => pure true
     | "little" => pure false
     | _ => throw "invalid byte order"
-  let fallback := if opts.has "-w" || opts.has "--width" then "32" else "16"
-  let requested ← TextApplet.parseNatural ((value "-w" "--width").getD fallback)
+  let fallback := if opts.has "-w" || opts.has "--width" then bareWidth else defaultWidth
+  let requested := (← (value "-w" "--width").mapM TextApplet.parseNatural).getD fallback
   if requested == 0 then throw "invalid width"
   let width := if requested % format.size == 0 then requested else format.size
   let warning := if requested == width then none
@@ -90,6 +105,8 @@ def parse (args : List String) : Except String Options := do
     return skip + n
   let verbose := opts.has "-v" || opts.has "--output-duplicates"
   return { address, format, bigEndian, width, warning, skip, stop, verbose, files := opts.operands }
+
+private def octalByteDigits : Nat := 3
 
 private def character (b : UInt8) : String :=
   match b with
@@ -102,23 +119,23 @@ private def character (b : UInt8) : String :=
   | 12 => "\\f"
   | 13 => "\\r"
   | _ => if 32 ≤ b && b < 127 then String.singleton (Char.ofNat b.toNat)
-         else Dump.digits .octal 3 b.toNat
+         else Dump.digits .octal octalByteDigits b.toNat
 
 /-- Zero-fill a short final unit before interpreting the byte order. -/
 private def unsigned (row : ByteArray) (start size : Nat) (big : Bool) : Nat := Id.run do
   let mut n := 0
   for j in [:size] do
     let i := start + (if big then j else size - 1 - j)
-    n := n * 256 + (row.data.getD i 0).toNat
+    n := n * UInt8.size + (row.data.getD i 0).toNat
   return n
 
 private def render (opts : Options) (pos : Nat) (row : ByteArray) : String := Id.run do
   let mut text := Dump.offset opts.address pos
   match opts.format with
   | .chars =>
-    for b in row do text := text ++ padLeft 4 ' ' (character b)
+    for b in row do text := text ++ padLeft (octalByteDigits + 1) ' ' (character b)
   | .unsigned radix size =>
-    let width := (Dump.digits radix 0 (256 ^ size - 1)).length
+    let width := (Dump.digits radix 0 (UInt8.size ^ size - 1)).length
     for i in [:(row.size + size - 1) / size] do
       let n := unsigned row (i * size) size opts.bigEndian
       let cell := match radix with
@@ -206,7 +223,7 @@ def runOd : Applet := TextApplet.run
     let input ← if file == "-" then IO.getStdin
       else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk file .read
     repeat
-      let n := Od.wanted opts.stop state.pos 65536
+      let n := Od.wanted opts.stop state.pos ByteChunkSize.sixtyFourKiB.value.toNat
       if n == 0 then break
       let chunk ← input.read n.toUSize
       if chunk.isEmpty then break
