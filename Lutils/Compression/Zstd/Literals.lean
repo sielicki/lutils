@@ -6,9 +6,16 @@ namespace Lutils.Compression.Zstd
 
 private def directWeightsFlag : Nat := 0x80
 private def directWeightBits : Nat := 4
+private def weightsPerByte : Nat := bitsPerByte / directWeightBits
 private def minFourStreamLiterals : Nat := 6
+private def leadingStreams : Nat := 3
 private def jumpEntryBytes : Nat := 2
-private def jumpTableBytes : Nat := 3 * jumpEntryBytes
+private def jumpTableBytes : Nat := leadingStreams * jumpEntryBytes
+
+/-- Weight zero omits a symbol. Every increment above one doubles the number
+of lookup keys with the same prefix. -/
+private def weightSlots (weight : Nat) : Nat :=
+  if weight == 0 then 0 else 1 <<< (weight - 1)
 
 /-- A prefix indexes the symbol and the number of bits it consumes. -/
 structure Huffman where
@@ -21,7 +28,7 @@ private def buildHuffman (weights : Array Nat) : Except String Huffman := do
   let mut total := 0
   for w in weights do
     if w > maxHuffmanBits then throw "invalid Huffman weight"
-    if w > 0 then total := total + (1 <<< (w - 1))
+    total := total + weightSlots w
   if total == 0 then throw "empty Huffman tree"
   let bits := total.log2 + 1
   let depth : Fin (maxHuffmanBits + 1) ←
@@ -37,24 +44,34 @@ private def buildHuffman (weights : Array Nat) : Except String Huffman := do
     for h : i in [:all.size] do
       if all[i]'h.2.1 == w then
         let entry := (i.toUInt8, bits + 1 - w)
-        for _ in [:(1 <<< (w - 1))] do
+        for _ in [:weightSlots w] do
           table := table.push entry
   return { depth, table }
+
+/-- Direct weights are packed high nibble first. For an odd count, ignore
+the final low nibble. -/
+private def directWeight (pair index : Nat) : Nat :=
+  if index % weightsPerByte == 0 then pair >>> directWeightBits
+  else pair % (1 <<< directWeightBits)
+
+#guard [0, 1, 2, 3].map (directWeight 0xa3) == [10, 3, 10, 3]
+#guard [0, 1, 2, 3].map weightSlots == [0, 1, 2, 4]
 
 private def readHuffman (block : ByteArray) (start stop : Nat) :
     Except String (Huffman × Nat) := do
   if start ≥ stop then throw "missing Huffman tree"
   let header ← readLE block start 1
-  let count := header - (directWeightsFlag - 1)
   let body := start + 1
-  let next := body + (if header < directWeightsFlag then header else (count + 1) / 2)
+  -- Compressed headers give the byte count. Direct headers give the number
+  -- of weights minus one in the seven low bits.
+  let count := header - (directWeightsFlag - 1)
+  let next := body + (if header < directWeightsFlag then header else ceilDiv count weightsPerByte)
   if next > stop then throw "truncated Huffman tree"
   let weights ← if header < directWeightsFlag then decodeWeights (block.extract body next) else do
     let mut direct : Array Nat := #[]
     for i in [:count] do
-      let pair ← readLE block (body + i / 2) 1
-      let w := if i % 2 == 0 then pair >>> directWeightBits else pair % (1 <<< directWeightBits)
-      direct := direct.push w
+      let pair ← readLE block (body + i / weightsPerByte) 1
+      direct := direct.push (directWeight pair i)
     pure direct
   return (← buildHuffman weights, next)
 
@@ -63,30 +80,36 @@ short final code can match without consuming bits from the preceding stream. -/
 private def Huffman.decodeStream (tree : Huffman) (block : ByteArray)
     (start stop count : Nat) (out : ByteArray) : Except String ByteArray := do
   let mut pos ← streamEnd block start stop
+  let floorBit := start * bitsPerByte
   let mut result := out
   for _ in [:count] do
-    let available := min tree.depth.val (pos - start * 8)
+    let available := min tree.depth.val (pos - floorBit)
     if available == 0 then throw "truncated Huffman stream"
     let key := bitField block (pos - available) available <<< (tree.depth.val - available)
     let some (symbol, bits) := tree.table[key]? | throw "invalid Huffman code"
     if bits == 0 || bits > available then throw "truncated Huffman code"
     result := result.push symbol
     pos := pos - bits
-  if pos != start * 8 then throw "unused bits in Huffman stream"
+  if pos != floorBit then throw "unused bits in Huffman stream"
   return result
 
+/-- The three leading streams each decode a rounded-up quarter of the
+literals. The final stream gets the remainder, which can be empty. -/
 private def streamSizes (size : Nat) : Nat × Nat :=
-  let chunk := (size + 3) / 4
-  (chunk, size - 3 * chunk)
+  let chunk := ceilDiv size (leadingStreams + 1)
+  (chunk, size - leadingStreams * chunk)
+
+#guard [6, 7, 8, 9, 10].map streamSizes == [(2, 0), (2, 1), (2, 2), (3, 0), (3, 1)]
 
 /-- With the six-literal minimum (erratum 7297), the first three streams fit
 and the last one is at most three bytes shorter. -/
 private theorem streamSizes_spec (size : Nat) (minimum : minFourStreamLiterals ≤ size) :
     let (chunk, last) := streamSizes size
     3 * chunk + last = size ∧ last ≤ chunk ∧ chunk ≤ last + 3 := by
-  dsimp [streamSizes]
+  dsimp [streamSizes, leadingStreams]
   unfold minFourStreamLiterals at minimum
-  by_cases small : (size + 3) / 4 ≤ 2 <;> omega
+  have covered := ceilDiv_bounds size (d := 4) (by decide)
+  by_cases small : ceilDiv size 4 ≤ 2 <;> omega
 
 private def Huffman.decodeFour (tree : Huffman) (block : ByteArray)
     (start stop size : Nat) : Except String ByteArray := do
@@ -117,8 +140,8 @@ private def singleStreamFormat : Nat := 0
 def rawLiteralHeader (n : Nat) : Nat × Nat :=
   let pack (fmt bits width : Nat) :=
     ((n <<< bits) + (fmt <<< literalTypeBits) + rawLiterals, width)
-  if n < (1 <<< (8 - shortTagBits)) then pack 0 shortTagBits 1
-  else if n < (1 <<< (16 - fullTagBits)) then pack twoByteRawFormat fullTagBits 2
+  if n < (1 <<< (bitsPerByte - shortTagBits)) then pack 0 shortTagBits 1
+  else if n < (1 <<< (2 * bitsPerByte - fullTagBits)) then pack twoByteRawFormat fullTagBits 2
   else pack threeByteRawFormat fullTagBits 3
 
 /-- Each compressed header holds two equally wide sizes following the tag. -/
@@ -145,7 +168,7 @@ def decodeLiterals (block : ByteArray) (prev : Option Huffman) (limit : Nat) :
     let some value := block[start]? | throw "missing repeated literal"
     return (ByteArray.mk (Array.replicate size value), prev, start + 1)
   let bits := compressedSizeBits fmt
-  let start := (fullTagBits + bits * 2) / 8
+  let start := bytesForBits (fullTagBits + bits * 2)
   let header ← readLE block 0 start
   let size := (header >>> fullTagBits) % (1 <<< bits)
   let stop := start + (header >>> (fullTagBits + bits))

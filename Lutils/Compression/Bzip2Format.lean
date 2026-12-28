@@ -4,12 +4,30 @@
 
 namespace Lutils.Compression.Bzip2Format
 
+def bitsPerByte : Nat := 8
+
+/-- The first position on the wire selects the most significant bit of the field. -/
+@[inline] def msbShift (width position : Nat) : Nat := width - 1 - position
+
+theorem msbShift_involutive (width position : Nat) (h : position < width) :
+    msbShift width (msbShift width position) = position := by
+  unfold msbShift
+  omega
+
 def markerBits : Nat := 48
 def blockMarker : Nat := 0x314159265359
 def endMarker : Nat := 0x177245385090
 def crcBits : Nat := 32
 def blockCRCSeed : UInt32 := 0xffffffff
 def originBits : Nat := 24
+
+/-- Rotate the previous checksum one bit before folding in each block.
+This makes the order of blocks matter to the member checksum. -/
+def combineCRC (previous block : UInt32) : UInt32 :=
+  let rotated := (previous <<< 1) ||| (previous >>> (crcBits - 1).toUInt32)
+  rotated ^^^ block
+
+#guard combineCRC 0x80000001 0xff == 0xfc
 
 -- A count byte follows this many identical bytes before the BWT.
 def runPrefixLength : Nat := 4

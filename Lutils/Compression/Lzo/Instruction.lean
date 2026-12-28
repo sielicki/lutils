@@ -27,7 +27,23 @@ structure Match where
   count : Nat
   deriving BEq
 
-def mediumMatch (len offset : Nat) : Match := ⟨offset / tailRadix + 1, len + matchBias⟩
+/-- Short and near copies put the literal count in the opcode. Medium and
+distant copies put it in the offset word. In either case it occupies bits 0–1. -/
+def trailingCount (packed : Nat) : Nat := packed % tailRadix
+
+/-- Remove the literal count before interpreting the upper bits of a copy. -/
+def aboveTail (packed : Nat) : Nat := packed / tailRadix
+
+/-- Medium offsets store distance minus one so the first code reaches the
+immediately preceding byte and the last reaches the full window. -/
+def offsetValue (distance trailing : Nat) : Nat := tailRadix * (distance - 1) + trailing
+
+def mediumMatch (len offset : Nat) : Match := ⟨aboveTail offset + 1, len + matchBias⟩
+
+theorem offset_repack (len offset : Nat) :
+    offsetValue (mediumMatch len offset).distance (trailingCount offset) = offset ∧
+      trailingCount offset < 4 :=
+  ⟨Nat.div_add_mod offset tailRadix, Nat.mod_lt offset (by decide : 0 < tailRadix)⟩
 
 /-- The four contexts in which the low opcodes have distinct meanings.
 Only the distinction between zero, one to three, and four or more

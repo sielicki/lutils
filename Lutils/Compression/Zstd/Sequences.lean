@@ -47,7 +47,8 @@ private def lengthCodes (first direct : Nat) (widths : Array Nat) : Array (Nat �
 private def literalCodes := lengthCodes 0 16
   #[1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
-private def matchCodes := lengthCodes 3 32
+private def minMatchLength : Nat := 3
+private def matchCodes := lengthCodes minMatchLength 32
   #[1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
 private def lengthSymbol (codes : Array (Nat × Nat)) (n : Nat) :
@@ -57,16 +58,37 @@ private def lengthSymbol (codes : Array (Nat × Nat)) (n : Nat) :
     if base ≤ n && n < base + (1 <<< width) then return (i.toUInt8, width, n - base)
   none
 
+-- The two-bit fields from high to low are LL, OF, ML and a reserved zero.
+private def modeBits := 2
+private def modeMask := (1 <<< modeBits) - 1
+private def matchShift := modeBits
+private def offsetShift := matchShift + modeBits
+private def literalShift := offsetShift + modeBits
+private def maxLengthPrecision := 9
+private def maxOffsetPrecision := 8
+private def maxOffsetSymbol := 31
+
+private def tableMode (modes shift : Nat) : Nat := (modes >>> shift) &&& modeMask
+
+private def singleSymbolModes : UInt8 :=
+  ((1 <<< literalShift) ||| (1 <<< offsetShift) ||| (1 <<< matchShift) : Nat).toUInt8
+
+/-- The first three offset values refer to history, so explicit distances
+start at value four. -/
+private def repeatValues : Nat := 3
+
+private def explicitOffset (distance : Nat) : Nat := distance + repeatValues
+
 /-- With one sequence, each FSE table is a single symbol (mode 01). Write
 the extras in reverse decoding order. The top bit of the explicit offset
 value doubles as the stream terminator. -/
 def singleSequence (literals distance length : Nat) : Option ByteArray := do
   let (ll, llBits, llExtra) ← lengthSymbol literalCodes literals
   let (ml, mlBits, mlExtra) ← lengthSymbol matchCodes length
-  let offset := distance + 3
+  let offset := explicitOffset distance
   let bits := ((((offset <<< mlBits) + mlExtra) <<< llBits) + llExtra)
-  let header := ByteArray.mk #[1, 0x54, ll, offset.log2.toUInt8, ml]
-  return writeLE header bits (bits.log2 / 8 + 1)
+  let header := ByteArray.mk #[1, singleSymbolModes, ll, offset.log2.toUInt8, ml]
+  return writeLE header bits (bytesForBits (bits.log2 + 1))
 
 private def readLength (data : ByteArray) (floorBit cursor : Nat)
     (codes : Array (Nat × Nat)) (symbol : Nat) : Except String (Nat × Nat) := do
@@ -83,7 +105,7 @@ structure Offsets where
 /-- The first entry of the updated history is the distance for this match.
 With no literals, the third repeat code inserts a new distance. -/
 private def Offsets.update (r : Offsets) (value literals : Nat) : Offsets :=
-  if value > 3 then ⟨value - 3, r.first, r.second⟩
+  if value > repeatValues then ⟨value - repeatValues, r.first, r.second⟩
   else
     match (if literals == 0 then value + 1 else value) with
     | 1 => r
@@ -91,33 +113,59 @@ private def Offsets.update (r : Offsets) (value literals : Nat) : Offsets :=
     | 3 => ⟨r.third, r.first, r.second⟩
     | _ => ⟨r.first - 1, r.first, r.second⟩
 
+private theorem Offsets.update_explicit (r : Offsets) (distance literals : Nat)
+    (positive : 0 < distance) :
+    r.update (explicitOffset distance) literals = ⟨distance, r.first, r.second⟩ := by
+  have fresh : distance + repeatValues > repeatValues := by omega
+  unfold Offsets.update explicitOffset
+  rw [ite_eq_left fresh, Nat.add_sub_cancel]
+
 structure History where
   offsets : Offsets := {}
   literals : Option Table := none
   distances : Option Table := none
   matchLengths : Option Table := none
 
+private def twoByteTag := 0x80
+private def threeByteTag := 0xff
+
+/-- Each two-byte prefix covers 256 counts. The three-byte form starts
+immediately after the range of the last prefix, 0xfe. -/
+private def countBase (tag : Nat) : Nat := (tag - twoByteTag) * UInt8.size
+
 private def sequenceCount (data : ByteArray) (pos : Nat) : Except String (Nat × Nat) := do
   let first ← readLE data pos 1
-  if first < 128 then return (first, pos + 1)
-  if first == 255 then return (0x7f00 + (← readLE data (pos + 1) 2), pos + 3)
-  return ((first - 128) * 256 + (← readLE data (pos + 1) 1), pos + 2)
+  if first < twoByteTag then return (first, pos + 1)
+  let extra := if first == threeByteTag then 2 else 1
+  let low ← readLE data (pos + 1) extra
+  return (countBase first + low, pos + 1 + extra)
+
+#guard (sequenceCount ⟨#[0x7f]⟩ 0).toOption == some (127, 1)
+#guard (sequenceCount ⟨#[0x80, 0x80]⟩ 0).toOption == some (128, 2)
+#guard (sequenceCount ⟨#[0xfe, 0xff]⟩ 0).toOption == some (0x7eff, 2)
+#guard (sequenceCount ⟨#[0xff, 0, 0]⟩ 0).toOption == some (0x7f00, 3)
+#guard (sequenceCount ⟨#[0xff, 0]⟩ 0).toOption.isNone
+#guard singleSymbolModes == 0x54
+#guard [literalShift, offsetShift, matchShift].map (tableMode 0x6c) == [1, 2, 3]
 
 /-- Execute sequences directly into the frame output. The compressed block
 bounds the input, and the window and remaining block budget bound each copy. -/
 def decodeSequences (data literals : ByteArray) (start : Nat) (history : History)
     (frameStart window limit : Nat) (out : ByteArray) : Except String (ByteArray × History) := do
   let (count, pos) ← sequenceCount data start
-  if literals.size + 3 * count > limit then throw "oversized zstd sequence block"
+  if literals.size + minMatchLength * count > limit then throw "oversized zstd sequence block"
   if count == 0 then
     if pos != data.size then throw "trailing zstd sequence bytes"
     return (literals.copySlice 0 out out.size literals.size false, history)
   let modes ← readLE data pos 1
-  if modes % 4 != 0 then throw "reserved zstd sequence bits"
-  let (ll, pos) ← sequenceTable data (pos + 1) (modes / 64) 35 9 literalDefault history.literals
-  let (ofTable, pos) ← sequenceTable data pos (modes / 16 % 4) 31 8 offsetDefault history.distances
-  let (ml, pos) ← sequenceTable data pos (modes / 4 % 4) 52 9 matchDefault history.matchLengths
-  let floorBit := pos * 8
+  if modes &&& modeMask != 0 then throw "reserved zstd sequence bits"
+  let (ll, pos) ← sequenceTable data (pos + 1) (tableMode modes literalShift)
+    (literalCodes.size - 1) maxLengthPrecision literalDefault history.literals
+  let (ofTable, pos) ← sequenceTable data pos (tableMode modes offsetShift)
+    maxOffsetSymbol maxOffsetPrecision offsetDefault history.distances
+  let (ml, pos) ← sequenceTable data pos (tableMode modes matchShift)
+    (matchCodes.size - 1) maxLengthPrecision matchDefault history.matchLengths
+  let floorBit := pos * bitsPerByte
   let endBit ← streamEnd data pos data.size
   let (initialLL, p) ← readBack data floorBit endBit ll.precision
   let (initialOF, p) ← readBack data floorBit p ofTable.precision

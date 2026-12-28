@@ -33,21 +33,18 @@ private def matchHeader (count : Nat) : ByteArray :=
   if count ≤ maxInlineMatch then ⟨#[(mediumTag + count - matchBias).toUInt8]⟩
   else ByteArray.mk #[mediumTag.toUInt8] ++ extension (count - maxInlineMatch)
 
-/-- The bottom two bits belong to the following literal run. -/
-def offsetValue (distance trailing : Nat) : Nat := tailRadix * (distance - 1) + trailing
-
 theorem offset_roundtrip (ref : Match) (trailing : Nat)
     (near : 1 ≤ ref.distance ∧ ref.distance ≤ 16384)
     (long : 4 ≤ ref.count) (short : trailing ≤ 3) :
     let off := offsetValue ref.distance trailing
     off < 65536 ∧ mediumMatch (ref.count - 2) off = ref ∧ off % 4 = trailing := by
   cases ref
-  simp [mediumMatch, offsetValue, tailRadix, matchBias] at *
+  simp [mediumMatch, aboveTail, offsetValue, tailRadix, matchBias] at *
   omega
 
 private def encodeMatch (ref : Match) (tail : Nat) : ByteArray :=
   let offset := offsetValue ref.distance tail
-  matchHeader ref.count ++ ByteArray.mk #[offset.toUInt8, (offset / 256).toUInt8]
+  matchHeader ref.count ++ ByteArray.mk #[offset.toUInt8, (offset / UInt8.size).toUInt8]
 
 /-- Delay emitting the match until its following literal count is known.
 This eliminates any need to patch previously emitted bytes. -/
