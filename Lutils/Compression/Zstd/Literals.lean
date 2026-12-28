@@ -4,22 +4,28 @@ import Lutils.Compression.Zstd.FSE
 
 namespace Lutils.Compression.Zstd
 
+private def directWeightsFlag : Nat := 0x80
+private def directWeightBits : Nat := 4
+private def minFourStreamLiterals : Nat := 6
+private def jumpEntryBytes : Nat := 2
+private def jumpTableBytes : Nat := 3 * jumpEntryBytes
+
 /-- A prefix indexes the symbol and the number of bits it consumes. -/
 structure Huffman where
-  depth : Fin 12
+  depth : Fin (maxHuffmanBits + 1)
   table : Array (UInt8 × Nat)
 
 /-- The unlisted final symbol fills the gap to the next power of two. -/
 private def buildHuffman (weights : Array Nat) : Except String Huffman := do
-  if weights.size > 255 then throw "too many Huffman weights"
+  if weights.size > maxExplicitWeights then throw "too many Huffman weights"
   let mut total := 0
   for w in weights do
-    if w > 11 then throw "invalid Huffman weight"
+    if w > maxHuffmanBits then throw "invalid Huffman weight"
     if w > 0 then total := total + (1 <<< (w - 1))
   if total == 0 then throw "empty Huffman tree"
   let bits := total.log2 + 1
-  let depth : Fin 12 ←
-    if h : bits < 12 then pure ⟨bits, h⟩ else throw "Huffman tree too deep"
+  let depth : Fin (maxHuffmanBits + 1) ←
+    if h : bits < maxHuffmanBits + 1 then pure ⟨bits, h⟩ else throw "Huffman tree too deep"
   let missing := (1 <<< bits) - total
   if (1 <<< missing.log2) != missing then throw "invalid final Huffman weight"
   let all := weights.push (missing.log2 + 1)
@@ -39,15 +45,16 @@ private def readHuffman (block : ByteArray) (start stop : Nat) :
     Except String (Huffman × Nat) := do
   if start ≥ stop then throw "missing Huffman tree"
   let header ← readLE block start 1
-  let count := header - 127
+  let count := header - (directWeightsFlag - 1)
   let body := start + 1
-  let next := body + (if header < 128 then header else (count + 1) / 2)
+  let next := body + (if header < directWeightsFlag then header else (count + 1) / 2)
   if next > stop then throw "truncated Huffman tree"
-  let weights ← if header < 128 then decodeWeights (block.extract body next) else do
+  let weights ← if header < directWeightsFlag then decodeWeights (block.extract body next) else do
     let mut direct : Array Nat := #[]
     for i in [:count] do
       let pair ← readLE block (body + i / 2) 1
-      direct := direct.push (if i % 2 == 0 then pair / 16 else pair % 16)
+      let w := if i % 2 == 0 then pair >>> directWeightBits else pair % (1 <<< directWeightBits)
+      direct := direct.push w
     pure direct
   return (← buildHuffman weights, next)
 
@@ -74,19 +81,20 @@ private def streamSizes (size : Nat) : Nat × Nat :=
 
 /-- With the six-literal minimum (erratum 7297), the first three streams fit
 and the last one is at most three bytes shorter. -/
-private theorem streamSizes_spec (size : Nat) (minimum : 6 ≤ size) :
+private theorem streamSizes_spec (size : Nat) (minimum : minFourStreamLiterals ≤ size) :
     let (chunk, last) := streamSizes size
     3 * chunk + last = size ∧ last ≤ chunk ∧ chunk ≤ last + 3 := by
   dsimp [streamSizes]
+  unfold minFourStreamLiterals at minimum
   by_cases small : (size + 3) / 4 ≤ 2 <;> omega
 
 private def Huffman.decodeFour (tree : Huffman) (block : ByteArray)
     (start stop size : Nat) : Except String ByteArray := do
-  if size < 6 || start + 6 > stop then throw "invalid Huffman jump table"
-  let first := start + 6
-  let second := first + (← readLE block start 2)
-  let third := second + (← readLE block (start + 2) 2)
-  let fourth := third + (← readLE block (start + 4) 2)
+  let first := start + jumpTableBytes
+  if size < minFourStreamLiterals || first > stop then throw "invalid Huffman jump table"
+  let second := first + (← readLE block start jumpEntryBytes)
+  let third := second + (← readLE block (start + jumpEntryBytes) jumpEntryBytes)
+  let fourth := third + (← readLE block (start + 2 * jumpEntryBytes) jumpEntryBytes)
   if fourth ≥ stop then throw "invalid Huffman stream lengths"
   let (chunk, last) := streamSizes size
   let out ← tree.decodeStream block first second chunk (ByteArray.emptyWithCapacity size)
@@ -94,34 +102,59 @@ private def Huffman.decodeFour (tree : Huffman) (block : ByteArray)
   let out ← tree.decodeStream block third fourth chunk out
   tree.decodeStream block fourth stop last out
 
+-- Raw and RLE headers use one format bit for the shortest size and two otherwise.
+private def literalTypeBits : Nat := 2
+private def literalFormatBits : Nat := 2
+private def shortTagBits : Nat := literalTypeBits + 1
+private def fullTagBits : Nat := literalTypeBits + literalFormatBits
+private def rawLiterals : Nat := 0
+private def compressedLiterals : Nat := 2
+private def twoByteRawFormat : Nat := 1
+private def threeByteRawFormat : Nat := 3
+private def singleStreamFormat : Nat := 0
+
+/-- The raw literals tag and its encoded width in bytes. -/
+def rawLiteralHeader (n : Nat) : Nat × Nat :=
+  let pack (fmt bits width : Nat) :=
+    ((n <<< bits) + (fmt <<< literalTypeBits) + rawLiterals, width)
+  if n < (1 <<< (8 - shortTagBits)) then pack 0 shortTagBits 1
+  else if n < (1 <<< (16 - fullTagBits)) then pack twoByteRawFormat fullTagBits 2
+  else pack threeByteRawFormat fullTagBits 3
+
+/-- Each compressed header holds two equally wide sizes following the tag. -/
+private def compressedSizeBits : Nat → Nat
+  | 3 => 18
+  | 2 => 14
+  | _ => 10
+
 /-- Decode one literals section and return the table for later blocks and
 the offset at which the sequences section begins. -/
 def decodeLiterals (block : ByteArray) (prev : Option Huffman) (limit : Nat) :
     Except String (ByteArray × Option Huffman × Nat) := do
   let tag ← readLE block 0 1
-  let kind := tag % 4
-  let fmt := tag / 4 % 4
-  if kind < 2 then
-    let start := if fmt == 1 then 2 else if fmt == 3 then 3 else 1
-    let size := (← readLE block 0 start) >>> (if start == 1 then 3 else 4)
+  let kind := tag % (1 <<< literalTypeBits)
+  let fmt := (tag >>> literalTypeBits) % (1 <<< literalFormatBits)
+  if kind < compressedLiterals then
+    let start := if fmt == twoByteRawFormat then 2 else if fmt == threeByteRawFormat then 3 else 1
+    let size := (← readLE block 0 start) >>> (if start == 1 then shortTagBits else fullTagBits)
     if size > limit then throw "too many literals"
-    if kind == 0 then
+    if kind == rawLiterals then
       let stop := start + size
       if stop > block.size then throw "truncated raw literals"
       return (block.extract start stop, prev, stop)
     let some value := block[start]? | throw "missing repeated literal"
     return (ByteArray.mk (Array.replicate size value), prev, start + 1)
-  let bits := if fmt == 3 then 18 else if fmt == 2 then 14 else 10
-  let start := (4 + bits * 2) / 8
+  let bits := compressedSizeBits fmt
+  let start := (fullTagBits + bits * 2) / 8
   let header ← readLE block 0 start
-  let size := (header >>> 4) % (1 <<< bits)
-  let stop := start + (header >>> (4 + bits))
+  let size := (header >>> fullTagBits) % (1 <<< bits)
+  let stop := start + (header >>> (fullTagBits + bits))
   if size > limit then throw "too many literals"
   if stop > block.size then throw "truncated compressed literals"
-  let (tree, pos) ← if kind == 2 then readHuffman block start stop else do
+  let (tree, pos) ← if kind == compressedLiterals then readHuffman block start stop else do
     let some tree := prev | throw "missing previous Huffman tree"
     pure (tree, start)
-  let out ← if fmt == 0 then
+  let out ← if fmt == singleStreamFormat then
       tree.decodeStream block pos stop size (ByteArray.emptyWithCapacity size)
     else tree.decodeFour block pos stop size
   return (out, some tree, stop)
