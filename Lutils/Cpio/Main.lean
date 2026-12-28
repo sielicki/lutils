@@ -30,37 +30,53 @@ def options (args : List String) : Except String Options := do
     throw "expected -t or -i --to-stdout"
   return ⟨listing, opts.get "-F" "-", opts.has "--quiet", opts.operands⟩
 
-def headerSize : Nat := 110
+-- The newc magic is followed by fixed-width ASCII hexadecimal fields.
+private def newcMagic : ByteArray := "070701".toUTF8
+private def fieldCount : Nat := 13
+private def fieldWidth : Nat := 8
+private def modeField : Fin fieldCount := ⟨1, by decide⟩
+private def fileSizeField : Fin fieldCount := ⟨6, by decide⟩
+private def nameSizeField : Fin fieldCount := ⟨11, by decide⟩
+
+def headerSize : Nat := newcMagic.size + fieldCount * fieldWidth
+
+-- The name includes its terminating NUL and at least one byte before it.
+private def minNameSize : Nat := 2
+private def nameSizeLimit : Nat := 8192
 
 structure Header where
   mode : Nat
   size : Nat
   nameSize : Nat
 
+private def hexDigit (b : UInt8) : Except String Nat := do
+  let n := b.toNat
+  if '0'.toNat ≤ n && n ≤ '9'.toNat then return n - '0'.toNat
+  if 'A'.toNat ≤ n && n ≤ 'F'.toNat then return n - 'A'.toNat + 10
+  if 'a'.toNat ≤ n && n ≤ 'f'.toNat then return n - 'a'.toNat + 10
+  throw "damaged cpio file"
+
 /-- Validate all thirteen newc fields, including those unused by listing and extraction. -/
 def parseHeader (header : ByteArray) : Except String Header := do
   if header.size != headerSize then throw "short read"
-  unless header.extract 0 6 == "070701".toUTF8 do throw "expected newc archive"
-  let mut fields : Vector Nat 13 := Vector.replicate 13 0
-  for h : i in [:13] do
+  unless header.extract 0 newcMagic.size == newcMagic do throw "expected newc archive"
+  let mut fields := Vector.replicate fieldCount 0
+  for h : i in [:fieldCount] do
+    let start := newcMagic.size + i * fieldWidth
     let mut value := 0
-    for b in header.extract (6 + i * 8) (14 + i * 8) do
-      let n := b.toNat
-      if 48 ≤ n && n ≤ 57 then value := value * 16 + (n - 48)
-      else if 65 ≤ n && n ≤ 70 then value := value * 16 + (n - 55)
-      else if 97 ≤ n && n ≤ 102 then value := value * 16 + (n - 87)
-      else throw "damaged cpio file"
+    for b in header.extract start (start + fieldWidth) do
+      value := value * 16 + (← hexDigit b)
     fields := fields.set i value h.upper
-  let length := fields[11]
-  if length < 2 || length >= 8192 then throw "invalid member name length"
-  return ⟨fields[1], fields[6], length⟩
+  let length := fields[nameSizeField]
+  if length < minNameSize || length >= nameSizeLimit then throw "invalid member name length"
+  return ⟨fields[modeField], fields[fileSizeField], length⟩
 
 /-- Strip leading slashes while preserving arbitrary non-UTF-8 name bytes. -/
 def parseName (raw : ByteArray) : Except String ByteArray := do
   if raw[raw.size - 1]? != some 0 then throw "invalid member name"
   let mut start := 0
   for b in raw do
-    if b != 47 then break
+    if b != '/'.toNat.toUInt8 then break
     start := start + 1
   let name := raw.extract start (raw.size - 1)
   if name.data.contains 0 then throw "invalid member name"
@@ -71,20 +87,32 @@ def Header.isTrailer (header : Header) (name : ByteArray) : Except String Bool :
   if header.size != 0 then throw "invalid trailer"
   return true
 
-def pad (count : Nat) : Nat := (4 - count % 4) % 4
+def recordAlignment : Nat := 4
+
+def pad (count : Nat) : Nat := (recordAlignment - count % recordAlignment) % recordAlignment
 
 def advance (offset count : Nat) : Nat := offset + count + pad count
 
 /-- Both header and payload end on the first four-byte boundary covering their bytes. -/
-theorem advance_spec (offset count : Nat) (aligned : offset % 4 = 0) :
-    offset + count ≤ advance offset count ∧ advance offset count < offset + count + 4 ∧
-    advance offset count % 4 = 0 := by
+theorem advance_spec (offset count : Nat) (aligned : offset % recordAlignment = 0) :
+    offset + count ≤ advance offset count ∧
+    advance offset count < offset + count + recordAlignment ∧
+    advance offset count % recordAlignment = 0 := by
   unfold advance pad
+  unfold recordAlignment at aligned ⊢
   omega
 
 private def skipPadding (input : IO.FS.Stream) (offset count : Nat) : IO Nat := do
   discard <| cpioRead input (pad count)
   return advance offset count
+
+private def fileTypeMask : Nat := 0o170000
+private def regularFileType : Nat := 0o100000
+
+private def reportBlockSize : Nat := 512
+
+private def reportedBlocks (bytes : Nat) : Nat :=
+  (bytes + reportBlockSize - 1) / reportBlockSize
 
 #guard (options ["-i"]).toOption.isNone
 #guard (options ["-it", "-Farchive", "--quiet", "--", "-name"]).toOption.any fun opts =>
@@ -95,6 +123,9 @@ private def sampleHeader (nameSize check : String) : ByteArray :=
   ("070701" ++ String.join ["00000001", "000081a4", zero, zero, "00000001", zero,
     "000000AF", zero, zero, zero, zero, nameSize, check]).toUTF8
 
+#guard headerSize == 110
+#guard advance 0 113 == 116 && advance 0 116 == 116
+#guard reportedBlocks 512 == 1 && reportedBlocks 513 == 2
 #guard (parseHeader (sampleHeader "00000002" "00000000")).toOption.any fun h =>
   h.mode == 0o100644 && h.size == 175 && h.nameSize == 2
 #guard (parseHeader (sampleHeader "00002000" "00000000")).toOption.isNone
@@ -125,17 +156,17 @@ def runCpio : Applet := TextApplet.run "cpio (-t | -i --to-stdout) [--quiet] [-F
     if selected && opts.listing then
       -- Render only the display name. Pattern matching and payloads stay byte-exact.
       let display := (decodeLossy name).map fun c =>
-        if c.toNat < 32 || c.toNat == 127 then '?' else c
+        if c < ' ' || c == '\x7f' then '?' else c
       stdout.putStr (display ++ "\n")
-    let emit := selected && !opts.listing && (header.mode &&& 0o170000) == 0o100000
+    let emit := selected && !opts.listing && (header.mode &&& fileTypeMask) == regularFileType
     let mut left := header.size
     while left > 0 do
-      let bytes ← cpioRead input (min left 65536)
+      let bytes ← cpioRead input (min left ByteChunkSize.sixtyFourKiB.value.toNat)
       if emit then stdout.write bytes
       left := left - bytes.size
     offset ← skipPadding input offset header.size
   stdout.flush
-  unless opts.quiet do IO.eprintln s!"{(offset + 511) / 512} blocks"
+  unless opts.quiet do IO.eprintln s!"{reportedBlocks offset} blocks"
   return exitOk
 
 /-- Standalone entry point for `cpio`. -/
