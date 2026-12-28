@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.TextApplet
 
 namespace Lutils.Dump
@@ -10,8 +11,11 @@ def defaultOffsetWidth : Nat := 7
 private def hexByteWidth : Nat := 2
 private def octalByteWidth : Nat := 3
 
-def printableChar (n : Nat) : Char :=
-  if ' '.toNat ≤ n && n ≤ '~'.toNat then Char.ofNat n else '.'
+def printableChar (byte : UInt8) : Char :=
+  if Ascii.isPrintable byte then Char.ofNat byte.toNat else '.'
+
+#guard ([31, 32, 126, 127, 128, 255] : List UInt8).map printableChar ==
+  ['.', ' ', '~', '.', '.', '.']
 
 inductive Address where
   | none | octal | decimal | hex (width : Nat)
@@ -100,9 +104,9 @@ private def canonicalRow (data : ByteArray) : String := Id.run do
   for i in [:bytesPerRow] do
     if i == bytesPerRow / 2 then hex := hex.push ' '
     if h : i < data.size then
-      let n := data[i].toNat
-      hex := hex ++ " " ++ digits .hex hexByteWidth n
-      printable := printable.push (printableChar n)
+      let byte := data[i]
+      hex := hex ++ " " ++ digits .hex hexByteWidth byte.toNat
+      printable := printable.push (printableChar byte)
     else
       hex := hex ++ blank
   return hex ++ "  |" ++ printable ++ "|"

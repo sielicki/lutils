@@ -1,32 +1,37 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Shell patterns over raw bytes, including slashes and leading dots. -/
+import Lutils.Shared.Ascii
 
 namespace Lutils.Glob
 
+-- Pattern punctuation uses ASCII even when the filename isn't valid UTF-8.
+private def symbol (c : Char) : UInt8 := c.toNat.toUInt8
+
 private def between (lo hi b : UInt8) : Bool := lo ≤ b && b ≤ hi
 
-private def alpha (b : UInt8) : Bool := between 65 90 b || between 97 122 b
+private def alnum (b : UInt8) : Bool := Ascii.isAlpha b || Ascii.isDigit b
 
-private def alnum (b : UInt8) : Bool := alpha b || between 48 57 b
+-- In the C locale HT is the only control blank.
+private def blank (b : UInt8) : Bool := b == symbol ' ' || b == Ascii.Control.ht.byte
 
 /-- POSIX bracket classes in the C locale. Bytes above ASCII belong to none of them. -/
 def classTest? : String → Option (UInt8 → Bool)
   | "alnum" => some alnum
-  | "alpha" => some alpha
-  | "blank" => some (fun b => b == 9 || b == 32)
-  | "cntrl" => some (fun b => b < 32 || b == 127)
-  | "digit" => some (between 48 57)
-  | "graph" => some (between 33 126)
-  | "lower" => some (between 97 122)
-  | "print" => some (between 32 126)
-  | "punct" => some (fun b => between 33 126 b && !alnum b)
-  | "space" => some (fun b => b == 32 || between 9 13 b)
-  | "upper" => some (between 65 90)
-  | "xdigit" => some (fun b => between 48 57 b || between 65 70 b || between 97 102 b)
+  | "alpha" => some Ascii.isAlpha
+  | "blank" => some blank
+  | "cntrl" => some Ascii.isControl
+  | "digit" => some Ascii.isDigit
+  | "graph" => some Ascii.isGraphic
+  | "lower" => some Ascii.isLower
+  | "print" => some Ascii.isPrintable
+  | "punct" => some (fun b => Ascii.isGraphic b && !alnum b)
+  | "space" => some Ascii.isSpace
+  | "upper" => some Ascii.isUpper
+  | "xdigit" => some Ascii.isHexDigit
   | _ => none
 
 private def foldCase (insensitive : Bool) (b : UInt8) : UInt8 :=
-  if insensitive && between 65 90 b then b + 32 else b
+  if insensitive then Ascii.toLower b else b
 
 private def literal (insensitive : Bool) (b : UInt8) : UInt8 → Bool :=
   let target := foldCase insensitive b
@@ -40,32 +45,34 @@ private inductive Member where
 /-- Inside a bracket, escapes and single-byte collating elements can be range endpoints. -/
 private def member (p : ByteArray) (i : Nat) : Option (Member × Nat) := do
   let b ← p[i]?
-  if b == 92 then return (.byte (← p[i + 1]?), i + 2)
-  if b == 91 then
-    let marker := (p[i + 1]?).getD 0
-    if marker == 58 || marker == 46 || marker == 61 then
-      for h : j in [i + 2:p.size] do
-        if p[j] == marker && p[j + 1]? == some 93 then
-          if marker == 58 then
-            let name := String.fromUTF8? (p.extract (i + 2) j)
+  if b == symbol '\\' then return (.byte (← p[i + 1]?), i + 2)
+  if b == symbol '[' then
+    let some marker := p[i + 1]? | return (.byte b, i + 1)
+    if marker == symbol ':' || marker == symbol '.' || marker == symbol '=' then
+      -- All three forms enclose their payload in a two-byte delimiter.
+      let start := i + 2
+      for h : j in [start:p.size] do
+        if p[j] == marker && p[j + 1]? == some (symbol ']') then
+          if marker == symbol ':' then
+            let name := String.fromUTF8? (p.extract start j)
             if let some test := name.bind classTest? then return (.named test, j + 2)
-          else if j == i + 3 then
-            return (.byte (← p[i + 2]?), j + 2)
+          else if j == start + 1 then
+            return (.byte (← p[start]?), j + 2)
           return (.invalid, j + 2)
-        if p[j] == 93 && j != i + 2 then break
+        if p[j] == symbol ']' && j != start then break
   return (.byte b, i + 1)
 
 /-- An unclosed bracket falls back to a literal opening bracket. A leading closing
 bracket is a member, as is a dash immediately before the closing bracket. -/
 private def bracket? (p : ByteArray) (start : Nat) (insensitive : Bool) :
     Option ((UInt8 → Bool) × Nat) := do
-  let negate := p[start]? == some 33 || p[start]? == some 94
+  let negate := p[start]? == some (symbol '!') || p[start]? == some (symbol '^')
   let body := if negate then start + 1 else start
   let mut next := body
   let mut tests : List (UInt8 → Bool) := []
   for h : i in [body:p.size] do
     if i < next then continue
-    if i != body && p[i] == 93 then
+    if i != body && p[i] == symbol ']' then
       return ((fun b => tests.any (· b) != negate), i + 1)
     let (item, tail) ← member p i
     next := tail
@@ -73,7 +80,7 @@ private def bracket? (p : ByteArray) (start : Nat) (insensitive : Bool) :
     | .invalid => return ((fun _ => false), p.size)
     | .named test => tests := test :: tests
     | .byte lo =>
-      if p[tail]? == some 45 && p[tail + 1]? != some 93 then
+      if p[tail]? == some (symbol '-') && p[tail + 1]? != some (symbol ']') then
         let (last, stop) ← member p (tail + 1)
         let .byte hi := last | return ((fun _ => false), p.size)
         let inRange := between (foldCase insensitive lo) (foldCase insensitive hi)
@@ -99,22 +106,23 @@ def compile (raw : String) (insensitive : Bool := false) : Pattern := Id.run do
   let mut current : Block := []
   for h : i in [:p.size] do
     if i < next then continue
-    match p[i] with
-    | 42 =>
+    let b := p[i]
+    match Char.ofNat b.toNat with
+    | '*' =>
       if blocks.isEmpty || !current.isEmpty then
         blocks := current.reverse :: blocks
         current := []
-    | 63 => current := (fun _ => true) :: current
-    | 92 =>
+    | '?' => current := (fun _ => true) :: current
+    | '\\' =>
       let some b := p[i + 1]? | return .invalid
       current := literal insensitive b :: current
       next := i + 2
-    | 91 =>
+    | '[' =>
       if let some (test, stop) := bracket? p (i + 1) insensitive then
         current := test :: current
         next := stop
-      else current := literal insensitive 91 :: current
-    | b => current := literal insensitive b :: current
+      else current := literal insensitive b :: current
+    | _ => current := literal insensitive b :: current
   match blocks.reverse with
   | [] => return .fixed current.reverse
   | first :: middle => return .gaps first middle current.reverse
@@ -174,6 +182,13 @@ theorem oneStar_iff (name : ByteArray) (first last : Block) :
 #guard !(compile "*.[a-z][Tt]X?").matches "dir/.AtXt".toUTF8
 #guard (compile "*/[A-Z][!0-9].txt" true).matches "dir/ab.TXT".toUTF8
 #guard (compile "[[:digit:]][[:xdigit:]][[:blank:]]").matches "7f\t".toUTF8
+#guard (compile "[[:print:]][[:graph:]][[:punct:]][[:cntrl:]]").matches " !~\x7f".toUTF8
+#guard !(compile "[[:graph:]]").matches " ".toUTF8
+#guard !(compile "[[:blank:]]").matches "\n".toUTF8
+#guard (compile "[[:space:]][[:space:]]").matches "\n\r".toUTF8
+#guard (compile "[[:xdigit:]][[:xdigit:]]").matches "Af".toUTF8
+#guard !(compile "[[:xdigit:]]").matches "G".toUTF8
+#guard !(compile "[[:cntrl:][:print:]]").matches (ByteArray.mk #[128])
 #guard (compile "[[.A.]-[.Z.]][[=a=]]").matches "Ka".toUTF8
 #guard (compile "[]-][^x]\\?\\*").matches "]y?*".toUTF8
 #guard (compile "[abc").matches "[abc".toUTF8
