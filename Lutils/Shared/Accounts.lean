@@ -19,8 +19,10 @@ def userName (id : UInt32) : IO String := do
 def groupName (id : UInt32) : IO String := do
   return (← groupName? id).getD (toString id)
 
+private def hostIdHexDigits : Nat := 8
+
 def formatHostId (id : UInt32) : String :=
-  padLeft 8 '0' (String.ofList (Nat.toDigits 16 id.toNat)).toLower
+  padLeft hostIdHexDigits '0' (String.ofList (Nat.toDigits 16 id.toNat)).toLower
 
 inductive IdentityField where
   | login | host | uid | gid | user | group
