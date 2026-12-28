@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Compression.History
 /- LZMA-alone and the LZMA2 streams carried by XZ blocks. -/
 import Lutils.Compression.LzmaEncoder
 
@@ -158,18 +159,6 @@ private def symbol (props : Properties) (m : Machine) (pos : Nat) (out : ByteArr
   if dist == 0xffffffff then return .marker
   return .copy len ⟨if m.state < 7 then 7 else 10, dist + 1, m.first, m.second, m.third⟩
 
-/-- Copy from the growing output so a match may overlap its own source.
-The length witness also gives the bound for the next source byte. -/
-private def copyMatch (dist : Nat) (positive : 0 < dist) (n : Nat) (out : ByteArray)
-    (available : dist ≤ out.size) : { buf : ByteArray // buf.size = out.size + n } :=
-  match n with
-  | 0 => ⟨out, rfl⟩
-  | k + 1 =>
-    let next := out.push (out[out.size - dist]'(by omega))
-    have size : next.size = out.size + 1 := by simp [next]
-    let more := copyMatch dist positive k next (by omega)
-    ⟨more.val, by rw [more.property, size]; omega⟩
-
 private structure Models where
   props : Properties
   probs : Array Nat
@@ -214,7 +203,7 @@ private def decodeRange (input : ByteArray) (start stop dictSize resetAt : Nat)
     | .copy len next =>
       if expected.any (fun n => n < out.size + len) then throw "LZMA match exceeds declared size"
       if h : 0 < next.first ∧ next.first ≤ pos ∧ next.first ≤ dictSize then
-        out := (copyMatch next.first h.1 len out (Nat.le_trans h.2.1 (Nat.sub_le ..))).val
+        out := copyMatch next.first h.1 len out (Nat.le_trans h.2.1 (Nat.sub_le ..))
         machine := next
       else throw "invalid LZMA match distance"
   throw "incomplete LZMA stream"

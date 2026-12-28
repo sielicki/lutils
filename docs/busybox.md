@@ -38,6 +38,7 @@ bazel-bin/bin/gzip -c README.md | bazel-bin/bin/gunzip -c | cmp - README.md
 | --- | --- |
 | `gzip`, `bzip2` | Compress, decode with `-d`, or test with `-t`. |
 | `gunzip`, `bunzip2`, `uncompress` | Decode gzip, bzip2 or UNIX compress streams respectively. |
+| `lzop` | Encode LZO1X in `.lzo` containers, decode with `-d`, or verify with `-t`. Named files keep their inputs. `-c` writes to stdout. Decoding allows 64 MiB per block and 256 MiB total per input. Filters and multipart archives are unsupported. |
 | `xz`, `lzma` | Compress XZ or LZMA-alone streams. Use `-d` to decode or `-t` to test them. |
 | `unxz`, `unlzma` | Decode XZ or LZMA-alone streams. |
 | `zcat`, `bzcat`, `xzcat`, `lzcat` | Decode the corresponding format to standard output without an explicit `-c`. |

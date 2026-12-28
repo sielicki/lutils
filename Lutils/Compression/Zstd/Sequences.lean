@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Compression.History
 import Lutils.Compression.Zstd.FSE
 
 namespace Lutils.Compression.Zstd
@@ -95,24 +96,6 @@ structure History where
   literals : Option Table := none
   distances : Option Table := none
   matchLengths : Option Table := none
-
-/-- A match may overlap its own destination. Read each byte from the growing
-output, keeping the distance fixed as the source advances. -/
-private def copyMatch (distance : Nat) (positive : 0 < distance) :
-    Nat → (out : ByteArray) → distance ≤ out.size → ByteArray
-  | 0, out, _ => out
-  | n + 1, out, valid =>
-    let b := out[out.size - distance]'(by omega)
-    copyMatch distance positive n (out.push b) (by rw [ByteArray.size_push]; omega)
-
-private theorem copyMatch_size (distance : Nat) (positive : 0 < distance)
-    (n : Nat) (out : ByteArray) (valid : distance ≤ out.size) :
-    (copyMatch distance positive n out valid).size = out.size + n := by
-  induction n generalizing out with
-  | zero => rfl
-  | succ n ih =>
-    rw [copyMatch, ih, ByteArray.size_push]
-    omega
 
 private def sequenceCount (data : ByteArray) (pos : Nat) : Except String (Nat × Nat) := do
   let first ← readLE data pos 1

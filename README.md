@@ -565,7 +565,7 @@ A basic case may exercise only argument validation. The
 | BusyBox | `lsusb` | Yes | Behavior cases |
 | BusyBox | `lzcat` | Yes | Behavior cases |
 | BusyBox | `lzma` | Yes | Behavior cases |
-| BusyBox | `lzop` | No | — |
+| BusyBox | `lzop` | Yes | Behavior cases |
 | BusyBox | `lzopcat` | No | — |
 | BusyBox | `makedevs` | No | — |
 | BusyBox | `makemime` | No | — |
