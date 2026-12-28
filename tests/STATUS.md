@@ -1,15 +1,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Utility test status
 
-Generated 2026-12-27 22:35 UTC by [the full conformance report generator](report.py).
+Generated 2026-12-28 00:37 UTC by [the full conformance report generator](report.py).
 
-**6905/6944 checks pass.** 273/478 distinct utilities have tests. 273/273 implemented utilities have tests. The table includes all 612 project and utility rows tracked in the README.
+**6927/6966 checks pass.** 276/478 distinct utilities have tests. 276/276 implemented utilities have tests. The table includes all 612 project and utility rows tracked in the README.
 
-The corpus runs 6899 checks across 5095 configurations when counting each locale separately and combining duplicate inputs across providers. The eight utilities with the most passing checks account for 1171/6905 passes (`grep` 202, `sort` 182, `cp` 148, `b2sum` 146, `ls` 126, `wc` 123, `basename` 122, `tail` 122).
+The corpus runs 6921 checks across 5117 configurations when counting each locale separately and combining duplicate inputs across providers. The eight utilities with the most passing checks account for 1171/6927 passes (`grep` 202, `sort` 182, `cp` 148, `b2sum` 146, `ls` 126, `wc` 123, `basename` 122, `tail` 122).
 
 Reference cases run in `C` and `C.UTF-8` unless a case restricts its locales. Literal expectations, imported uutils cases and GNU Perl suites run in `C`.
 
-Corpus results by locale are `C` 3463/3485, `C.UTF-8` 3397/3414.
+Corpus results by locale are `C` 3474/3496, `C.UTF-8` 3408/3425.
 
 GNU and uutils agree on 1767/1784 shared corpus inputs. This comparison uses the two reference binaries directly.
 
@@ -17,16 +17,16 @@ The references differ on `mkdir/existing-without-parents` [C], `mkdir/existing-w
 
 The four GNU Perl suites executed 198 named subcases (`basename` 35, `dirname` 22, `head` 63, `seq` 78). They count as four suite checks in the headline.
 
-The curated matrices and per-command modules define 2979 cases across 213 utilities before locale expansion. 55 utilities have only a baseline case in the corpus.
+The curated matrices and per-command modules define 2990 cases across 216 utilities before locale expansion. 55 utilities have only a baseline case in the corpus.
 
 ## Reference corpus depth
 
-Across **478** tracked utilities, the corpus defines **2510** distinct reference inputs and **77** literal inputs.
+Across **478** tracked utilities, the corpus defines **2521** distinct reference inputs and **77** literal inputs.
 
-- No corpus cases **205** — `acpid`, `add-shell`, `addgroup`, `adduser`, `arp`, `arping`, `ash`, `bash`, `bbconfig`, `beep`, `blkdiscard`, `bootchartd`, `brctl`, `busybox`, `chat`, `chattr`, `chcon`, `chpasswd`, `chvt`, `conspy`, `crond`, `crontab`, `cryptpw`, `cttyhack`, `deallocvt`, `delgroup`, `deluser`, `depmod`, `devfsd`, `devmem`, `dhcprelay`, `dnsd`, `dpkg`, `dumpkmap`, `eject`, `ether-wake`, `fakeidentd`, `fatattr`, `fbset`, `fbsplash`, `fdflush`, `fdformat`, `flash_eraseall`, `flash_lock`, `flash_unlock`, `flashcp`, `freeramdisk`, `fsck`, `fsck.minix`, `fstrim`, `ftpd`, `ftpget`, `ftpput`, `getty`, `halt`, `hdparm`, `hexedit`, `httpd`, `hush`, `i2cdetect`, `i2cdump`, `i2cget`, `i2cset`, `i2ctransfer`, `ifconfig`, `ifdown`, `ifenslave`, `ifplugd`, `ifup`, `inetd`, `init`, `inotifyd`, `insmod`, `ip`, `ipaddr`, `ipcrm`, `iplink`, `ipneigh`, `iproute`, `iprule`, `iptunnel`, `killall5`, `klogd`, `linuxrc`, `load_policy`, `loadfont`, `loadkmap`, `logread`, `lpd`, `lpq`, `lpr`, `lzop`, `lzopcat`, `makedevs`, `makemime`, `matchpathcon`, `mdev`, `microcom`, `mkdosfs`, `mke2fs`, `mkfs.ext2`, `mkfs.minix`, `mkfs.reiser`, `mkfs.vfat`, `mkpasswd`, `mkswap`, `modprobe`, `mt`, `nameif`, `nanddump`, `nandwrite`, `nbd-client`, `nc`, `netcat`, `netstat`, `nmeter`, `nsenter`, `nslookup`, `ntpd`, `nuke`, `openvt`, `partprobe`, `passwd`, `ping`, `ping6`, `pivot_root`, `popmaildir`, `poweroff`, `powertop`, `pscan`, `raidautorun`, `rdate`, `readprofile`, `reboot`, `remove-shell`, `resize`, `restorecon`, `resume`, `rmmod`, `route`, `rtcwake`, `run-init`, `runcon`, `runsv`, `runsvdir`, `rx`, `script`, `seedrng`, `sendmail`, `setconsole`, `setenforce`, `setfiles`, `setfont`, `setkeycodes`, `setlogcons`, `setpriv`, `setsebool`, `setserial`, `setuidgid`, `sh`, `showkey`, `slattach`, `smemcap`, `ssl_client`, `ssl_server`, `start-stop-daemon`, `sulogin`, `sv`, `svc`, `svlogd`, `swapoff`, `switch_root`, `syslogd`, `tc`, `tcpsvd`, `telnet`, `telnetd`, `tftp`, `tftpd`, `traceroute`, `traceroute6`, `tunctl`, `tune2fs`, `ubiattach`, `ubidetach`, `ubimkvol`, `ubirename`, `ubirmvol`, `ubirsvol`, `ubiupdatevol`, `udhcpc`, `udhcpc6`, `udhcpd`, `udpsvd`, `uevent`, `unit`, `unlzop`, `unshare`, `vconfig`, `vi`, `vlock`, `wall`, `watchdog`, `wget`, `zcip`
+- No corpus cases **202** — `acpid`, `add-shell`, `addgroup`, `adduser`, `arp`, `arping`, `ash`, `bash`, `bbconfig`, `beep`, `blkdiscard`, `bootchartd`, `brctl`, `busybox`, `chat`, `chattr`, `chcon`, `chpasswd`, `chvt`, `conspy`, `crond`, `crontab`, `cryptpw`, `cttyhack`, `deallocvt`, `delgroup`, `deluser`, `depmod`, `devfsd`, `devmem`, `dhcprelay`, `dnsd`, `dpkg`, `dumpkmap`, `eject`, `ether-wake`, `fakeidentd`, `fatattr`, `fbset`, `fbsplash`, `fdflush`, `fdformat`, `flash_eraseall`, `flash_lock`, `flash_unlock`, `flashcp`, `freeramdisk`, `fsck`, `fsck.minix`, `fstrim`, `ftpd`, `ftpget`, `ftpput`, `getty`, `halt`, `hdparm`, `hexedit`, `httpd`, `hush`, `i2cdetect`, `i2cdump`, `i2cget`, `i2cset`, `i2ctransfer`, `ifconfig`, `ifdown`, `ifenslave`, `ifplugd`, `ifup`, `inetd`, `init`, `inotifyd`, `insmod`, `ip`, `ipaddr`, `ipcrm`, `iplink`, `ipneigh`, `iproute`, `iprule`, `iptunnel`, `killall5`, `klogd`, `linuxrc`, `load_policy`, `loadfont`, `loadkmap`, `logread`, `lpd`, `lpq`, `lpr`, `lzopcat`, `makedevs`, `makemime`, `matchpathcon`, `mdev`, `microcom`, `mkdosfs`, `mke2fs`, `mkfs.ext2`, `mkfs.minix`, `mkfs.reiser`, `mkfs.vfat`, `mkpasswd`, `mkswap`, `modprobe`, `mt`, `nameif`, `nanddump`, `nandwrite`, `nbd-client`, `nc`, `netcat`, `netstat`, `nmeter`, `nsenter`, `nslookup`, `ntpd`, `nuke`, `openvt`, `partprobe`, `passwd`, `ping`, `ping6`, `pivot_root`, `popmaildir`, `poweroff`, `powertop`, `pscan`, `raidautorun`, `rdate`, `readprofile`, `reboot`, `remove-shell`, `resize`, `restorecon`, `resume`, `rmmod`, `route`, `rtcwake`, `run-init`, `runcon`, `runsv`, `runsvdir`, `rx`, `script`, `seedrng`, `sendmail`, `setconsole`, `setenforce`, `setfiles`, `setfont`, `setkeycodes`, `setlogcons`, `setpriv`, `setsebool`, `setserial`, `setuidgid`, `sh`, `showkey`, `slattach`, `smemcap`, `ssl_client`, `ssl_server`, `start-stop-daemon`, `sulogin`, `sv`, `svc`, `svlogd`, `swapoff`, `switch_root`, `syslogd`, `tc`, `tcpsvd`, `telnet`, `telnetd`, `traceroute`, `traceroute6`, `tunctl`, `tune2fs`, `ubiattach`, `ubidetach`, `ubimkvol`, `ubirename`, `ubirmvol`, `ubirsvol`, `ubiupdatevol`, `udhcpc`, `udhcpc6`, `udhcpd`, `udpsvd`, `uevent`, `unit`, `unlzop`, `unshare`, `vconfig`, `vi`, `vlock`, `wall`, `watchdog`, `wget`, `zcip`
 - Literal expectations only **16** — `ar`, `fgconsole`, `getenforce`, `getsebool`, `hwclock`, `losetup`, `lsmod`, `lsof`, `lspci`, `lsscsi`, `lsusb`, `minips`, `rfkill`, `selinuxenabled`, `sestatus`, `uncompress`
 - Utilities with one reference input **65**
-- Utilities with two to four reference inputs **67**
+- Utilities with two to four reference inputs **69**
 - Possible validation-only coverage **24** — `blockdev`, `chcpu`, `chroot`, `ctrlaltdel`, `df`, `dmesg`, `fdisk`, `fsfreeze`, `hugetop`, `last`, `locate`, `login`, `lsblk`, `mcookie`, `mktemp`, `mount`, `newgrp`, `slabtop`, `su`, `tload`, `top`, `umount`, `w`, `watch`
 
 The validation flag means every reference input has an argument containing the word `invalid`, `missing` or `nonexistent`. Review these for a safe positive case.
@@ -139,7 +139,6 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `lspci` | 0 | 2 | — |
 | `lsscsi` | 0 | 2 | — |
 | `lsusb` | 0 | 2 | — |
-| `lzop` | 0 | 0 | — |
 | `lzopcat` | 0 | 0 | — |
 | `makedevs` | 0 | 0 | — |
 | `makemime` | 0 | 0 | — |
@@ -229,8 +228,6 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `tcpsvd` | 0 | 0 | — |
 | `telnet` | 0 | 0 | — |
 | `telnetd` | 0 | 0 | — |
-| `tftp` | 0 | 0 | — |
-| `tftpd` | 0 | 0 | — |
 | `traceroute` | 0 | 0 | — |
 | `traceroute6` | 0 | 0 | — |
 | `tunctl` | 0 | 0 | — |
@@ -364,6 +361,8 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `run-parts` | 3 | 0 | busybox |
 | `scriptreplay` | 3 | 0 | busybox |
 | `setfattr` | 3 | 0 | busybox |
+| `tftp` | 3 | 0 | busybox |
+| `tftpd` | 3 | 0 | busybox |
 | `time` | 3 | 0 | busybox |
 | `tree` | 3 | 0 | busybox |
 | `unix2dos` | 3 | 0 | busybox |
@@ -392,6 +391,7 @@ Counts use arguments, stdin, files, directories, symlinks and PWD once per utili
 | `whois` | 4 | 0 | busybox |
 | `dumpleases` | 5 | 0 | busybox |
 | `findfs` | 5 | 0 | busybox |
+| `lzop` | 5 | 0 | busybox |
 | `rpm2cpio` | 5 | 0 | busybox |
 | `strings` | 5 | 0 | busybox |
 | `ts` | 5 | 0 | busybox |
@@ -896,7 +896,7 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `lsusb`             | Yes           | —       | —        | —        | —         | 2/2        | —       | —          | —           | 2/2     | Passing  |
 | BusyBox    | `lzcat`             | Yes           | —       | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `lzma`              | Yes           | —       | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
-| BusyBox    | `lzop`              | No            | —       | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `lzop`              | Yes           | —       | —        | —        | —         | 10/10      | —       | —          | —           | 10/10   | Passing  |
 | BusyBox    | `lzopcat`           | No            | —       | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `makedevs`          | No            | —       | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `makemime`          | No            | —       | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
@@ -1065,8 +1065,8 @@ Each cell is passed/total. `—` means no test in that source. An imported check
 | BusyBox    | `telnet`            | No            | —       | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `telnetd`           | No            | —       | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
 | BusyBox    | `test`              | Yes           | 44/44   | 44/44    | —        | —         | —          | 2/2     | —          | —           | 90/90   | Passing  |
-| BusyBox    | `tftp`              | No            | —       | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
-| BusyBox    | `tftpd`             | No            | —       | —        | —        | —         | —          | —       | —          | —           | —       | Untested |
+| BusyBox    | `tftp`              | Yes           | —       | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
+| BusyBox    | `tftpd`             | Yes           | —       | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `time`              | Yes           | —       | —        | —        | —         | 6/6        | —       | —          | —           | 6/6     | Passing  |
 | BusyBox    | `timeout`           | Yes           | —       | —        | —        | —         | 4/4        | —       | —          | —           | 4/4     | Passing  |
 | BusyBox    | `top`               | Yes           | —       | —        | —        | —         | —          | 2/2     | —          | —           | 2/2     | Passing  |
