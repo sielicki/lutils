@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Common
+import Lutils.Shared.FileType
 import Lutils.Tar.Path
 import Lutils.Unzip.Archive
 
@@ -79,9 +80,6 @@ structure Plan where
   entries : Array Target
   directories : List Target
 
-private def unixTypeMask := 0o170000
-private def unixDirectory := 0o040000
-private def unixRegularFile := 0o100000
 private def permissionBits := 0o777
 private def defaultFileMode := 0o666
 
@@ -95,8 +93,9 @@ def targets (entries : Array (Member × Nat)) : Except String Plan := do
     let .ok (some path) := Tar.memberPath name | throw "unsafe ZIP filename"
     let directory := name.endsWith '/'
     let mode := entry.unixMode.getD (if directory then permissionBits else defaultFileMode)
-    let kind := mode &&& unixTypeMask
-    if kind != 0 && kind != (if directory then unixDirectory else unixRegularFile) then
+    let kind := FileStat.typeBits mode
+    let expected := if directory then FileStat.directoryType else FileStat.regularType
+    if kind != 0 && kind != expected then
       throw "unsupported ZIP member type"
     if directory && entry.size != 0 then throw "nonempty ZIP directory"
     let permissions := (mode &&& permissionBits).toUInt32

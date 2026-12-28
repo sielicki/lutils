@@ -5,16 +5,58 @@ namespace Lutils
 
 open Linux
 
-private def partitionWord (sector : ByteArray) (offset : Nat) : Nat :=
-  sector[offset]!.toNat + 256 * sector[offset+1]!.toNat +
-    65536 * sector[offset+2]!.toNat + 16777216 * sector[offset+3]!.toNat
+private def bytesPerKiB : Nat := 1024
+private def sectorBytes : Nat := 512
+
+namespace Mbr
+
+private def tableOffset : Nat := 446
+private def entryCount : Nat := 4
+private def entryBytes : Nat := 16
+private def signatureOffset := tableOffset + entryCount * entryBytes
+private def signature : ByteArray := ⟨#[0x55, 0xaa]⟩
+
+private def hasSignature (sector : ByteArray) : Bool :=
+  sector.extract signatureOffset sectorBytes == signature
+
+-- Offsets relative to the start of each primary partition entry.
+private def typeOffset : Nat := 4
+private def startLbaOffset : Nat := 8
+private def sectorCountOffset : Nat := 12
+private def unusedType : UInt8 := 0
+
+private def littleEndian32? (sector : ByteArray) (offset : Nat) : Option Nat := do
+  let a ← sector[offset]?
+  let b ← sector[offset + 1]?
+  let c ← sector[offset + 2]?
+  let d ← sector[offset + 3]?
+  return a.toNat ||| (b.toNat <<< 8) ||| (c.toNat <<< 16) ||| (d.toNat <<< 24)
+
+private def partition? (sector : ByteArray) (index : Nat) : Option (UInt8 × Nat × Nat) := do
+  let entry := tableOffset + index * entryBytes
+  let kind ← sector[entry + typeOffset]?
+  guard (kind != unusedType)
+  let start ← littleEndian32? sector (entry + startLbaOffset)
+  let size ← littleEndian32? sector (entry + sectorCountOffset)
+  return (kind, start, size)
+
+-- A fourth entry ends immediately before the two signature bytes.
+#guard
+  let sector := ByteArray.mk (Array.replicate 494 0) ++
+    ByteArray.mk #[0, 0, 0, 0, 0x83, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0x55, 0xaa]
+  hasSignature sector && (partition? sector 0).isNone &&
+    partition? sector 3 == some (0x83, 0x04030201, 0x08070605) &&
+    (partition? (sector.extract 0 509) 3).isNone &&
+    !hasSignature (sector.set! 511 0)
+
+end Mbr
 
 private def readFirstSector (path : String) : IO (Option ByteArray) := do
   try
     let input ← IO.FS.Handle.mk path .read
-    let sector ← input.read 512
+    let sector ← input.read sectorBytes.toUSize
     -- libfdisk reports EINVAL when the first sector is incomplete.
-    if sector.size != 512 then throw (IO.userError "Invalid argument")
+    if sector.size != sectorBytes then throw (IO.userError "Invalid argument")
     return some sector
   catch e =>
     let reason := match e with
@@ -39,7 +81,7 @@ def runFdisk : Applet := linuxApplet
         unless md.type == .file do
           throw (IO.userError s!"{path}: expected a regular image file")
         -- util-linux fdisk divides the 512-byte sector count by two.
-        let blocks := md.byteSize.toNat / 1024
+        let blocks := md.byteSize.toNat / bytesPerKiB
         if multiple then IO.println s!"{path}: {blocks}" else IO.println blocks
   | "-l" :: args | "--list" :: args =>
       let (before, after) := splitDoubleDash args
@@ -48,24 +90,20 @@ def runFdisk : Applet := linuxApplet
       if files.isEmpty then
         for name in ← entries "/sys/block" do
           let sectors ← number (← textAt s!"/sys/block/{name}/size")
-          IO.println s!"Disk /dev/{name}: {sectors * 512} bytes, {sectors} sectors"
+          IO.println s!"Disk /dev/{name}: {sectors * sectorBytes} bytes, {sectors} sectors"
       let mut status := exitOk
       for path in files do
         let some sector ← readFirstSector path | do
           status := exitFail
           continue
-        unless sector[510]! == 85 && sector[511]! == 170 do
+        unless Mbr.hasSignature sector do
           reportError "fdisk" s!"{path}: missing MBR signature"
           status := exitFail
           continue
         IO.println s!"Disk {path}"
         IO.println "PART START END SECTORS TYPE"
-        for i in [:4] do
-          let entry := 446 + i * 16
-          let kind := sector[entry+4]!
-          if kind == 0 then continue
-          let start := partitionWord sector (entry + 8)
-          let size := partitionWord sector (entry + 12)
+        for i in [:Mbr.entryCount] do
+          let some (kind, start, size) := Mbr.partition? sector i | continue
           IO.println s!"{i + 1} {start} {start + size - 1} {size} {kind}"
       return status
   | _ => usageError

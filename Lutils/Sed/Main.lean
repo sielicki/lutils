@@ -515,7 +515,8 @@ private def sedMagicQuiet (sources : List SedScript) (scripts : List String) : I
   | .file file =>
     let info ← if file == "-" then FileStat.Snapshot.info <$> FileStat.fstat 0
       else FileStat.read file true
-    return FileStat.typeBits info.mode == 0o100000 && info.size == Int.ofNat script.utf8ByteSize
+    return FileStat.typeBits info.mode == FileStat.regularType &&
+      info.size == Int.ofNat script.utf8ByteSize
 
 private structure SedArgs where
   separate : Bool := false

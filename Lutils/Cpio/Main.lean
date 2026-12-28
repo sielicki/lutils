@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Cli
+import Lutils.Shared.FileType
 import Lutils.Shared.Glob
 import Lutils.Shared.TextApplet
 
@@ -106,9 +107,6 @@ private def skipPadding (input : IO.FS.Stream) (offset count : Nat) : IO Nat := 
   discard <| cpioRead input (pad count)
   return advance offset count
 
-private def fileTypeMask : Nat := 0o170000
-private def regularFileType : Nat := 0o100000
-
 private def reportBlockSize : Nat := 512
 
 private def reportedBlocks (bytes : Nat) : Nat :=
@@ -158,7 +156,8 @@ def runCpio : Applet := TextApplet.run "cpio (-t | -i --to-stdout) [--quiet] [-F
       let display := (decodeLossy name).map fun c =>
         if c < ' ' || c == '\x7f' then '?' else c
       stdout.putStr (display ++ "\n")
-    let emit := selected && !opts.listing && (header.mode &&& fileTypeMask) == regularFileType
+    let emit := selected && !opts.listing &&
+      FileStat.typeBits header.mode == FileStat.regularType
     let mut left := header.size
     while left > 0 do
       let bytes ← cpioRead input (min left ByteChunkSize.sixtyFourKiB.value.toNat)

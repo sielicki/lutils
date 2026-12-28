@@ -86,7 +86,8 @@ private def verifyMoveSource (src : FilePath) (original : FileStat) : IO Unit :=
 Reject it even if rename reported EXDEV before checking the source. -/
 private def checkMoveRoot (source parent : FileStat) (trailing : Bool) : Except String Unit :=
   if source.device != parent.device then .error "Device or resource busy"
-  else if trailing && FileStat.typeBits source.mode != 0o040000 then .error "Not a directory"
+  else if trailing && FileStat.typeBits source.mode != FileStat.directoryType then
+    .error "Not a directory"
   else .ok ()
 
 #guard
@@ -142,7 +143,8 @@ private def backupAcrossDevices (src target : FilePath) : IO Bool := do
   let source ← checkedMoveSource src
   let bare : FilePath := stripTrailingSlashes target.toString
   if target.toString.endsWith '/' then
-    if (← bare.symlinkMetadata).type != .dir || FileStat.typeBits source.mode != 0o040000 then
+    if (← bare.symlinkMetadata).type != .dir ||
+        FileStat.typeBits source.mode != FileStat.directoryType then
       throw (IO.userError "Not a directory")
   let parent ← FileStat.read (bare.parent.getD ".").toString true
   return source.device != parent.device

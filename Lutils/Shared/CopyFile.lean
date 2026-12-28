@@ -30,12 +30,12 @@ def Stat.ofSnapshot (s : FileStat.Snapshot) : Stat :=
   { device := file.device, inode := file.inode, links := file.links, mode := file.permissions,
     uid := file.uid, gid := file.gid, access := s.access, accessNs := s.accessNs,
     modified := file.modified, modifiedNs := s.modifiedNs,
-    regular := kind == 0o100000, directory := kind == 0o040000 }
+    regular := kind == FileStat.regularType, directory := kind == FileStat.directoryType }
 
 theorem Stat.regular_not_directory (s : FileStat.Snapshot)
     (h : (Stat.ofSnapshot s).regular = true) : (Stat.ofSnapshot s).directory = false := by
   simp [Stat.ofSnapshot] at h
-  simp [Stat.ofSnapshot, h]
+  simp [Stat.ofSnapshot, h, FileStat.regularType, FileStat.directoryType]
 
 #guard
   let info : FileStat := ⟨12, 42, 0o106754, 2, 3, 4, 10, 8, -1, none⟩

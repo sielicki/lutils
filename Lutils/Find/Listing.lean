@@ -2,6 +2,7 @@
 import Lutils.Shared.Calendar
 import Lutils.Shared.FileStat
 import Lutils.Shared.LocalTime
+import Lutils.Shared.PermissionBits
 import Lutils.Shared.RoundUp
 import Lutils.Shared.TimeUnits
 
@@ -14,16 +15,16 @@ def statDirective (st : FileStat) : Char → String
   | _ => String.ofList (Nat.toDigits 8 st.permissions)
 
 private def modeGroup (bits : Nat) (special : Bool) (on off : Char) : List Char :=
-  let exec := bits &&& 1 != 0
-  [if bits &&& 4 != 0 then 'r' else '-',
-   if bits &&& 2 != 0 then 'w' else '-',
+  let exec := bits.testBit Mode.executeBit
+  [if bits.testBit Mode.readBit then 'r' else '-',
+   if bits.testBit Mode.writeBit then 'w' else '-',
    if special then (if exec then on else off) else (if exec then 'x' else '-')]
 
 def modeText (mode : Nat) : String :=
   String.ofList (FileStat.kind mode ::
-    (modeGroup (mode >>> 6) (mode &&& 0o4000 != 0) 's' 'S' ++
-     modeGroup (mode >>> 3) (mode &&& 0o2000 != 0) 's' 'S' ++
-     modeGroup mode (mode &&& 0o1000 != 0) 't' 'T'))
+    (modeGroup (mode >>> Mode.userShift) (mode &&& Mode.setuidMask != 0) 's' 'S' ++
+     modeGroup (mode >>> Mode.groupShift) (mode &&& Mode.setgidMask != 0) 's' 'S' ++
+     modeGroup mode (mode &&& Mode.stickyMask != 0) 't' 'T'))
 
 theorem modeText_length (mode : Nat) : (modeText mode).length = 10 := by
   simp [modeText, modeGroup]
