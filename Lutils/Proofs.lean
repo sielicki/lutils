@@ -11,6 +11,7 @@ import Lutils.Shared.Acl.Entries
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Copy
 import Lutils.Shared.Dhcp.Field
+import Lutils.Shared.Dhcp.Lease
 import Lutils.Shared.Dhcp.Packet
 import Lutils.Shared.Dhcp.Wire
 import Lutils.Shared.Mode
@@ -38,6 +39,10 @@ open scoped Lutils
   Lutils.Dhcp.Packet.size, Lutils.Dhcp.Packet.minimum, Lutils.Dhcp.Packet.wrong_cookie,
   Lutils.Dhcp.payload_append, Lutils.Dhcp.payload_other, Lutils.Dhcp.fragment_roundtrip,
   Lutils.Dhcp.lookup_fragment, Lutils.Dhcp.Aggregate.order, Lutils.Dhcp.Packet.plain
+#guard_proofs Lutils.Dhcp.Schedule.forever_iff, Lutils.Dhcp.Schedule.exact_expiration,
+  Lutils.Dhcp.Schedule.defaults, Lutils.Dhcp.Schedule.bound_iff, Lutils.Dhcp.Schedule.renewing_iff,
+  Lutils.Dhcp.Schedule.rebinding_iff, Lutils.Dhcp.Schedule.expired_iff, Lutils.Dhcp.Schedule.expired_stays,
+  Lutils.Dhcp.retry_bounds, Lutils.Dhcp.retry_last_minute, Lutils.Dhcp.backoff_bounds
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
