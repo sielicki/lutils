@@ -91,13 +91,15 @@ def inspect (p : Packet) : Option Parameters := do
   guard (!(params.server.any fun ip => !ip.specified))
   return params
 
-/-- DHCP-specific validation is separate from lossless Packet decoding.
-The maximum is the IPv4 datagram limit less minimum IP and UDP headers. -/
+/-- IPv4 datagram limit less minimum IPv4 and UDP headers. -/
+def maxPayload : Nat := 65535 - 20 - 8
+
+/-- DHCP-specific validation is separate from lossless Packet decoding. -/
 structure Message where
   packet : Packet
   params : Parameters
   decoded : inspect packet = some params
-  fits : packet.encode.length ≤ 65507
+  fits : packet.encode.length ≤ maxPayload
   hardware : packet.header.hlen.toNat ≤ 16
   direction : packet.header.op = params.kind.op
   valid : params.appropriate packet.header = true
@@ -108,7 +110,7 @@ def check (p : Packet) : Option Message :=
   match hp : inspect p with
   | none => none
   | some params =>
-    if h : p.encode.length ≤ 65507 ∧ p.header.hlen.toNat ≤ 16 ∧
+    if h : p.encode.length ≤ maxPayload ∧ p.header.hlen.toNat ≤ 16 ∧
         p.header.op = params.kind.op ∧ params.appropriate p.header = true then
       some ⟨p, params, hp, h.1, h.2.1, h.2.2.1, h.2.2.2⟩
     else none
@@ -116,11 +118,19 @@ def check (p : Packet) : Option Message :=
 def encode (m : Message) : Bytes := m.packet.encode
 
 def parse (bs : Bytes) : Option Message :=
-  if bs.length ≤ 65507 then (Packet.parse bs).bind check else none
+  if bs.length ≤ maxPayload then (Packet.parse bs).bind check else none
 
 theorem checked (m : Message) : check m.packet = some m := by
   rcases m with ⟨p, params, hp, size, hw, dir, ok⟩
-  simp [check, hp, size, hw, dir, ok]
+  simp only [check]
+  split
+  · rename_i absent
+    rw [hp] at absent
+    contradiction
+  · rename_i other parsed
+    have eq := Option.some.inj (parsed.symm.trans hp)
+    subst other
+    simp [size, hw, dir, ok]
 
 theorem roundtrip (m : Message) : parse m.encode = some m := by
   simp [parse, encode, m.fits, Packet.roundtrip, m.checked]
@@ -147,7 +157,7 @@ theorem parse_iff (bs : Bytes) (m : Message) : parse bs = some m ↔ bs = m.enco
     exact m.roundtrip
 
 theorem wire_bounds (bs : Bytes) (m : Message) (ok : parse bs = some m) :
-    241 ≤ bs.length ∧ bs.length ≤ 65507 := by
+    241 ≤ bs.length ∧ bs.length ≤ maxPayload := by
   rw [(parse_iff bs m).mp ok]
   exact ⟨Packet.minimum _ _ m.packet.roundtrip, m.fits⟩
 
@@ -170,6 +180,7 @@ private def discover : Bytes :=
     201, 3, 0, 255, 0, 255] ++ List.replicate 36 0
 
 #guard discover.length == 300
+#guard maxPayload == 65507
 #guard (Message.parse discover).any fun m =>
   let h := m.packet.header
   h.xid == 0x3903f326 && h.secs == 7 && h.broadcast && h.hardware == [2, 0, 94, 16, 0, 1] &&

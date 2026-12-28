@@ -62,9 +62,12 @@ inductive Destination where
   | link (address : IPv4) (hardware : Bytes)
   deriving DecidableEq
 
+def serverPort : UInt16 := 67
+def clientPort : UInt16 := 68
+
 def Destination.port : Destination → UInt16
-  | .relay _ => 67
-  | _ => 68
+  | .relay _ => serverPort
+  | _ => clientPort
 
 /-- RFC 2131 §4.1. Use the *request* header for routing a server reply. -/
 def destination (h : Header) (kind : Kind) (yiaddr : IPv4) : Destination :=
@@ -75,7 +78,7 @@ def destination (h : Header) (kind : Kind) (yiaddr : IPv4) : Destination :=
   else .link yiaddr h.hardware
 
 theorem relay_first (h : Header) (k : Kind) (ip : IPv4) (relayed : h.giaddr ≠ .zero) :
-    destination h k ip = .relay h.giaddr ∧ (destination h k ip).port = 67 := by
+    destination h k ip = .relay h.giaddr ∧ (destination h k ip).port = serverPort := by
   simp [destination, relayed, Destination.port]
 
 theorem nak_broadcast (h : Header) (ip : IPv4) (direct : h.giaddr = .zero) :
