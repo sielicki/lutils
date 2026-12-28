@@ -2,6 +2,7 @@
 import Batteries.Data.Except
 import Lutils.Shared.Accounts
 import Lutils.Shared.Common
+import Lutils.Shared.ExecStatus
 import Lutils.Shared.Owner
 
 namespace Lutils.Posix
@@ -196,7 +197,10 @@ theorem Launch.argv_nonempty (request : Launch) (args : List String) (cmd : Arra
 @[extern "lu_exec_setpgid"] private opaque execSetpgid
     (foreground : Bool) (args : @& Array String) : IO Unit
 @[extern "lu_exec_nohup"] private opaque execNohup (args : @& Array String) : IO Unit
-@[extern "lu_exec_chroot"] private opaque execChroot (dir : @& String) (args : @& Array String) : IO Unit
+-- Supply the exit policy before changing roots. The native binding cannot
+-- return to Lean after chroot succeeds, even if chdir or execvp fails.
+@[extern "lu_exec_chroot"] private opaque execChroot (dir : @& String) (args : @& Array String)
+    (wrapperFailed cannotInvoke notFound : UInt32) : IO Unit
 
 def launch (request : Launch) (args : List String) : IO Unit := do
   let cmd ← IO.ofExcept (request.argv args)
@@ -205,6 +209,7 @@ def launch (request : Launch) (args : List String) : IO Unit := do
   | .setsid forceFork => execSetsid forceFork cmd
   | .setpgid foreground => execSetpgid foreground cmd
   | .nohup => execNohup cmd
-  | .chroot dir => execChroot dir cmd
+  | .chroot dir =>
+    execChroot dir cmd ExecStatus.wrapperFailed ExecStatus.cannotInvoke ExecStatus.notFound
 
 end Lutils.Posix

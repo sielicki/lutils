@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Common
+import Lutils.Shared.ExecStatus
 
 namespace Lutils
 
@@ -34,7 +35,6 @@ def launchWithEnvdir (prog : String) (directory : Option String) (newSession : B
     child.wait
   catch e =>
     reportFileError prog cmd e
-    if let .noFileOrDirectory .. := e then return 127
-    return 126
+    return ExecStatus.ofError e
 
 end Lutils
