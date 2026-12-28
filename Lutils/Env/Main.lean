@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Env.Split
 import Lutils.Printenv.Main
+import Lutils.Shared.ExecStatus
 import Lutils.Shared.PathQuote
 import Std.Data.HashMap
 
@@ -152,8 +153,7 @@ private def execute (prog : String) (opts : Options) (args : List String) (unico
     child.wait
   catch e =>
     reportError prog s!"{shellQuotePath cmd unicode}: {describeError e}"
-    if let .noFileOrDirectory .. := e then return 127
-    return 126
+    return ExecStatus.ofError e
 
 def run (prog : String) (args : List String) : IO UInt32 := do
   let mut rest := args
@@ -200,7 +200,7 @@ end Env
 def runEnv : Applet := fun prog args => do
   try Env.run prog args catch e =>
     reportError prog (describeError e)
-    return 125
+    return ExecStatus.wrapperFailed
 
 abbrev EnvApplet := AppletTag "env" runEnv
 

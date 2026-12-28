@@ -85,7 +85,8 @@ extern "C" Result lu_exec_setsid(uint8_t force_fork, Arg args) noexcept {
     return sys_error();
 }
 
-extern "C" Result lu_exec_chroot(Arg dir, Arg args) noexcept {
+extern "C" Result lu_exec_chroot(Arg dir, Arg args, uint32_t wrapper_failed,
+                                 uint32_t cannot_invoke, uint32_t not_found) noexcept {
     auto argv = lutils::borrow_strings(args);
     if (!argv) return sys_error();
     char **cmd = argv.get();
@@ -93,12 +94,12 @@ extern "C" Result lu_exec_chroot(Arg dir, Arg args) noexcept {
     // Never return to the runtime after changing its filesystem root.
     if (::chdir("/")) {
         ::dprintf(STDERR_FILENO, "chroot: cannot chdir to root directory: %s\n", strerror(errno));
-        ::_exit(125);
+        ::_exit(static_cast<int>(wrapper_failed));
     }
     ::execvp(cmd[0], cmd);
     const int err = errno;
     ::dprintf(STDERR_FILENO, "chroot: failed to run command '%s': %s\n", cmd[0], strerror(err));
-    ::_exit(err == ENOENT ? 127 : 126);
+    ::_exit(static_cast<int>(err == ENOENT ? not_found : cannot_invoke));
 }
 
 extern "C" Result lu_pidfd_open(uint32_t pid) noexcept {

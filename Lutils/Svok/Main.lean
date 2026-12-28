@@ -3,7 +3,19 @@ import Lutils.Shared.Common
 
 namespace Lutils
 
-@[extern "lu_service_ok"] private opaque checkSupervisor (path : @& String) : IO UInt32
+@[extern "lu_service_ok"] private opaque checkSupervisor (path : @& String) : IO Bool
+
+private def exitNotRunning : UInt32 := 100
+private def exitTemporaryFailure : UInt32 := 111
+
+private def supervisorStatus : Except IO.Error Bool → UInt32
+  | .ok true => exitOk
+  | .ok false => exitNotRunning
+  | .error _ => exitTemporaryFailure
+
+#guard supervisorStatus (.ok true) == 0
+#guard supervisorStatus (.ok false) == 100
+#guard supervisorStatus (.error (.userError "permission denied")) == 111
 
 def runSvok : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "svok SERVICE" args then return code
@@ -15,12 +27,10 @@ def runSvok : Applet := fun prog args => do
     else System.FilePath.mk ("/var/service/" ++ service)
   unless ← dir.isDir do
     reportError prog s!"cannot access {dir}"
-    return 111
-  try
-    checkSupervisor (dir / "supervise" / "ok").toString
-  catch e =>
-    reportFileError prog service e
-    return 111
+    return exitTemporaryFailure
+  let result ← (checkSupervisor (dir / "supervise" / "ok").toString).toBaseIO
+  if let .error e := result then reportFileError prog service e
+  return supervisorStatus result
 
 abbrev SvokApplet := AppletTag "svok" runSvok
 

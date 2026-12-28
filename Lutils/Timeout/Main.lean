@@ -1,8 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Common
 import Lutils.Shared.Duration
+import Lutils.Shared.ExecStatus
 
 namespace Lutils
+
+private def pollIntervalMs : Nat := 10
+private def timedOutStatus : UInt32 := 124
 
 private def waitUntilTimeout {cfg : IO.Process.StdioConfig} (child : IO.Process.Child cfg)
     (ms : Nat) : IO (Option UInt32) := do
@@ -12,7 +16,7 @@ private def waitUntilTimeout {cfg : IO.Process.StdioConfig} (child : IO.Process.
     if let some code ← child.tryWait then return some code
     let now ← IO.monoMsNow
     if now >= deadline then break
-    IO.sleep (min 10 (deadline - now)).toUInt32
+    IO.sleep (min pollIntervalMs (deadline - now)).toUInt32
   return none
 
 namespace Timeout
@@ -60,7 +64,7 @@ def runTimeout : Applet := fun prog args => do
   match Timeout.parse args with
   | .error message =>
       reportError prog message
-      return 125
+      return ExecStatus.wrapperFailed
   | .ok .help => helpAndExit prog "timeout [--preserve-status] [-k DURATION|--kill-after=DURATION] DURATION COMMAND [ARG]..."
   | .ok .version => versionAndExit prog
   | .ok (.run preserveStatus killAfter ms cmd argv) =>
@@ -69,13 +73,13 @@ def runTimeout : Applet := fun prog args => do
         if let some code ← waitUntilTimeout child ms then return code
         child.kill false
         if let some code ← waitUntilTimeout child killAfter then
-          return if preserveStatus then code else 124
+          return if preserveStatus then code else timedOutStatus
         child.kill true
         return ← child.wait
       catch e =>
         reportFileError prog cmd e
-        if let .noFileOrDirectory .. := e then return 127
-        return 125
+        if let .noFileOrDirectory .. := e then return ExecStatus.notFound
+        return ExecStatus.wrapperFailed
 
 /-- Standalone entry point for `timeout`. -/
 abbrev TimeoutApplet := AppletTag "timeout" runTimeout
