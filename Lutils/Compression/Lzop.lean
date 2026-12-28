@@ -8,19 +8,23 @@ def magic : ByteArray := ⟨#[0x89, 76, 90, 79, 0, 13, 10, 26, 10]⟩
 
 private def malformed := "invalid lzop archive"
 
+private def adlerModulus : Nat := 65521
+private def adlerRadix : Nat := 65536
+
 private def adlerStep (s : Nat × Nat) (byte : UInt8) : Nat × Nat :=
-  let a := (s.1 + byte.toNat) % 65521
-  (a, (s.2 + a) % 65521)
+  let a := (s.1 + byte.toNat) % adlerModulus
+  (a, (s.2 + a) % adlerModulus)
 
 def adler32 (data : ByteArray) : Nat :=
   let (a, b) := foldBytes adlerStep (1, 0) data
-  65536 * b + a
+  adlerRadix * b + a
 
 theorem adler32_fits (data : ByteArray) : adler32 data < 2^32 := by
   have bound := foldBytes_invariant adlerStep (1, 0) data
-    (fun _ s => s.1 < 65521 ∧ s.2 < 65521) (by decide)
+    (fun _ s => s.1 < adlerModulus ∧ s.2 < adlerModulus) (by decide)
     (fun _ _ _ _ => ⟨Nat.mod_lt _ (by decide), Nat.mod_lt _ (by decide)⟩)
-  dsimp [adler32]
+  unfold adlerModulus at bound
+  dsimp [adler32, adlerRadix]
   omega
 
 #guard adler32 ByteArray.empty == 1
@@ -30,6 +34,11 @@ private def readBE (data : ByteArray) (pos count : Nat) : Except String Nat :=
   if pos + count ≤ data.size then
     .ok (foldBytes (fun n b => 256 * n + b.toNat) 0 (data.extract pos (pos + count)))
   else .error malformed
+
+private def wordBytes : Nat := 4
+
+private def push16 (out : ByteArray) (n : Nat) : ByteArray :=
+  (out.push (n >>> 8).toUInt8).push n.toUInt8
 
 private def push32 (out : ByteArray) (n : Nat) : ByteArray :=
   [24, 16, 8, 0].foldl (fun bytes shift => bytes.push (n >>> shift).toUInt8) out
@@ -44,8 +53,37 @@ private def Checksum.compute : Checksum → ByteArray → Nat
 private def check (src : ByteArray) (pos : Nat) (algorithm : Checksum) (data : ByteArray) :
     Except String Nat := do
   let actual := algorithm.compute data
-  unless (← readBE src pos 4) == actual do throw "lzop checksum mismatch"
-  return pos + 4
+  unless (← readBE src pos wordBytes) == actual do throw "lzop checksum mismatch"
+  return pos + wordBytes
+
+private def minVersion : Nat := 0x0900
+private def modernVersion : Nat := 0x0940
+private def maxReaderVersion : Nat := 0x1040
+private def requiredVersionOffset : Nat := 4
+
+private def methodLzo1x1 : Nat := 1
+private def methodLzo1x999 : Nat := 3
+
+-- Offsets after the magic. Modern headers add a required reader version,
+-- a compression level and the high word of the timestamp.
+private structure HeaderLayout where
+  method : Nat
+  flags : Nat
+  nameLength : Nat
+
+private def legacyLayout : HeaderLayout := { method := 4, flags := 5, nameLength := 17 }
+private def modernLayout : HeaderLayout := { method := 6, flags := 8, nameLength := 24 }
+
+namespace Flag
+private def rawAdler : Nat := 0x0001
+private def packedAdler : Nat := 0x0002
+private def extraField : Nat := 0x0040
+private def rawCrc : Nat := 0x0100
+private def packedCrc : Nat := 0x0200
+private def headerCrc : Nat := 0x1000
+private def unsupported : Nat := 0x000fcc00
+private def unix : Nat := 0x03000000
+end Flag
 
 /-- The name and timestamps are metadata only. Never use an archive
 pathname to select a local destination. Support both header layouts. -/
@@ -53,33 +91,37 @@ private def header (src : ByteArray) (start : Nat) : Except String (Nat × Nat) 
   unless src.extract start (start + magic.size) == magic do throw malformed
   let p := start + magic.size
   let version ← readBE src p 2
-  if version < 0x0900 then throw malformed
-  let modern := decide (version ≥ 0x0940)
+  if version < minVersion then throw malformed
+  let modern := decide (version ≥ modernVersion)
+  let layout := if modern then modernLayout else legacyLayout
   if modern then
-    let needed ← readBE src (p + 4) 2
-    unless 0x0900 ≤ needed && needed ≤ 0x1040 do throw "unsupported lzop version"
-  let method ← readBE src (p + if modern then 6 else 4) 1
-  unless 1 ≤ method && method ≤ 3 do throw "unsupported lzop method"
-  let flags ← readBE src (p + if modern then 8 else 5) 4
-  if flags &&& 0xfcc00 != 0 then throw "unsupported lzop flags"
-  let lenPos := p + if modern then 24 else 17
+    let needed ← readBE src (p + requiredVersionOffset) 2
+    unless minVersion ≤ needed && needed ≤ maxReaderVersion do throw "unsupported lzop version"
+  let method ← readBE src (p + layout.method) 1
+  unless methodLzo1x1 ≤ method && method ≤ methodLzo1x999 do throw "unsupported lzop method"
+  let flags ← readBE src (p + layout.flags) wordBytes
+  if flags &&& Flag.unsupported != 0 then throw "unsupported lzop flags"
+  let lenPos := p + layout.nameLength
   let n ← readBE src lenPos 1
   let stop := lenPos + 1 + n
-  let algorithm : Checksum := if flags &&& 0x1000 != 0 then .crc else .adler
+  let algorithm : Checksum := if flags &&& Flag.headerCrc != 0 then .crc else .adler
   let pos ← check src stop algorithm (src.extract p stop)
-  if flags &&& 0x40 == 0 then return (flags, pos)
-  let extra ← readBE src pos 4
-  let next := pos + 4 + extra
+  if flags &&& Flag.extraField == 0 then return (flags, pos)
+  let extra ← readBE src pos wordBytes
+  let next := pos + wordBytes + extra
   if next > src.size then throw malformed
   return (flags, ← check src next algorithm (src.extract pos next))
 
+private def maxBlockBytes : Nat := 64 * 1024 * 1024
+private def maxOutputBytes : Nat := 256 * 1024 * 1024
+
 def validBlock (total raw stored : Nat) : Bool :=
-  0 < stored && stored ≤ raw && raw ≤ 64 * 1024 * 1024 && total + raw ≤ 256 * 1024 * 1024
+  0 < stored && stored ≤ raw && raw ≤ maxBlockBytes && total + raw ≤ maxOutputBytes
 
 theorem validBlock_bounds (total raw stored : Nat) (h : validBlock total raw stored = true) :
     0 < raw ∧ stored ≤ raw ∧ raw ≤ 67108864 ∧ total + raw ≤ 268435456 := by
-  simp [validBlock] at h
-  omega
+  simp only [validBlock, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
+  exact ⟨Nat.lt_of_lt_of_le h.1 h.2.1, h.2⟩
 
 private def checks (flags adlerBit crcBit : Nat) : List Checksum :=
   (if flags &&& adlerBit != 0 then [.adler] else []) ++
@@ -94,13 +136,13 @@ private def verify (algorithms : List Checksum) (src data : ByteArray) (start : 
 block first to avoid feeding corrupted data into the decoder. -/
 private def block (src : ByteArray) (pos flags total raw : Nat) :
     Except String (ByteArray × Nat) := do
-  let stored ← readBE src pos 4
+  let stored ← readBE src pos wordBytes
   unless validBlock total raw stored do throw "invalid or oversized lzop block"
-  let plain := checks flags 1 256
-  let packed := if stored < raw then checks flags 2 512 else []
-  let plainStart := pos + 4
-  let packedStart := plainStart + 4 * plain.length
-  let start := packedStart + 4 * packed.length
+  let plain := checks flags Flag.rawAdler Flag.rawCrc
+  let packed := if stored < raw then checks flags Flag.packedAdler Flag.packedCrc else []
+  let plainStart := pos + wordBytes
+  let packedStart := plainStart + wordBytes * plain.length
+  let start := packedStart + wordBytes * packed.length
   let stop := start + stored
   if stop > src.size then throw malformed
   let chunk := src.extract start stop
@@ -114,18 +156,19 @@ ends a member, so any following input must start with another header. -/
 private def members (src : ByteArray) : Nat → Nat → Nat → ByteArray → Except String ByteArray
   | 0, _, _, _ => .error malformed
   | fuel + 1, flags, pos, out => do
-    match ← readBE src pos 4 with
+    let nextField := pos + wordBytes
+    match ← readBE src pos wordBytes with
     | 0 =>
-      if pos + 4 == src.size then return out
-      let (newFlags, next) ← header src (pos + 4)
+      if nextField == src.size then return out
+      let (newFlags, next) ← header src nextField
       members src fuel newFlags next out
     | raw =>
-      let (data, next) ← block src (pos + 4) flags out.size raw
+      let (data, next) ← block src nextField flags out.size raw
       members src fuel flags next (out ++ data)
 
 def decode (src : ByteArray) : Except String ByteArray := do
   let (flags, start) ← header src 0
-  members src (src.size / 4) flags start ByteArray.empty
+  members src (src.size / wordBytes) flags start ByteArray.empty
 
 private def encodeBlock (out raw : ByteArray) : ByteArray :=
   let compressed := Lzo.encode raw
@@ -133,18 +176,27 @@ private def encodeBlock (out raw : ByteArray) : ByteArray :=
   let sizes := push32 (push32 out raw.size) bytes.size
   push32 sizes (adler32 raw) ++ bytes
 
-/-- Deterministic 1.03 header, method LZO1X-1 with Adler-32 over plaintext.
-Use stored blocks if a match stream would expand the input. -/
+/-- Deterministic 1.03 header with no mode, timestamp or filename. -/
+private def encodedHeader : ByteArray :=
+  let writerVersion := 0x1030
+  let lzoVersion := 0x20a0
+  let level : UInt8 := 5
+  let versions := [writerVersion, lzoVersion, modernVersion].foldl push16 ByteArray.empty
+  let method := (versions.push methodLzo1x1.toUInt8).push level
+  let flags := push32 method (Flag.unix ||| Flag.rawAdler)
+  let fields := ([0, 0, 0].foldl push32 flags).push 0
+  push32 (magic ++ fields) (adler32 fields)
+
+/-- Use stored blocks if a match stream would expand the input. -/
 def encode (data : ByteArray) : ByteArray :=
-  let fields := ByteArray.mk #[0x10, 0x30, 0x20, 0xa0, 0x09, 0x40, 1, 5, 3, 0, 0, 1,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  let initial := push32 (magic ++ fields) (adler32 fields)
-  let width := 256 * 1024
-  let indexes := List.range ((data.size + width - 1) / width)
+  let blockBytes := 256 * 1024
+  let indexes := List.range ((data.size + blockBytes - 1) / blockBytes)
   let out := indexes.foldl (fun acc i =>
-    encodeBlock acc (data.extract (i * width) ((i + 1) * width))) initial
+    encodeBlock acc (data.extract (i * blockBytes) ((i + 1) * blockBytes))) encodedHeader
   push32 out 0
 
+#guard encodedHeader.extract 9 34 == ⟨#[0x10, 0x30, 0x20, 0xa0, 0x09, 0x40, 1, 5, 3, 0, 0, 1,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩
 #guard (decode (encode ByteArray.empty)).toOption == some ByteArray.empty
 #guard
   let bytes := "123456789123456789123456789".toUTF8

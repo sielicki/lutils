@@ -20,56 +20,68 @@ private def extend (src : ByteArray) : Nat → Nat → Parser Nat
   | 0, _ => fun _ => none
   | fuel + 1, acc => do
     let b ← byte src
-    if b = 0 then extend src fuel (acc + 255) else pure (acc + b)
+    if b = 0 then extend src fuel (acc + extensionStep) else pure (acc + b)
 
-private def lengthField (src : ByteArray) (value mask : Nat) : Parser Nat := fun p =>
-  if value = 0 then extend src (src.size - p) mask p else some (value, p)
+private def lengthField (src : ByteArray) (op radix : Nat) : Parser Nat := fun p =>
+  let value := op % radix
+  if value = 0 then extend src (src.size - p) (radix - 1) p else some (value, p)
 
 private def copyWithTail (src : ByteArray) (ref : Match) (tail : Nat) : Parser Instruction :=
   Instruction.copy ref <$> takeBytes src tail
 
+-- The opcode supplies two or three distance bits above the tail field.
+private def shortDistanceRadix : Nat := 4
+private def nearDistanceRadix : Nat := 8
+private def maxNearDistance : Nat := 256 * nearDistanceRadix
+
 /-- The same two-byte form represents a near pair or a distant triple. -/
 private def shortMatch (src : ByteArray) (op : Nat) (far : Bool) : Parser Instruction := do
-  let offset := 4 * (← byte src) + op / 4
-  let ref : Match := if far then ⟨offset + 2049, 3⟩ else ⟨offset + 1, 2⟩
-  copyWithTail src ref (op % 4)
+  let offset := shortDistanceRadix * (← byte src) + op / tailRadix
+  let ref : Match := if far then ⟨maxNearDistance + offset + 1, 3⟩ else ⟨offset + 1, 2⟩
+  copyWithTail src ref (op % tailRadix)
 
 private def nearMatch (src : ByteArray) (op : Nat) : Parser Instruction := do
-  let distance := 8 * (← byte src) + op / 4 % 8 + 1
-  copyWithTail src ⟨distance, op / 32 + 1⟩ (op % 4)
+  let fields := op / tailRadix
+  let distance := nearDistanceRadix * (← byte src) + fields % nearDistanceRadix + 1
+  copyWithTail src ⟨distance, fields / nearDistanceRadix + 1⟩ (op % tailRadix)
 
 private def offsetWord (src : ByteArray) : Parser Nat := do
   let lo ← byte src
   return lo + 256 * (← byte src)
 
 private def medium (src : ByteArray) (op : Nat) : Parser Instruction := do
-  let len ← lengthField src (op % 32) 31
+  let len ← lengthField src op mediumTag
   let offset ← offsetWord src
-  copyWithTail src (mediumMatch len offset) (offset % 4)
+  copyWithTail src (mediumMatch len offset) (offset % tailRadix)
 
+/-- In the distant form bit 3 selects the upper distance range, leaving
+the low three bits for length. The first distance is reserved for EOF. -/
 private def distant (src : ByteArray) (op : Nat) : Parser Instruction := do
-  let len ← lengthField src (op % 8) 7
+  let highDistanceBit := 0x08
+  let len ← lengthField src op highDistanceBit
   let offset ← offsetWord src
-  if op < 24 && offset / 4 == 0 then
+  let base := if op &&& highDistanceBit == 0 then maxMediumDistance else 2 * maxMediumDistance
+  let distance := base + offset / tailRadix
+  if distance == maxMediumDistance then
     guard (len == 1 && offset == 0)
     return .stop
-  let base := if op < 24 then 16384 else 32768
-  copyWithTail src ⟨base + offset / 4, len + 2⟩ (offset % 4)
+  copyWithTail src ⟨distance, len + matchBias⟩ (offset % tailRadix)
 
 private def lowOpcode (src : ByteArray) (ctx : Context) (op : Nat) : Parser Instruction :=
   match ctx with
   | .initial | .noLiterals => do
-    let n ← lengthField src op 15
-    Instruction.literals <$> takeBytes src (n + 3)
+    let n ← lengthField src op distantTag
+    Instruction.literals <$> takeBytes src (n + literalBias)
   | .shortRun => shortMatch src op false
   | .longRun => shortMatch src op true
 
 def parseInstruction (src : ByteArray) (ctx : Context) : StateT Nat Option Instruction := do
   let op ← byte src
-  if ctx == .initial && op > 17 then Instruction.literals <$> takeBytes src (op - 17)
-  else if op < 16 then lowOpcode src ctx op
-  else if op < 32 then distant src op
-  else if op < 64 then medium src op
+  if ctx == .initial && op > initialLiteralBias then
+    Instruction.literals <$> takeBytes src (op - initialLiteralBias)
+  else if op < distantTag then lowOpcode src ctx op
+  else if op < mediumTag then distant src op
+  else if op < nearTag then medium src op
   else nearMatch src op
 
 /-- Consume instructions one at a time without constructing a list or

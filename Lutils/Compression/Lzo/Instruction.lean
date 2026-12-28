@@ -3,12 +3,31 @@ import Lutils.Compression.History
 
 namespace Lutils.Compression.Lzo
 
+-- LZO1X opcode boundaries. At the start of a block, opcodes above
+-- initialLiteralBias instead give the number of leading literals.
+def distantTag : Nat := 0x10
+def mediumTag : Nat := 0x20
+def nearTag : Nat := 0x40
+def initialLiteralBias : Nat := 17
+
+-- Run lengths exclude a fixed prefix. Zero in a length field starts
+-- an extension, where each further zero contributes the maximum byte value.
+def literalBias : Nat := 3
+def matchBias : Nat := 2
+def extensionStep : Nat := 255
+
+/-- Two low bits of a copy encode the number of trailing literals. -/
+def tailRadix : Nat := 4
+
+/-- A medium copy uses the other fourteen bits for distance minus one. -/
+def maxMediumDistance : Nat := 16384
+
 structure Match where
   distance : Nat
   count : Nat
   deriving BEq
 
-def mediumMatch (len offset : Nat) : Match := ⟨offset / 4 + 1, len + 2⟩
+def mediumMatch (len offset : Nat) : Match := ⟨offset / tailRadix + 1, len + matchBias⟩
 
 /-- The four contexts in which the low opcodes have distinct meanings.
 Only the distinction between zero, one to three, and four or more
@@ -18,10 +37,10 @@ inductive Context where
   deriving BEq
 
 def contextAfter (n : Nat) : Context :=
-  if n = 0 then .noLiterals else if n < 4 then .shortRun else .longRun
+  if n = 0 then .noLiterals else if n < tailRadix then .shortRun else .longRun
 
 theorem short_context (n : Nat) : contextAfter n = .shortRun ↔ 1 ≤ n ∧ n ≤ 3 := by
-  unfold contextAfter
+  unfold contextAfter tailRadix
   split
   · simp_all
   · split <;> simp <;> omega
