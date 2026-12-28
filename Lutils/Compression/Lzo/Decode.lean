@@ -26,33 +26,44 @@ private def lengthField (src : ByteArray) (op radix : Nat) : Parser Nat := fun p
   let value := op % radix
   if value = 0 then extend src (src.size - p) (radix - 1) p else some (value, p)
 
-private def copyWithTail (src : ByteArray) (ref : Match) (tail : Nat) : Parser Instruction :=
-  Instruction.copy ref <$> takeBytes src tail
+private def copyWithTail (src : ByteArray) (ref : Match) (packed : Nat) : Parser Instruction :=
+  Instruction.copy ref <$> takeBytes src (trailingCount packed)
 
 -- The opcode supplies two or three distance bits above the tail field.
 private def shortDistanceRadix : Nat := 4
 private def nearDistanceRadix : Nat := 8
-private def maxNearDistance : Nat := 256 * nearDistanceRadix
+private def maxNearDistance : Nat := UInt8.size * nearDistanceRadix
+
+/-- The next byte supplies the high bits of a zero-based offset. Adding one
+converts it to a backward distance within the selected window. -/
+private def distanceFromParts (radix high low : Nat) : Nat := radix * high + low + 1
 
 /-- The same two-byte form represents a near pair or a distant triple. -/
 private def shortMatch (src : ByteArray) (op : Nat) (far : Bool) : Parser Instruction := do
-  let offset := shortDistanceRadix * (← byte src) + op / tailRadix
-  let ref : Match := if far then ⟨maxNearDistance + offset + 1, 3⟩ else ⟨offset + 1, 2⟩
-  copyWithTail src ref (op % tailRadix)
+  let distance := distanceFromParts shortDistanceRadix (← byte src) (aboveTail op)
+  let ref : Match := if far then ⟨maxNearDistance + distance, 3⟩ else ⟨distance, 2⟩
+  copyWithTail src ref op
+
+/-- A near opcode packs length minus one above the distance fragment. -/
+private def nearCopy (op high : Nat) : Match :=
+  let fields := aboveTail op
+  let distance := distanceFromParts nearDistanceRadix high (fields % nearDistanceRadix)
+  ⟨distance, fields / nearDistanceRadix + 1⟩
+
+#guard nearCopy 0x40 0 == ⟨1, 3⟩ && nearCopy 0xff 255 == ⟨2048, 8⟩
+#guard nearCopy 0x5c 1 == nearCopy 0x5f 1 && trailingCount 0x5f == 3
 
 private def nearMatch (src : ByteArray) (op : Nat) : Parser Instruction := do
-  let fields := op / tailRadix
-  let distance := nearDistanceRadix * (← byte src) + fields % nearDistanceRadix + 1
-  copyWithTail src ⟨distance, fields / nearDistanceRadix + 1⟩ (op % tailRadix)
+  copyWithTail src (nearCopy op (← byte src)) op
 
 private def offsetWord (src : ByteArray) : Parser Nat := do
   let lo ← byte src
-  return lo + 256 * (← byte src)
+  return lo + UInt8.size * (← byte src)
 
 private def medium (src : ByteArray) (op : Nat) : Parser Instruction := do
   let len ← lengthField src op mediumTag
   let offset ← offsetWord src
-  copyWithTail src (mediumMatch len offset) (offset % tailRadix)
+  copyWithTail src (mediumMatch len offset) offset
 
 /-- In the distant form bit 3 selects the upper distance range, leaving
 the low three bits for length. The first distance is reserved for EOF. -/
@@ -61,11 +72,11 @@ private def distant (src : ByteArray) (op : Nat) : Parser Instruction := do
   let len ← lengthField src op highDistanceBit
   let offset ← offsetWord src
   let base := if op &&& highDistanceBit == 0 then maxMediumDistance else 2 * maxMediumDistance
-  let distance := base + offset / tailRadix
+  let distance := base + aboveTail offset
   if distance == maxMediumDistance then
     guard (len == 1 && offset == 0)
     return .stop
-  copyWithTail src ⟨distance, len + matchBias⟩ (offset % tailRadix)
+  copyWithTail src ⟨distance, len + matchBias⟩ offset
 
 private def lowOpcode (src : ByteArray) (ctx : Context) (op : Nat) : Parser Instruction :=
   match ctx with

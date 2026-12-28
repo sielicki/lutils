@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Compression.Lzo
 import Lutils.Shared.LegacySum
+import Lutils.Shared.RoundUp
 
 namespace Lutils.Compression.Lzop
 
@@ -187,10 +188,22 @@ private def encodedHeader : ByteArray :=
   let fields := ([0, 0, 0].foldl push32 flags).push 0
   push32 (magic ++ fields) (adler32 fields)
 
+private def blockBytes : Nat := 256 * 1024
+
+/-- Include a final partial block. A zero-length block would terminate the member. -/
+def blockCount (size : Nat) : Nat := ceilDiv size blockBytes
+
+theorem block_index_valid (size index : Nat) :
+    index < blockCount size ↔ index * 262144 < size := by
+  have covered : blockCount size ≤ index ↔ size ≤ index * blockBytes :=
+    Nat.lt_succ_iff.symm.trans (ceilDiv_lt_succ_iff size index (d := blockBytes) (by decide))
+  exact Nat.not_le.symm.trans ((not_congr covered).trans Nat.not_le)
+
+#guard [0, 1, 262144, 262145].map blockCount == [0, 1, 1, 2]
+
 /-- Use stored blocks if a match stream would expand the input. -/
 def encode (data : ByteArray) : ByteArray :=
-  let blockBytes := 256 * 1024
-  let indexes := List.range ((data.size + blockBytes - 1) / blockBytes)
+  let indexes := List.range (blockCount data.size)
   let out := indexes.foldl (fun acc i =>
     encodeBlock acc (data.extract (i * blockBytes) ((i + 1) * blockBytes))) encodedHeader
   push32 out 0
