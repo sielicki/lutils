@@ -109,7 +109,7 @@ private def Writer.symbol (w : Writer) (n : Nat) : Writer :=
   else if n < firstEightBitLength then w.code (n - endOfBlock) 7
   else w.code (0b11000000 + (n - firstEightBitLength)) 8
 
-private structure Slot where
+structure Slot where
   index : Nat
   extra : Nat
   offset : Nat
@@ -128,11 +128,54 @@ private theorem slot_roundtrip (width value : Nat) :
   dsimp only [slot]
   rw [Nat.add_sub_cancel, Nat.mod_add_div]
 
+/-- Once the direct groups are exhausted, the leading bit of the value
+accounts for exactly one group after division by the symbol span. -/
+private theorem slot_extraBits (width value : Nat) :
+    (slot width value).index / 2 ^ width - 1 = (slot width value).extra := by
+  dsimp only [slot]
+  rw [Nat.add_mul_div_left _ _ (Nat.two_pow_pos width), Nat.div_div_eq_div_mul, ← Nat.pow_add]
+  have upper : value / 2 ^ (value.log2 - width + width) < 2 := by
+    rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), Nat.mul_comm, ← Nat.pow_succ]
+    exact Nat.lt_of_lt_of_le Nat.lt_log2_self (Nat.pow_le_pow_right (by decide) (by omega))
+  by_cases direct : value.log2 ≤ width
+  · omega
+  have nonzero : value ≠ 0 := by
+    intro h
+    rw [h, Nat.log2_zero] at direct
+    exact direct (Nat.zero_le _)
+  have lower : 1 ≤ value / 2 ^ (value.log2 - width + width) := by
+    rw [Nat.le_div_iff_mul_le (Nat.two_pow_pos _), Nat.one_mul,
+      Nat.sub_add_cancel (by omega : width ≤ value.log2)]
+    exact Nat.log2_self_le nonzero
+  omega
+
+/-- A grouped match is encoded relative to its smallest value. Length 258
+uses a dedicated symbol and bypasses this layout. -/
+def matchSlot (codes : MatchCodes) (n : Nat) : Slot :=
+  slot codes.groupBits (n - codes.minimum)
+
+/-- The decoder needs only the symbol index to recover the correct bit
+count. Adding the transmitted offset to its base recovers the input. -/
+theorem matchSlot_exact (codes : MatchCodes) (n : Nat) (h : codes.minimum ≤ n) :
+    let s := matchSlot codes n
+    codes.extraBits s.index = s.extra ∧ codes.base s.index + s.offset = n := by
+  let s := matchSlot codes n
+  have width : codes.extraBits s.index = s.extra :=
+    slot_extraBits codes.groupBits (n - codes.minimum)
+  refine ⟨width, ?_⟩
+  change codes.base s.index + s.offset = n
+  dsimp only [MatchCodes.base]
+  rw [width, Nat.shiftLeft_eq]
+  have recover : s.offset + 2 ^ s.extra * (s.index - codes.groupSize * s.extra) =
+      n - codes.minimum := slot_roundtrip codes.groupBits (n - codes.minimum)
+  rw [Nat.mul_comm _ (2 ^ s.extra), Nat.add_assoc, Nat.add_comm _ s.offset, recover,
+    Nat.add_sub_of_le h]
+
 private def Writer.reference (w : Writer) (length distance : Nat) : Writer :=
   let w := if length == maxMatchLength then w.symbol maxLengthCode else
-    let s := slot 2 (length - minMatchLength)
+    let s := matchSlot lengthCodes length
     (w.symbol (firstLengthCode + s.index)).bits s.offset s.extra
-  let d := slot 1 (distance - 1)
+  let d := matchSlot distanceCodes distance
   (w.code d.index fixedDistanceBits).bits d.offset d.extra
 
 private def matchLength (data : ByteArray) (prev pos : Nat) (earlier : prev < pos) : Nat := Id.run do
