@@ -5,6 +5,7 @@ Choose at least one stream. MODE is 0 for unbuffered, L for line-buffered
 output or error, or a byte count with an optional size suffix (K, KB, KiB,
 etc.). A suffix alone means one unit. Requires Linux and the bundled stream hook.
 -/
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Common
 import Lutils.Shared.ExecStatus
 
@@ -46,16 +47,19 @@ def Error.message : Error → String
   | .noMode => "you must specify a buffering mode option"
   | .missingOperand => "missing operand"
 
+private def sizePrefixes := "KMGTPEZYRQ".toList
+
+-- A bare prefix uses binary units, as does an explicit IEC suffix.
+private def unitRadix : List Char → Option Nat
+  | [] | ['i', 'B'] => some ByteUnits.binaryStep
+  | ['B'] | ['D'] => some ByteUnits.decimalStep
+  | _ => none
+
 private def bufferMultiplier (unit : List Char) : Option Nat := do
   let letter :: ending := unit | return 1
-  let units := "KMGTPEZYRQ".toList
-  let index := units.idxOf (if letter == 'k' then 'K' else letter)
-  if index == units.length then none
-  let base ← match ending with
-    | [] | ['i', 'B'] => some 1024
-    | ['B'] | ['D'] => some 1000
-    | _ => none
-  return base ^ (index + 1)
+  let index := sizePrefixes.idxOf (if letter == 'k' then 'K' else letter)
+  guard (index < sizePrefixes.length)
+  return (← unitRadix ending) ^ (index + 1)
 
 def checkedSize (bytes : Nat) : Option Size :=
   if h : bytes < UInt64.size then some ⟨bytes, h⟩ else none
@@ -112,7 +116,8 @@ def parse (args : List String) (m : Modes := {}) : Except Error Command :=
     if arg == short || arg == long then
       let value :: tail := rest | throw (Error.missingValue arg)
       return ← parse tail (← setMode m stream value)
-    let value := (arg.drop (if arg.startsWith short then 2 else long.length + 1)).copy
+    let optionLength := if arg.startsWith short then short.length else long.length + 1
+    let value := (arg.drop optionLength).copy
     parse rest (← setMode m stream value)
 
 theorem parse_separator (m : Modes) (h : m.configured = true) (cmd : String) (args : List String) :
@@ -120,6 +125,8 @@ theorem parse_separator (m : Modes) (h : m.configured = true) (cmd : String) (ar
   change finish m (cmd :: args) = _
   simp [finish, h]
 
+#guard ["K", "kiB", "KB", "kD", "2MiB", "2MB"].map (fun s => (parseBufferSize s).map Fin.val) ==
+  [some 1024, some 1024, some 1000, some 1000, some 2097152, some 2000000]
 #guard (parseBufferSize "18446744073709551615").map Fin.val == some 18446744073709551615
 #guard (parseBufferSize "16EiB").isNone
 #guard (parseBufferSize "0QB").map Fin.val == some 0

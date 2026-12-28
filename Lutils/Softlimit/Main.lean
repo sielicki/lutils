@@ -19,11 +19,15 @@ private structure SoftlimitCommand where
   limits : SoftLimits
   deriving DecidableEq
 
+-- The command accepts nonnegative signed limits even though the native
+-- interface carries the checked value in a UInt32.
+private def maxSoftLimit : Nat := Int32.maxValue.toInt.toNat
+
 def parseSoftlimitValue (raw : String) : Except String UInt32 :=
   match raw.toNat? with
   | none => .error s!"invalid limit: {raw}"
   | some n =>
-    if n ≤ 2147483647 then .ok n.toUInt32
+    if n ≤ maxSoftLimit then .ok n.toUInt32
     else .error s!"limit out of range: {raw}"
 
 /-- The native cap equals the requested decimal value, including zero, without wraparound. -/
@@ -33,6 +37,7 @@ theorem parseSoftlimitValue_iff (raw : String) (cap : UInt32) :
   cases raw.toNat? with
   | none => simp
   | some n =>
+    simp only [show maxSoftLimit = 2147483647 by rfl]
     by_cases h : n ≤ 2147483647
     · have fits : n.toUInt32.toNat = n := Nat.mod_eq_of_lt (show n < 2 ^ 32 by omega)
       simp only [ite_eq_left h, Except.ok.injEq, ← UInt32.toNat_inj, fits, Option.some.injEq]
@@ -57,8 +62,9 @@ private def parseSoftlimit (args : List String) (limits : SoftLimits := {}) :
     if !flag.startsWith "-" then return ⟨flag, tail, limits⟩
     let key := (flag.take 2).copy
     let some update := limitUpdate? limits key | throw s!"unsupported option: {flag}"
-    if flag.length > 2 then
-      return ← parseSoftlimit tail (update (← parseSoftlimitValue (flag.drop 2).copy))
+    let suffix := flag.drop key.length
+    unless suffix.isEmpty do
+      return ← parseSoftlimit tail (update (← parseSoftlimitValue suffix.copy))
     let raw :: rest := tail | throw s!"missing limit for {key}"
     parseSoftlimit rest (update (← parseSoftlimitValue raw))
 
@@ -66,6 +72,7 @@ private def parseSoftlimit (args : List String) (limits : SoftLimits := {}) :
   .ok ⟨"-cmd", ["-t", "bad"], { core := some 0, openFiles := some 64 }⟩
 #guard parseSoftlimit ["-f", "2147483647", "-t30", "cmd", "-o2"] =
   .ok ⟨"cmd", ["-o2"], { fileSize := some 2147483647, cpu := some 30 }⟩
+#guard parseSoftlimitValue "2147483648" = .error "limit out of range: 2147483648"
 #guard parseSoftlimit ["-o4294967296", "cmd"] = .error "limit out of range: 4294967296"
 #guard parseSoftlimit ["-f", "-1", "cmd"] = .error "invalid limit: -1"
 #guard parseSoftlimit ["-t"] = .error "missing limit for -t"
