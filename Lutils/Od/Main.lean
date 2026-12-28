@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- od utility implementation. -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.Cli
 import Lutils.Shared.Dump
 import Lutils.Shared.HeadTail
@@ -109,17 +110,19 @@ def parse (args : List String) : Except String Options := do
 private def octalByteDigits : Nat := 3
 
 private def character (b : UInt8) : String :=
-  match b with
-  | 0 => "\\0"
-  | 7 => "\\a"
-  | 8 => "\\b"
-  | 9 => "\\t"
-  | 10 => "\\n"
-  | 11 => "\\v"
-  | 12 => "\\f"
-  | 13 => "\\r"
-  | _ => if 32 ≤ b && b < 127 then String.singleton (Char.ofNat b.toNat)
-         else Dump.digits .octal octalByteDigits b.toNat
+  if Ascii.isPrintable b then String.singleton (Char.ofNat b.toNat)
+  else match Ascii.Control.ofByte? b with
+    | some .nul => "\\0"
+    | some .bel => "\\a"
+    | some .bs => "\\b"
+    | some .ht => "\\t"
+    | some .lf => "\\n"
+    | some .vt => "\\v"
+    | some .ff => "\\f"
+    | some .cr => "\\r"
+    | _ => Dump.digits .octal octalByteDigits b.toNat
+
+#guard [0, 1, 10, 32, 126, 127, 255].map character == ["\\0", "001", "\\n", " ", "~", "177", "377"]
 
 /-- Zero-fill a short final unit before interpreting the byte order. -/
 private def unsigned (row : ByteArray) (start size : Nat) (big : Bool) : Nat := Id.run do
