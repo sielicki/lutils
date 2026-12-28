@@ -10,6 +10,7 @@ inductive Kind where
   | reference | index | commitStart | orphan | auth | signature
   deriving BEq, Repr
 
+/-- On-flash node tags. Simple keys also use the first four tags. -/
 def Kind.code : Kind → Nat
   | .inode => 0
   | .data => 1
@@ -35,26 +36,95 @@ def Kind.ofCode (n : Nat) : Result Kind :=
 theorem Kind.ofCode_code (k : Kind) : Kind.ofCode k.code = .ok k := by
   cases k <;> rfl
 
+def headerSize := 24
+def magic := 0x06101831
+private def lastGroupTag := 2
+private def crcSeed : UInt32 := 0xffffffff
+
+-- Offsets follow the common header in wire order, starting with the magic.
+private def crcOffset := Width.u32.bytes
+private def sequenceOffset := crcOffset + Width.u32.bytes
+private def lengthOffset := sequenceOffset + Width.u64.bytes
+private def kindOffset := lengthOffset + Width.u32.bytes
+private def groupOffset := kindOffset + Width.u8.bytes
+private def reservedOffset := groupOffset + Width.u8.bytes
+private def reservedBytes := headerSize - reservedOffset
+
+namespace Layout
+
+def nodeAlignment := 8
+def maxBlockBytes := 4096
+def maxNameBytes := 255
+def maxCompressionCode := 3
+def maxDigestBytes := 64
+def maxBranchCount := 0xffff
+
+/-- A simple key has two words. Leaves reserve a wider slot for the key. -/
+def simpleKeyBytes := 2 * Width.u32.bytes
+def leafKeyBytes := 16
+
+/-- An address holds an eraseblock number and offset. A target adds the node length. -/
+def addressBytes := 2 * Width.u32.bytes
+def targetBytes := addressBytes + Width.u32.bytes
+
+/-- An index stores a branch count and tree level after the common header. -/
+def indexHeaderBytes := headerSize + 2 * Width.u16.bytes
+
+/-- Each index branch stores a target, a simple key and an optional digest. -/
+def branchBytes (digestSize : Nat) : Nat :=
+  targetBytes + simpleKeyBytes + digestSize
+
+/-- Full index length before alignment, with a uniform digest size across branches. -/
+def indexBytes (count digestSize : Nat) : Nat :=
+  indexHeaderBytes + count * branchBytes digestSize
+
+/-- Fixed bytes in each frame, including the common header. Directory and
+attribute entries always store a trailing NUL after the variable-length name. -/
+def fixedSize : Kind → Nat
+  | .inode => headerSize + 136
+  | .data => headerSize + 24
+  | .dent | .xent => headerSize + 32 + 1
+  | .truncation => headerSize + 32
+  | .padding => headerSize + Width.u32.bytes
+  | .superblock => 4096
+  | .master => 512
+  | .reference => headerSize + 40
+  | .index => indexHeaderBytes
+  | .commitStart | .orphan => headerSize + Width.u64.bytes
+  | .auth => headerSize
+  | .signature => headerSize + 40
+
+end Layout
+
+open Layout
+
 /-- Full lengths before alignment. The minimums include a nonempty name, data
 block, digest or signature where appropriate. An index has at least one branch. -/
 def Kind.validLength (kind : Kind) (n : Nat) : Bool :=
+  let fixed := fixedSize kind
   match kind with
-  | .inode => 160 ≤ n && n ≤ 4256
-  | .data => 48 < n && n ≤ 4144
-  | .dent | .xent => 58 ≤ n && n ≤ 312
-  | .truncation => n == 56
-  | .padding => n == 28
-  | .superblock => n == 4096
-  | .master => n == 512
-  | .reference => n == 64
-  | .index => 48 ≤ n && n ≤ 28 + 65535 * 84
-  | .commitStart => n == 32
-  | .orphan => 40 ≤ n && n % 8 == 0
-  | .auth => 24 < n && n ≤ 88
-  | .signature => 64 < n
+  | .inode => fixed ≤ n && n ≤ fixed + maxBlockBytes
+  | .data => fixed < n && n ≤ fixed + maxBlockBytes
+  | .dent | .xent => fixed < n && n ≤ fixed + maxNameBytes
+  | .index => indexBytes 1 0 ≤ n && n ≤ indexBytes maxBranchCount maxDigestBytes
+  | .orphan => fixed < n && (n - fixed) % Width.u64.bytes == 0
+  | .auth => fixed < n && n ≤ fixed + maxDigestBytes
+  | .signature => fixed < n
+  | .truncation | .padding | .superblock | .master | .reference | .commitStart => n == fixed
 
-def headerSize := 24
-def magic := 0x06101831
+-- Check both ends against literal frame sizes, independently of the layout formulas.
+private def checkLengthBounds (kind : Kind) (lo hi : Nat) : Bool :=
+  !kind.validLength (lo - 1) && kind.validLength lo &&
+    kind.validLength hi && !kind.validLength (hi + 1)
+
+#guard checkLengthBounds .inode 160 4256
+#guard checkLengthBounds .data 49 4144
+#guard checkLengthBounds .dent 58 312
+#guard checkLengthBounds .xent 58 312
+#guard checkLengthBounds .index 48 5504968
+#guard checkLengthBounds .auth 25 88
+#guard !Kind.orphan.validLength 32 && Kind.orphan.validLength 40 && !Kind.orphan.validLength 41
+#guard !Kind.signature.validLength 64 && Kind.signature.validLength 65
 
 structure Header where
   crc : Nat
@@ -66,32 +136,33 @@ structure Header where
 
 /-- Inspect the common header only. CRC validation requires the whole frame. -/
 def Header.readAt (input : ByteArray) (pos : Nat) : Result Header := do
-  if pos % 8 != 0 then throw .alignment
+  if pos % nodeAlignment != 0 then throw .alignment
   if pos + headerSize > input.size then throw .truncated
   if (← readLE input pos .u32) != magic then throw .magic
-  let kind ← Kind.ofCode (← readLE input (pos + 20) .u8)
-  let group ← readLE input (pos + 21) .u8
-  if group > 2 then throw .group
-  reserved input (pos + 22) 2
-  let length ← readLE input (pos + 16) .u32
+  let kind ← Kind.ofCode (← readLE input (pos + kindOffset) .u8)
+  let group ← readLE input (pos + groupOffset) .u8
+  if group > lastGroupTag then throw .group
+  reserved input (pos + reservedOffset) reservedBytes
+  let length ← readLE input (pos + lengthOffset) .u32
   unless kind.validLength length do throw .length
-  return ⟨← readLE input (pos + 4) .u32, ← readLE input (pos + 8) .u64, length, kind, group⟩
+  return ⟨← readLE input (pos + crcOffset) .u32, ← readLE input (pos + sequenceOffset) .u64,
+    length, kind, group⟩
 
 /-- Linux seeds the reflected CRC with all ones and omits the final complement. -/
-def crc32 (bytes : ByteArray) : Nat := (LegacySum.crc32bUpdate 0xffffffff bytes).toNat
+def crc32 (bytes : ByteArray) : Nat := (LegacySum.crc32bUpdate crcSeed bytes).toNat
 
 structure Frame where
   header : Header
   body : ByteArray
 
-/-- Read at an aligned offset in one logical eraseblock. Neither magic and CRC
-nor the gap before the next node participate in the CRC. -/
+/-- Read at an aligned offset in one logical eraseblock. CRC coverage runs
+from the sequence number through the end of the declared frame. -/
 def Frame.readAt (input : ByteArray) (pos : Nat) : Result Frame :=
   match Header.readAt input pos with
   | .error err => .error err
   | .ok h =>
     if headerSize ≤ h.length ∧ pos + h.length ≤ input.size then
-      if crc32 (input.extract (pos + 8) (pos + h.length)) = h.crc then
+      if crc32 (input.extract (pos + sequenceOffset) (pos + h.length)) = h.crc then
         .ok ⟨h, input.extract (pos + headerSize) (pos + h.length)⟩
       else .error .checksum
     else .error .truncated
@@ -120,11 +191,11 @@ theorem Frame.readAt_valid {input : ByteArray} {pos : Nat} {f : Frame}
 /-- Encode one raw frame. Only the payload codec interprets the body. -/
 def Frame.encode (kind : Kind) (sequence group : Nat) (body : ByteArray) :
     Result ByteArray := do
-  if group > 2 then throw .group
+  if group > lastGroupTag then throw .group
   let length := headerSize + body.size
   unless kind.validLength length do throw .length
   let covered ← fields [writeLE .u64 sequence, writeLE .u32 length, writeLE .u8 kind.code,
-    writeLE .u8 group, .ok (zeros 2), .ok body]
+    writeLE .u8 group, .ok (zeros reservedBytes), .ok body]
   fields [writeLE .u32 magic, writeLE .u32 (crc32 covered), .ok covered]
 
 #guard crc32 "123456789".toUTF8 == 0x340bc6d9

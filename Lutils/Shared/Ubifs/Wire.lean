@@ -36,27 +36,30 @@ theorem slice_bounds {input output : ByteArray} {pos count : Nat}
     omega
   · contradiction
 
+private def unsignedLimit (byteCount : Nat) : Nat := UInt8.size ^ byteCount
+
 private def value : List UInt8 → Nat
   | [] => 0
-  | b :: rest => b.toNat + 256 * value rest
+  | b :: rest => b.toNat + UInt8.size * value rest
 
 private def digits : Nat → Nat → List UInt8
   | 0, _ => []
-  | w + 1, n => n.toUInt8 :: digits w (n / 256)
+  | w + 1, n => n.toUInt8 :: digits w (n / UInt8.size)
 
 def readLE (input : ByteArray) (pos : Nat) (w : Width) : Result Nat := do
   let bytes ← slice input pos w.bytes
   return value bytes.data.toList
 
 def writeLE (w : Width) (n : Nat) : Result ByteArray :=
-  if n < 256 ^ w.bytes then .ok ⟨(digits w.bytes n).toArray⟩ else .error .overflow
+  if n < unsignedLimit w.bytes then .ok ⟨(digits w.bytes n).toArray⟩ else .error .overflow
 
 private theorem digits_size (w n : Nat) : (digits w n).length = w := by
   induction w generalizing n with
   | zero => rfl
   | succ w ih => simp [digits, ih]
 
-private theorem value_digits (w n : Nat) (fits : n < 256 ^ w) : value (digits w n) = n := by
+private theorem value_digits (w n : Nat) (fits : n < unsignedLimit w) : value (digits w n) = n := by
+  unfold unsignedLimit at fits
   induction w generalizing n with
   | zero =>
     change n < 1 at fits
@@ -64,11 +67,11 @@ private theorem value_digits (w n : Nat) (fits : n < 256 ^ w) : value (digits w 
     omega
   | succ w ih =>
     rw [Nat.pow_succ] at fits
-    rw [digits, value, ih _ ((Nat.div_lt_iff_lt_mul (by decide : 0 < 256)).mpr fits)]
-    exact Nat.mod_add_div n 256
+    rw [digits, value, ih _ ((Nat.div_lt_iff_lt_mul (by decide : 0 < UInt8.size)).mpr fits)]
+    exact Nat.mod_add_div n UInt8.size
 
 /-- All four widths preserve the full unsigned range, including high-bit values. -/
-theorem read_write (w : Width) (n : Nat) (fits : n < 256 ^ w.bytes) :
+theorem read_write (w : Width) (n : Nat) (fits : n < UInt8.size ^ w.bytes) :
     ∃ bytes, writeLE w n = .ok bytes ∧ bytes.size = w.bytes ∧
       readLE bytes 0 w = .ok n := by
   let b := ByteArray.mk (digits w.bytes n).toArray
