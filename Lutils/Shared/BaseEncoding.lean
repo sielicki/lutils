@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Alphabet
 import Lutils.Shared.Common
+import Lutils.Shared.RoundUp
 
 namespace Lutils.BaseEncoding
 
@@ -16,16 +17,21 @@ def Codec.width : Codec → Nat
   | .base16 => 4
   | .base2msbf | .base2lsbf => 1
 
+private abbrev base64BlockBytes := 3
+private abbrev base64BlockDigits := 4
+private abbrev base32BlockBytes := 5
+private abbrev base32BlockDigits := 8
+
 /-- The padded output quantum in digits; one means no padding. -/
 def Codec.quantum : Codec → Nat
-  | .base64 | .base64url => 4
-  | .base32 | .base32hex => 8
+  | .base64 | .base64url => base64BlockDigits
+  | .base32 | .base32hex => base32BlockDigits
   | .base16 | .base2msbf | .base2lsbf => 1
 
 /-- Input bytes in one complete encoding block. -/
 def Codec.inputQuantum : Codec → Nat
-  | .base64 | .base64url => 3
-  | .base32 | .base32hex => 5
+  | .base64 | .base64url => base64BlockBytes
+  | .base32 | .base32hex => base32BlockBytes
   | .base16 | .base2msbf | .base2lsbf => 1
 
 theorem Codec.inputQuantum_pos (codec : Codec) : 0 < codec.inputQuantum := by
@@ -82,6 +88,23 @@ private def reverseBits (byte : UInt8) : UInt8 := Id.run do
 private def paddingByte : UInt8 := '='.toNat.toUInt8
 private def lineFeed : UInt8 := '\n'.toNat.toUInt8
 
+/-- A partial input block occupies a whole padded output block. -/
+private def paddedLength (blockBytes blockDigits bytes : Nat) : Nat :=
+  ceilDiv bytes blockBytes * blockDigits
+
+/-- Digits carrying data in the last block, before adding padding. -/
+private def tailDigits (codec : Codec) (bytes : Nat) : Nat :=
+  ceilDiv (bytes * 8) codec.width
+
+private theorem blockEnd_le {index size blockBytes : Nat} (h : index < size / blockBytes) :
+    index * blockBytes + blockBytes ≤ size := by
+  rw [← Nat.succ_mul]
+  exact Nat.mul_le_of_le_div blockBytes index.succ size h
+
+#guard (List.range 5).map (paddedLength base64BlockBytes base64BlockDigits) == [0, 4, 4, 4, 8]
+#guard (List.range 7).map (paddedLength base32BlockBytes base32BlockDigits) == [0, 8, 8, 8, 8, 8, 16]
+#guard (List.range 6).map (tailDigits .base32) == [0, 2, 4, 5, 7, 8]
+
 /-- Encode an arbitrary byte sequence without line wrapping. -/
 private def encodeBits (codec : Codec) (input : ByteArray) : ByteArray := Id.run do
   let width := codec.width
@@ -130,14 +153,12 @@ theorem pack64_roundtrip (a b c : UInt8) :
   all_goals unpack_byte
 
 private def encode64 (symbols : Alphabet 6) (input : ByteArray) : ByteArray := Id.run do
-  let blocks := (input.size + 2) / 3
-  let mut out := ByteArray.emptyWithCapacity (blocks * 4)
+  let capacity := paddedLength base64BlockBytes base64BlockDigits input.size
+  let mut out := ByteArray.emptyWithCapacity capacity
   let mut index := 0
-  while h : index < input.size / 3 do
-    let i := index * 3
-    have hi : i + 2 < input.size := by
-      have hdiv := Nat.div_mul_le_self input.size 3
-      omega
+  while h : index < input.size / base64BlockBytes do
+    let i := index * base64BlockBytes
+    have hi : i + 2 < input.size := blockEnd_le h
     let a := input[i]'(by omega)
     let b := input[i + 1]'(by omega)
     let c := input[i + 2]'hi
@@ -147,11 +168,10 @@ private def encode64 (symbols : Alphabet 6) (input : ByteArray) : ByteArray := I
     out := putDigit symbols ((word >>> 6).toNat % 64) (Nat.mod_lt _ (by decide)) out
     out := putDigit symbols (word.toNat % 64) (Nat.mod_lt _ (by decide)) out
     index := index + 1
-  let tail := input.size % 3
+  let tail := input.size % base64BlockBytes
   if htail : tail > 0 then
-    let i := input.size / 3 * 3
-    have hsplit : tail + i = input.size := by
-      simpa [tail, i, Nat.mul_comm] using Nat.mod_add_div input.size 3
+    let i := input.size / base64BlockBytes * base64BlockBytes
+    have hsplit : tail + i = input.size := Nat.mod_add_div' input.size base64BlockBytes
     let a := input[i]'(by omega)
     let b := if h : tail = 2 then input[i + 1]'(by omega) else 0
     let word := pack64 a b 0
@@ -180,14 +200,12 @@ theorem pack32_roundtrip (a b c d e : UInt8) :
   all_goals unpack_byte
 
 private def encode32 (symbols : Alphabet 5) (input : ByteArray) : ByteArray := Id.run do
-  let blocks := (input.size + 4) / 5
-  let mut out := ByteArray.emptyWithCapacity (blocks * 8)
+  let capacity := paddedLength base32BlockBytes base32BlockDigits input.size
+  let mut out := ByteArray.emptyWithCapacity capacity
   let mut index := 0
-  while h : index < input.size / 5 do
-    let i := index * 5
-    have hi : i + 4 < input.size := by
-      have hdiv := Nat.div_mul_le_self input.size 5
-      omega
+  while h : index < input.size / base32BlockBytes do
+    let i := index * base32BlockBytes
+    have hi : i + 4 < input.size := blockEnd_le h
     let a := input[i]'(by omega)
     let b := input[i + 1]'(by omega)
     let c := input[i + 2]'(by omega)
@@ -203,21 +221,20 @@ private def encode32 (symbols : Alphabet 5) (input : ByteArray) : ByteArray := I
     out := putDigit symbols ((word >>> 5).toNat % 32) (Nat.mod_lt _ (by decide)) out
     out := putDigit symbols (word.toNat % 32) (Nat.mod_lt _ (by decide)) out
     index := index + 1
-  let tail := input.size % 5
+  let tail := input.size % base32BlockBytes
   if htail : tail > 0 then
-    let i := input.size / 5 * 5
-    have hsplit : tail + i = input.size := by
-      simpa [tail, i, Nat.mul_comm] using Nat.mod_add_div input.size 5
+    let i := input.size / base32BlockBytes * base32BlockBytes
+    have hsplit : tail + i = input.size := Nat.mod_add_div' input.size base32BlockBytes
     let a := input[i]'(by omega)
     let b := if h : tail ≥ 2 then input[i + 1]'(by omega) else 0
     let c := if h : tail ≥ 3 then input[i + 2]'(by omega) else 0
     let d := if h : tail ≥ 4 then input[i + 3]'(by omega) else 0
     let word := pack32 a b c d 0
-    let digits := if tail == 1 then 2 else if tail == 2 then 4 else
-      if tail == 3 then 5 else 7
-    for k in [0:8] do
+    let digits := tailDigits .base32 tail
+    for k in [0:base32BlockDigits] do
       if k < digits then
-        let digit := ((word >>> UInt64.ofNat (35 - 5 * k)).toNat) % 32
+        let shift := (base32BlockDigits - 1 - k) * Codec.base32.width
+        let digit := ((word >>> UInt64.ofNat shift).toNat) % 32
         out := putDigit symbols digit (Nat.mod_lt _ (by decide)) out
       else out := out.push paddingByte
   return out
