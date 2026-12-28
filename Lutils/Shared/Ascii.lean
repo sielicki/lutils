@@ -85,6 +85,21 @@ private def caseOffset := ('a'.toNat - 'A'.toNat).toUInt8
 def toLower (b : UInt8) : UInt8 := if isUpper b then b + caseOffset else b
 def toUpper (b : UInt8) : UInt8 := if isLower b then b - caseOffset else b
 
+/-- Even the last lowercase letter maps strictly below the lowercase range. -/
+theorem toUpper_idempotent (b : UInt8) : toUpper (toUpper b) = toUpper b := by
+  by_cases h : isLower b = true
+  · have range := h
+    simp only [isLower, between, Bool.and_eq_true, decide_eq_true_eq] at range
+    have fits : caseOffset ≤ b := UInt8.le_trans (show caseOffset ≤ 'a'.toNat.toUInt8 by decide) range.1
+    have below : ¬ 'a'.toNat.toUInt8 ≤ b - caseOffset := by
+      rw [UInt8.le_iff_toNat_le, UInt8.toNat_sub_of_le _ _ fits]
+      have upper := UInt8.le_iff_toNat_le.mp range.2
+      have gap : 'z'.toNat.toUInt8.toNat - caseOffset.toNat < 'a'.toNat.toUInt8.toNat := by decide
+      omega
+    have outside : isLower (b - caseOffset) = false := by simp [isLower, between, below]
+    simp [toUpper, h, outside]
+  · simp [toUpper, h]
+
 /-- Byte-oriented matching uses case folding only when the caller requests it. -/
 def foldCase (insensitive : Bool) (b : UInt8) : UInt8 :=
   if insensitive then toLower b else b
