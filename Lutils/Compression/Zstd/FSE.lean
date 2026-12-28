@@ -2,6 +2,16 @@
 /- Zstandard bit streams and finite state entropy, RFC 8878 §4.1. -/
 namespace Lutils.Compression.Zstd
 
+private def precisionBits : Nat := 4
+private def minPrecision : Nat := 5
+private def zeroRunBits : Nat := 2
+private def zeroRunContinuation : Nat := (1 <<< zeroRunBits) - 1
+
+-- At most 256 byte symbols, with the last Huffman weight inferred.
+def maxExplicitWeights : Nat := 255
+def maxHuffmanBits : Nat := 11
+private def maxWeightPrecision : Nat := 6
+
 /-- Read a little-endian field at an absolute bit offset. Lookahead past the
 input yields zeroes. Callers validate the number of bits actually consumed. -/
 def bitField (data : ByteArray) (bitPos width : Nat) : Nat := Id.run do
@@ -107,9 +117,9 @@ private def frequency (data : ByteArray) (pos remaining : Nat) : Int × Nat :=
 distribution. Bound both the symbol count and the zero-run extensions. -/
 def readTable (data : ByteArray) (start maxSymbol maxPrecision : Nat) :
     Except String (Table × Nat) := do
-  let precision := (← readLE data start 1) % 16 + 5
+  let precision := (← readLE data start 1) % (1 <<< precisionBits) + minPrecision
   if precision > maxPrecision then throw "zstd FSE table too large"
-  let mut pos := start * 8 + 4
+  let mut pos := start * 8 + precisionBits
   let mut remaining := 1 <<< precision
   let mut counts : Array Int := #[]
   for _ in [:maxSymbol + 1] do
@@ -122,18 +132,18 @@ def readTable (data : ByteArray) (start maxSymbol maxPrecision : Nat) :
     pos := stop
     if count == 0 then
       for _ in [:maxSymbol + 1] do
-        let run := bitField data pos 2
-        pos := pos + 2
+        let run := bitField data pos zeroRunBits
+        pos := pos + zeroRunBits
         if counts.size + run > maxSymbol then throw "invalid zstd FSE zero run"
         for _ in [:run] do counts := counts.push 0
-        if run < 3 then break
+        if run < zeroRunContinuation then break
   if remaining != 0 || pos > data.size * 8 then throw "truncated zstd FSE distribution"
   return (← buildTable precision counts, (pos + 7) / 8)
 
 /-- Huffman weights use two alternating states. When a transition would
 overrun the stream, both current states supply their final symbols. -/
 def decodeWeights (data : ByteArray) : Except String (Array Nat) := do
-  let (table, start) ← readTable data 0 11 6
+  let (table, start) ← readTable data 0 maxHuffmanBits maxWeightPrecision
   let floorBit := start * 8
   let endBit ← streamEnd data start data.size
   let (first, pos) ← readBack data floorBit endBit table.precision
@@ -142,7 +152,8 @@ def decodeWeights (data : ByteArray) : Except String (Array Nat) := do
   let mut b := second
   let mut cursor := pos
   let mut weights := #[]
-  for _ in [:254] do
+  -- Leave room for the other state's final symbol.
+  for _ in [:maxExplicitWeights - 1] do
     let cell ← table.lookup a
     weights := weights.push cell.symbol
     if cursor < floorBit + cell.width then

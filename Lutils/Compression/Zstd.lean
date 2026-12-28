@@ -7,7 +7,36 @@ import Lutils.Compression.Zstd.Sequences
 namespace Lutils.Compression
 namespace Zstd
 
-private def blockLimit : Nat := 131072
+private def frameMagic : Nat := 0xfd2fb528
+private def magicBytes : Nat := 4
+private def skippableMagic : Nat := 0x184d2a50
+private def skippableMagicMask : Nat := 0xfffffff0
+private def skippableSizeBytes : Nat := 4
+private def skippableHeaderBytes : Nat := magicBytes + skippableSizeBytes
+private def checksumBytes : Nat := 4
+
+-- Frame header descriptor and window descriptor (RFC 8878 §3.1.1.1).
+private def dictIDMask : Nat := 0x03
+private def checksumFlag : Nat := 0x04
+private def reservedFlag : Nat := 0x08
+private def singleSegmentFlag : Nat := 0x20
+private def contentSizeShift : Nat := 6
+private def twoByteSizeBias : Nat := 256
+private def twoByteSizeLimit : Nat := twoByteSizeBias + 2 ^ 16
+private def fourByteSizeLimit : Nat := 2 ^ 32
+private def minWindowLog : Nat := 10
+private def windowMantissaBits : Nat := 3
+private def windowSteps : Nat := 1 <<< windowMantissaBits
+
+-- Block type values include their shift past the last-block flag.
+private def blockLimit : Nat := 128 * 1024
+private def blockHeaderBytes : Nat := 3
+private def lastBlockFlag : Nat := 0x01
+private def blockTypeMask : Nat := 0x06
+private def rawBlock : Nat := 0x00
+private def rleBlock : Nat := 0x02
+private def compressedBlock : Nat := 0x04
+private def blockSizeShift : Nat := 3
 
 private structure Header where
   window : Nat
@@ -18,20 +47,22 @@ private structure Header where
 dictionary ID requires external history that the archive filter lacks. -/
 private def readHeader (data : ByteArray) (pos : Nat) : Except String (Header × Nat) := do
   let tag ← readLE data pos 1
-  if tag &&& 8 != 0 then throw "reserved zstd frame bit"
-  let single := tag &&& 32 != 0
-  let field := tag / 64
+  if tag &&& reservedFlag != 0 then throw "reserved zstd frame bit"
+  let single := tag &&& singleSegmentFlag != 0
+  let field := tag >>> contentSizeShift
   let sizeBytes := if field != 0 then 1 <<< field else if single then 1 else 0
-  let dictBytes := if tag % 4 == 0 then 0 else 1 <<< (tag % 4 - 1)
+  let dictIDFlag := tag &&& dictIDMask
+  let dictBytes := if dictIDFlag == 0 then 0 else 1 <<< (dictIDFlag - 1)
   let descriptor ← readLE data (pos + 1) (if single then 0 else 1)
   let dictPos := pos + (if single then 1 else 2)
   if (← readLE data dictPos dictBytes) != 0 then throw "zstd dictionary required"
   let sizePos := dictPos + dictBytes
   let n ← readLE data sizePos sizeBytes
-  let size := n + (if sizeBytes == 2 then 256 else 0)
-  let base := 1 <<< (10 + descriptor / 8)
-  let window := if single then size else base + base / 8 * (descriptor % 8)
-  return (⟨window, if sizeBytes == 0 then none else some size, tag &&& 4 != 0⟩, sizePos + sizeBytes)
+  let size := n + (if sizeBytes == 2 then twoByteSizeBias else 0)
+  let base := 1 <<< (minWindowLog + (descriptor >>> windowMantissaBits))
+  let window := if single then size else base + base / windowSteps * (descriptor % windowSteps)
+  let checked := tag &&& checksumFlag != 0
+  return (⟨window, if sizeBytes == 0 then none else some size, checked⟩, sizePos + sizeBytes)
 
 private def decodeFrame (data : ByteArray) (start : Nat) (out : ByteArray) :
     Except String (ByteArray × Nat) := do
@@ -43,24 +74,24 @@ private def decodeFrame (data : ByteArray) (start : Nat) (out : ByteArray) :
   let mut pos := first
   let mut output := out
   -- Even an empty block consumes a three-byte header.
-  for _ in [:(data.size - first) / 3] do
-    let tag ← readLE data pos 3
-    let kind := tag / 2 % 4
-    let size := tag / 8
-    let body := pos + 3
-    pos := body + (if kind == 1 then 1 else size)
+  for _ in [:(data.size - first) / blockHeaderBytes] do
+    let tag ← readLE data pos blockHeaderBytes
+    let kind := tag &&& blockTypeMask
+    let size := tag >>> blockSizeShift
+    let body := pos + blockHeaderBytes
+    pos := body + (if kind == rleBlock then 1 else size)
     if size > maxSize then throw "oversized zstd block"
     if pos > data.size then throw "truncated zstd block"
     let limit := match header.size with
       | none => maxSize
       | some n => min maxSize (n - (output.size - frameStart))
-    if kind < 2 && size > limit then throw "zstd frame size exceeded"
-    match kind with
-    | 0 => output := data.copySlice body output output.size size false
-    | 1 =>
+    if kind < compressedBlock && size > limit then throw "zstd frame size exceeded"
+    if kind == rawBlock then
+      output := data.copySlice body output output.size size false
+    else if kind == rleBlock then
       let some byte := data[body]? | throw "missing zstd repeated byte"
       for _ in [:size] do output := output.push byte
-    | 2 =>
+    else if kind == compressedBlock then
       let block := data.extract body pos
       let (literals, nextTree, seqStart) ← decodeLiterals block tree limit
       let (bytes, nextHistory) ← decodeSequences block literals seqStart history
@@ -68,30 +99,40 @@ private def decodeFrame (data : ByteArray) (start : Nat) (out : ByteArray) :
       tree := nextTree
       history := nextHistory
       output := bytes
-    | _ => throw "reserved zstd block type"
-    if tag % 2 == 1 then
+    else throw "reserved zstd block type"
+    if tag &&& lastBlockFlag != 0 then
       if let some n := header.size then
         if output.size - frameStart != n then throw "incorrect zstd frame size"
       if header.checked then
-        let expected ← readLE data pos 4
+        let expected ← readLE data pos checksumBytes
         if (checksum output frameStart).toNat != expected then throw "incorrect zstd checksum"
-        pos := pos + 4
+        pos := pos + checksumBytes
       return (output, pos)
   throw "missing final zstd block"
 
 /-- Use a 128 KiB window for large frames irrespective of total archive size. -/
 private def frameHeader (size : Nat) : ByteArray :=
-  let magic := ByteArray.mk #[0x28, 0xb5, 0x2f, 0xfd]
-  if size < 256 then (magic.push 0x20).push size.toUInt8
-  else if size < 65792 then writeLE (magic.push 0x60) (size - 256) 2
-  else if size < 2 ^ 32 then writeLE ((magic.push 0x80).push 0x38) size 4
-  else writeLE ((magic.push 0xc0).push 0x38) size 8
+  let magic := writeLE ByteArray.empty frameMagic magicBytes
+  let width : Nat := if size < twoByteSizeBias then 1
+    else if size < twoByteSizeLimit then 2
+    else if size < fourByteSizeLimit then 4 else 8
+  let tag := width.log2 <<< contentSizeShift
+  if width ≤ 2 then
+    let value := if width == 2 then size - twoByteSizeBias else size
+    writeLE (magic.push (tag ||| singleSegmentFlag).toUInt8) value width
+  else
+    let window := (blockLimit.log2 - minWindowLog) <<< windowMantissaBits
+    writeLE ((magic.push tag.toUInt8).push window.toUInt8) size width
+
+private def writeBlockHeader (out : ByteArray) (kind size : Nat) (last : Bool) : ByteArray :=
+  let tag := (size <<< blockSizeShift) + kind + (if last then lastBlockFlag else 0)
+  writeLE out tag blockHeaderBytes
 
 private def emitRaw (data out : ByteArray) (start stop : Nat) : ByteArray :=
   if start >= stop then out
   else
     let size := stop - start
-    let bytes := writeLE out (8 * size + (if stop == data.size then 1 else 0)) 3
+    let bytes := writeBlockHeader out rawBlock size (stop == data.size)
     data.copySlice start bytes bytes.size size false
 
 private def commonLength (data : ByteArray) (prev pos stop : Nat) : Nat := Id.run do
@@ -99,39 +140,41 @@ private def commonLength (data : ByteArray) (prev pos stop : Nat) : Nat := Id.ru
     if data[prev + i]? != data[pos + i]? then return i
   return stop - pos
 
-private def literalHeader (n : Nat) : Nat × Nat :=
-  if n < 32 then (8 * n, 1)
-  else if n < 4096 then (16 * n + 4, 2)
-  else (16 * n + 12, 3)
+-- Encoder search and run-splitting thresholds.
+private def minMatchLength : Nat := 8
+private def minRunLength : Nat := 16
+private def minHashSlots : Nat := 256
+private def maxHashSlots : Nat := 32768
+private def hashMultiplier : Nat := 251
 
 /-- Keep the latest position for each three-byte hash. A collision can
 only miss a match, since every candidate is compared byte for byte. -/
 private def emitChunk (data out : ByteArray) (start stop : Nat) : ByteArray := Id.run do
-  if stop - start < 9 then return emitRaw data out start stop
-  let mut seen := Array.replicate (min 32768 (max 256 (stop - start))) stop
+  if stop - start < minMatchLength + 1 then return emitRaw data out start stop
+  let mut seen := Array.replicate (min maxHashSlots (max minHashSlots (stop - start))) stop
   let mut raw := start
   let mut bytes := out
-  for pos in [start:stop - 7] do
+  for pos in [start:stop - (minMatchLength - 1)] do
     if pos < raw then continue
     let some a := data[pos]? | break
     let some b := data[pos + 1]? | break
     let some c := data[pos + 2]? | break
-    let key := ((a.toNat * 251 + b.toNat) * 251 + c.toNat) % seen.size
+    let key := ((a.toNat * hashMultiplier + b.toNat) * hashMultiplier + c.toNat) % seen.size
     if h : key < seen.size then
       let prev := seen[key]
       seen := seen.set key pos
       if prev >= pos then continue
       let length := commonLength data prev pos stop
-      if length < 8 then continue
+      if length < minMatchLength then continue
       let count := pos - raw
       let some seq := singleSequence count (pos - prev) length | continue
-      let (tag, width) := literalHeader count
+      let (tag, width) := rawLiteralHeader count
       let last := pos + length == data.size
       -- Reserve space for another block header if a tail remains.
       let overhead := width + seq.size
-      if overhead + (if pos + length < stop then 3 else 0) >= length then continue
-      let header := 8 * (count + overhead) + 4 + (if last then 1 else 0)
-      bytes := writeLE (writeLE bytes header 3) tag width
+      if overhead + (if pos + length < stop then blockHeaderBytes else 0) >= length then continue
+      let header := writeBlockHeader bytes compressedBlock (count + overhead) last
+      bytes := writeLE header tag width
       bytes := data.copySlice raw bytes bytes.size count false
       bytes := seq.copySlice 0 bytes bytes.size seq.size false
       raw := pos + length
@@ -144,8 +187,7 @@ private def emitBlocks (data out : ByteArray) (start stop : Nat) (repeatByte : O
     let next := min stop (pos + blockLimit)
     match repeatByte with
     | some b =>
-      let tag := 8 * (next - pos) + 2 + (if next == data.size then 1 else 0)
-      bytes := (writeLE bytes tag 3).push b
+      bytes := (writeBlockHeader bytes rleBlock (next - pos) (next == data.size)).push b
     | none => bytes := emitChunk data bytes pos next
   return bytes
 
@@ -158,15 +200,16 @@ def zstdDecode (data : ByteArray) : Except String ByteArray := do
   if data.isEmpty then throw "missing zstd frame"
   let mut pos := 0
   let mut out := ByteArray.empty
-  for _ in [:data.size / 8 + 1] do
-    let magic ← readLE data pos 4
-    if magic == 0xfd2fb528 then
-      let (bytes, stop) ← decodeFrame data (pos + 4) out
+  -- An empty skippable frame is the shortest legal frame.
+  for _ in [:data.size / skippableHeaderBytes + 1] do
+    let magic ← readLE data pos magicBytes
+    if magic == frameMagic then
+      let (bytes, stop) ← decodeFrame data (pos + magicBytes) out
       out := bytes
       pos := stop
-    else if magic / 16 == 0x184d2a5 then
-      let size ← readLE data (pos + 4) 4
-      pos := pos + 8 + size
+    else if magic &&& skippableMagicMask == skippableMagic then
+      let size ← readLE data (pos + magicBytes) skippableSizeBytes
+      pos := pos + skippableHeaderBytes + size
       if pos > data.size then throw "truncated skippable zstd frame"
     else throw "invalid zstd frame magic"
     if pos == data.size then return out
@@ -176,12 +219,12 @@ def zstdDecode (data : ByteArray) : Except String ByteArray := do
 between runs as matches and store the remaining bytes literally. -/
 def zstdEncode (data : ByteArray) : Except String ByteArray := do
   let mut out := frameHeader data.size
-  if data.isEmpty then return writeLE out 1 3
+  if data.isEmpty then return writeBlockHeader out rawBlock 0 true
   let mut raw := 0
   let mut runStart := 0
   for h : i in [:data.size] do
     if data[i + 1]? == some data[i] then continue
-    if i + 1 - runStart >= 16 then
+    if i + 1 - runStart >= minRunLength then
       out := emitBlocks data out raw runStart none
       out := emitBlocks data out runStart (i + 1) (some data[i])
       raw := i + 1
