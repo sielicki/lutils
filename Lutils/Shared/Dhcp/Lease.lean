@@ -79,15 +79,17 @@ theorem defaults (sent : Nat) (n : UInt32) (pos : 0 < n.toNat) (finite : n ≠ i
     ∃ d : Deadlines, make sent n none none = some (.finite d) ∧
       d.renew = sent + n.toNat * 500 ∧ d.rebind = sent + n.toNat * 875 ∧
       d.expire = sent + n.toNat * 1000 := by
-  have ordered : sent < sent + n.toNat * 500 ∧
+  let renew := sent + timerMs n renewalMsPerSecond none
+  let rebind := sent + timerMs n rebindingMsPerSecond none
+  let expire := sent + toMillis n
+  have valid : sent < renew ∧ renew < rebind ∧ rebind < expire := by
+    change sent < sent + n.toNat * 500 ∧
       sent + n.toNat * 500 < sent + n.toNat * 875 ∧
-      sent + n.toNat * 875 < sent + n.toNat * 1000 := by omega
-  refine ⟨⟨sent, _, _, _, ordered.1, ordered.2.1, ordered.2.2⟩, ?_, rfl, rfl, rfl⟩
-  rw [make, if_neg finite]
-  split
-  · rfl
-  · rename_i bad
-    exact False.elim (bad ordered)
+      sent + n.toNat * 875 < sent + n.toNat * 1000
+    omega
+  refine ⟨⟨sent, renew, rebind, expire, valid.1, valid.2.1, valid.2.2⟩, ?_, rfl, rfl, rfl⟩
+  simp only [make, ite_eq_right finite]
+  rw [dite_eq_left valid]
 
 def phase (now : Nat) : Schedule → Phase
   | .forever => .bound
