@@ -3,14 +3,18 @@ import Lutils.Shared.Acl.Entries
 
 namespace Lutils.Acl
 
+private def readBit : Nat := 2
+private def writeBit : Nat := 1
+private def executeBit : Nat := 0
+
 private def parseBits (s : String) : Option Nat := do
-  guard (!s.isEmpty && s.length ≤ 3)
+  guard (!s.isEmpty && s.length ≤ "rwx".length)
   let mut bits := 0
   for c in s.toList do
     let bit ← match c with
-      | 'r' => some 4
-      | 'w' => some 2
-      | 'x' => some 1
+      | 'r' => some (1 <<< readBit)
+      | 'w' => some (1 <<< writeBit)
+      | 'x' => some (1 <<< executeBit)
       | '-' => some 0
       | _ => none
     guard (bits &&& bit == 0)
@@ -18,8 +22,8 @@ private def parseBits (s : String) : Option Nat := do
   return bits
 
 def permissions (bits : Nat) : String :=
-  String.ofList [if bits.testBit 2 then 'r' else '-',
-    if bits.testBit 1 then 'w' else '-', if bits.testBit 0 then 'x' else '-']
+  String.ofList [if bits.testBit readBit then 'r' else '-',
+    if bits.testBit writeBit then 'w' else '-', if bits.testBit executeBit then 'x' else '-']
 
 private def octal (byte : UInt8) : Option Nat := do
   guard (48 ≤ byte && byte ≤ 55)
@@ -94,7 +98,7 @@ private def formatEntry (short : Bool) (mask : Nat) (e : Entry String) : String 
   else text
 
 def renderLines (short : Bool) (entries : List (Entry String)) : List String :=
-  let mask := ((entries.find? (·.tag == .mask)).map (·.bits)).getD 7
+  let mask := ((entries.find? (·.tag == .mask)).map (·.bits)).getD permissionMask
   entries.map (formatEntry short mask)
 
 def render (short : Bool) (entries : List (Entry String)) : String :=

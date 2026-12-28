@@ -91,10 +91,10 @@ private def LsOpts.applyOption (o : LsOpts) (arg : String) : Except LsError LsOp
     | "--zero" => .ok { o with zero := true, shellQuote := false }
     | "--quoting-style=shell-always" => .ok { o with shellQuote := true }
     | _ =>
-      if arg.startsWith "--hide=" then
-        .ok { o with hidePatterns := lsPattern (arg.drop 7).copy :: o.hidePatterns }
-      else if arg.startsWith "--ignore=" then
-        .ok { o with ignorePatterns := lsPattern (arg.drop 9).copy :: o.ignorePatterns }
+      if let some value := arg.dropPrefix? "--hide=" then
+        .ok { o with hidePatterns := lsPattern value.copy :: o.hidePatterns }
+      else if let some value := arg.dropPrefix? "--ignore=" then
+        .ok { o with ignorePatterns := lsPattern value.copy :: o.ignorePatterns }
       else .error (.invalidOption arg)
   else arg.toList.tail.foldlM LsOpts.short o
 
