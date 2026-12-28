@@ -14,6 +14,42 @@ def monthName (month : Nat) : String :=
   (["January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"][month - 1]?).getD ""
 
+abbrev daysPerWeek : Nat := 7
+
+open Std.Time (Weekday)
+
+def weekdayName : Weekday → String
+  | .monday => "Mon"
+  | .tuesday => "Tue"
+  | .wednesday => "Wed"
+  | .thursday => "Thu"
+  | .friday => "Fri"
+  | .saturday => "Sat"
+  | .sunday => "Sun"
+
+private def advanceWeekday (first : Weekday) : Nat → Weekday
+  | 0 => first
+  | n + 1 => advanceWeekday first.next n
+
+/-- Unix day zero was Thursday. Take the Euclidean remainder before converting
+to a natural number so negative dates wrap into the previous week. -/
+def weekdayOfEpochDay (day : Int) : Weekday :=
+  advanceWeekday .thursday (day % daysPerWeek).toNat
+
+theorem weekdayOfEpochDay_periodic (day : Int) :
+    weekdayOfEpochDay (day + 7) = weekdayOfEpochDay day := by
+  unfold weekdayOfEpochDay daysPerWeek
+  apply congrArg (advanceWeekday .thursday)
+  omega
+
+def weekNames (first : Weekday) : List String :=
+  (List.range daysPerWeek).map fun i => weekdayName (advanceWeekday first i)
+
+#guard weekNames .sunday == ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+#guard weekNames .monday == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+#guard ([-8, -7, -1, 0, 1, 7] : List Int).map (weekdayName ∘ weekdayOfEpochDay) ==
+  ["Wed", "Thu", "Wed", "Thu", "Fri", "Thu"]
+
 structure Clock where
   hour : Fin 24
   minute : Fin 60
@@ -59,6 +95,18 @@ def Clock.render (t : Clock) : String :=
 #guard (clock (-86401)).render == "23:59:59"
 #guard (clock (-3601)).render == "22:59:59"
 #guard (clock 90061).render == "01:01:01"
+
+/-- UTC asctime layout, with a space-padded day of month and no trailing newline. -/
+def asctimeUTC (seconds : Int) : String :=
+  let days := seconds / secondsPerDay
+  let date := Std.Time.PlainDate.ofEpochDay (.ofInt days)
+  let weekday := weekdayName (weekdayOfEpochDay days)
+  let month := ((monthName date.month.val.toNat).take 3).copy
+  let day := padLeft 2 ' ' (toString date.day.val)
+  s!"{weekday} {month} {day} {(clock seconds).render} {date.year.toInt}"
+
+#guard asctimeUTC (-1) == "Wed Dec 31 23:59:59 1969"
+#guard asctimeUTC 0 == "Thu Jan  1 00:00:00 1970"
 
 /-- UTC file timestamps used by stat and unified diff headers. -/
 def fileTime (time : IO.FS.SystemTime) : String :=
