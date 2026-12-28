@@ -1,12 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Bytewise whole-line and field sorting in the C locale. -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.Common
 import Lutils.Shared.PathQuote
 import Lutils.Sort.Compare
 
 namespace Lutils
-
-open SortOrder (isAlphaByte isDigitByte)
 
 private structure KeyPosition where
   field : Nat
@@ -49,7 +48,7 @@ private inductive SortParseError where
   | incompatible (flags : String)
 
 private def sortSeparator (raw : String) : Except SortParseError UInt8 :=
-  if raw == "\\0" then .ok 0
+  if raw == "\\0" then .ok Ascii.Control.nul.byte
   else if raw.utf8ByteSize == 1 then .ok (raw.toUTF8.data.getD 0 0)
   else .error (.usage "expected a single-byte separator")
 
@@ -81,12 +80,8 @@ private def addSortKey (opts : SortOptions) (value : String) : Except SortParseE
   | .error msg => .error (.usage msg)
 
 -- In NUL-delimited records a newline is a blank, including under `-d`.
-private def isBlankByte (b : UInt8) : Bool := b == 32 || b == 9 || b == 10
-
-private def isPrintableByte (b : UInt8) : Bool := 32 ≤ b && b ≤ 126
-
-private def toUpperByte (b : UInt8) : UInt8 :=
-  if 97 ≤ b && b ≤ 122 then b - 32 else b
+private def isBlankByte (b : UInt8) : Bool :=
+  b == ' '.toNat.toUInt8 || b == Ascii.Control.ht.byte || b == Ascii.Control.lf.byte
 
 /-- The whole-line key after the `-b`, `-d`, `-i`, and `-f` transforms.
 Lines are byte strings throughout: `sort` must neither decode nor alter
@@ -96,11 +91,11 @@ def sortKey (opts : SortOptions) (line : ByteArray) : List UInt8 := Id.run do
   if opts.ignoreLeadingBlanks then
     bytes := bytes.dropWhile isBlankByte
   if opts.dictionaryOrder then
-    bytes := bytes.filter (fun b => isAlphaByte b || isDigitByte b || isBlankByte b)
+    bytes := bytes.filter (fun b => Ascii.isAlpha b || Ascii.isDigit b || isBlankByte b)
   else if opts.ignoreNonprinting then
-    bytes := bytes.filter isPrintableByte
+    bytes := bytes.filter Ascii.isPrintable
   if opts.ignoreCase then
-    bytes := bytes.map toUpperByte
+    bytes := bytes.map Ascii.toUpper
   return bytes
 
 /-- A leading decimal plus the first byte following it, used for human units. -/
@@ -112,27 +107,30 @@ private structure NumParts where
 
 private def parseNumeric (line : List UInt8) : NumParts :=
   let bytes := line.dropWhile isBlankByte
-  let negative := bytes.head? == some 45
-  let (whole, rest) := (if negative then bytes.tail else bytes).span isDigitByte
-  let (frac, tail) := if rest.head? == some 46 then rest.tail.span isDigitByte else ([], rest)
+  let negative := bytes.head? == some '-'.toNat.toUInt8
+  let (whole, rest) := (if negative then bytes.tail else bytes).span Ascii.isDigit
+  let (frac, tail) :=
+    if rest.head? == some '.'.toNat.toUInt8 then rest.tail.span Ascii.isDigit else ([], rest)
   ⟨negative, whole, frac, tail.head?⟩
 
+private def decimalZero : UInt8 := '0'.toNat.toUInt8
+
 private def numSign (n : NumParts) : Int :=
-  if (n.intPart.all (· == 48)) && (n.fracPart.all (· == 48)) then 0
+  if n.intPart.all (· == decimalZero) && n.fracPart.all (· == decimalZero) then 0
   else if n.negative then -1 else 1
 
 private def compareMagnitude (a b : NumParts) : Ordering :=
-  let ai := a.intPart.dropWhile (· == 48)
-  let bi := b.intPart.dropWhile (· == 48)
+  let ai := a.intPart.dropWhile (· == decimalZero)
+  let bi := b.intPart.dropWhile (· == decimalZero)
   if ai.length != bi.length then
     if ai.length < bi.length then .lt else .gt
   else if ai != bi then
     compare ai bi
   else
     let width := max a.fracPart.length b.fracPart.length
-    let af := a.fracPart ++ List.replicate (width - a.fracPart.length) 48
-    let bf := b.fracPart ++ List.replicate (width - b.fracPart.length) 48
-    compare af bf
+    let pad := fun (digits : List UInt8) =>
+      digits ++ List.replicate (width - digits.length) decimalZero
+    compare (pad a.fracPart) (pad b.fracPart)
 
 private def compareNumbers (na nb : NumParts) : Ordering :=
   let (sa, sb) := (numSign na, numSign nb)
@@ -151,10 +149,12 @@ def compareNumeric (a b : ByteArray) : Ordering :=
 /-- Unit order precedes magnitude. Zero has no unit and negative numbers
 reverse the unit order. Only kilo accepts both cases without `-f`. -/
 private def unitOrder (n : NumParts) : Int :=
-  let units := "KMGTPEZYRQ".toUTF8.toList
-  let unit := n.suffix.getD 0
-  let i := units.idxOf (if unit == 107 then 75 else unit)
-  if i == units.length then 0 else numSign n * Int.ofNat (i + 1)
+  match n.suffix with
+  | none => 0
+  | some unit =>
+    let units := "KMGTPEZYRQ".toUTF8.toList
+    let i := units.idxOf (if unit == 'k'.toNat.toUInt8 then 'K'.toNat.toUInt8 else unit)
+    if i == units.length then 0 else numSign n * Int.ofNat (i + 1)
 
 private def compareHuman (a b : List UInt8) : Ordering :=
   let x := parseNumeric a
@@ -170,7 +170,7 @@ private def monthRank (line : ByteArray) : Nat := Id.run do
   let mut name := ""
   for byte in line do
     if name.isEmpty && isBlankByte byte then continue
-    name := name.push (Char.ofNat (toUpperByte byte).toNat)
+    name := name.push (Char.ofNat (Ascii.toUpper byte).toNat)
     if name.length == 3 then break
   let index := monthNames.idxOf name
   return if index == monthNames.length then 0 else index + 1
@@ -293,8 +293,11 @@ private def uniquified (opts : SortOptions) (lines : List ByteArray) :
     | last :: _ => if keyCompare opts last line == .eq then kept else line :: kept
     | [] => [line]) []).reverse
 
+private def recordDelimiter (zero : Bool) : UInt8 :=
+  if zero then Ascii.Control.nul.byte else Ascii.Control.lf.byte
+
 private def splitSortRecords (data : ByteArray) (zero : Bool) : List ByteArray := Id.run do
-  let delim : UInt8 := if zero then 0 else 10
+  let delim := recordDelimiter zero
   let mut records : List ByteArray := []
   let mut current := ByteArray.empty
   for byte in data do
@@ -477,7 +480,7 @@ private def readSortOptions (args : List String) : IO (Except SortParseError Sor
   return listedOptions opts source data unicode
 
 private def renderSorted (opts : SortOptions) (lines : List ByteArray) : ByteArray :=
-  let delim : UInt8 := if opts.zero then 0 else 10
+  let delim := recordDelimiter opts.zero
   let sorted := sortedLines opts lines
   let result := if opts.unique then uniquified opts sorted else sorted
   result.foldl (fun (acc : ByteArray) line => (acc.fastAppend line).push delim) ByteArray.empty
@@ -515,6 +518,10 @@ private def renderSorted (opts : SortOptions) (lines : List ByteArray) : ByteArr
   | .error (.input msg) => msg == "names:2: invalid zero-length file name"
   | _ => false
 #guard sortKey { dictionaryOrder := true } "a!\nb".toUTF8 == "a\nb".toUTF8.toList
+#guard sortKey { ignoreNonprinting := true } (ByteArray.mk #[31, 32, 126, 127, 128]) == [32, 126]
+#guard sortKey { ignoreCase := true } (ByteArray.mk #[96, 97, 122, 123, 255]) == [96, 65, 90, 123, 255]
+#guard sortKey { ignoreLeadingBlanks := true } " \t\n\rA".toUTF8 == "\rA".toUTF8.toList
+#guard compareNumeric "-01.20".toUTF8 "-1.2".toUTF8 == .eq
 
 /-- `sort [OPTION]... [FILE]...`: sort lines of the concatenated inputs.
 Failure exits with status 2, as GNU `sort` does. A failed `-c` check is 1. -/
