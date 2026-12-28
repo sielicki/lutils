@@ -29,7 +29,8 @@ theorem no_parent_reference (path : String) (parts : List String)
     (h : pathComponents path = some parts) : ".." ∉ parts := by
   intro bad
   have hidden := (path_components_safe path parts h ".." bad).2.1
-  exact absurd hidden (by decide)
+  rw [String.startsWith_string_eq_false_iff] at hidden
+  exact hidden ⟨['.'], rfl⟩
 
 inductive Access where
   | readOnly
