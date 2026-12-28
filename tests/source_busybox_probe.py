@@ -40,7 +40,11 @@ def probe(name, tool, args, data=b""):
                 path = root / file
                 if path.is_file():
                     mode = oct(stat.S_IMODE(path.stat().st_mode))
-                    effect.append([file, mode, repr(path.read_bytes()[:60])])
+                    try:
+                        contents = repr(path.read_bytes()[:60])
+                    except PermissionError:
+                        contents = "permission denied"
+                    effect.append([file, mode, contents])
             return [p.returncode, repr(p.stdout[:120]), str(effect) if effect else "", repr(p.stderr[:110])]
 
     ref, ours = run([busybox, tool]), run([apps / tool])
