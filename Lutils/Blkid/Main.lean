@@ -9,37 +9,71 @@ structure Volume where
   label : ByteArray
   uuid : ByteArray
 
+private def probeReadBytes : USize := 2048
+private def uuidBytes : Nat := 16
+
+private def xfsProbeBytes : Nat := 512
+private def xfsMagic := "XFSB".toUTF8
+private def xfsUuidOffset : Nat := 32
+private def xfsLabelOffset : Nat := 108
+private def xfsLabelBytes : Nat := 12
+
+-- All offsets are from the start of the image.
+private def extSuperblockOffset : Nat := 1024
+private def extProbeBytes : Nat := extSuperblockOffset + 512
+private def extMagicOffset : Nat := extSuperblockOffset + 56
+private def extCompatOffset : Nat := extSuperblockOffset + 92
+private def extIncompatOffset : Nat := extSuperblockOffset + 96
+private def extRoCompatOffset : Nat := extSuperblockOffset + 100
+private def extUuidOffset : Nat := extSuperblockOffset + 104
+private def extLabelOffset : Nat := extSuperblockOffset + 120
+private def extLabelBytes : Nat := 16
+
+private def extMagicLow : UInt8 := 0x53
+private def extMagicHigh : UInt8 := 0xef
+private def extHasJournal : UInt8 := 0x04
+private def ext4IncompatMask : UInt8 := 0xc0  -- EXTENTS | 64BIT
+private def ext4RoCompatMask : UInt8 := 0x28  -- HUGE_FILE | DIR_NLINK
+
 -- Inspect the low byte of each little-endian feature word. Ext4 flags
 -- take precedence over the journal flag, which ext3 also sets.
 private def extKind (compat incompat readOnly : UInt8) : String :=
-  if (incompat &&& 0xc0) != 0 || (readOnly &&& 0x28) != 0 then "ext4"
-  else if (compat &&& 4) != 0 then "ext3" else "ext2"
+  if (incompat &&& ext4IncompatMask) != 0 || (readOnly &&& ext4RoCompatMask) != 0 then "ext4"
+  else if (compat &&& extHasJournal) != 0 then "ext3" else "ext2"
+
+private def extByte (data : ByteArray) (h : extProbeBytes ≤ data.size) (offset : Nat)
+    (fits : offset < extProbeBytes := by decide) : UInt8 :=
+  data[offset]'(Nat.lt_of_lt_of_le fits h)
 
 def probe? (data : ByteArray) : Option Volume :=
-  if 512 ≤ data.size ∧ data.extract 0 4 == "XFSB".toUTF8 then
-    some ⟨"xfs", data.extract 108 120, data.extract 32 48⟩
-  else if h : 1536 ≤ data.size then
-    -- The ext superblock starts at byte 1024.
-    if data[1024 + 56] != 0x53 || data[1024 + 57] != 0xef then none
+  if xfsProbeBytes ≤ data.size ∧ data.extract 0 xfsMagic.size == xfsMagic then
+    some ⟨"xfs", data.extract xfsLabelOffset (xfsLabelOffset + xfsLabelBytes),
+      data.extract xfsUuidOffset (xfsUuidOffset + uuidBytes)⟩
+  else if h : extProbeBytes ≤ data.size then
+    if extByte data h extMagicOffset != extMagicLow ||
+        extByte data h (extMagicOffset + 1) != extMagicHigh then none
     else
-      let kind := extKind data[1024 + 92] data[1024 + 96] data[1024 + 100]
-      some ⟨kind, data.extract (1024 + 120) (1024 + 136), data.extract (1024 + 104) (1024 + 120)⟩
+      let kind := extKind (extByte data h extCompatOffset) (extByte data h extIncompatOffset)
+        (extByte data h extRoCompatOffset)
+      some ⟨kind, data.extract extLabelOffset (extLabelOffset + extLabelBytes),
+        data.extract extUuidOffset (extUuidOffset + uuidBytes)⟩
   else none
 
 /-- A successful probe always returns complete UUID and label fields. -/
 theorem probe_fields {data : ByteArray} {v : Volume} (found : probe? data = some v) :
     v.uuid.size = 16 ∧ ((512 ≤ data.size ∧ v.label.size = 12) ∨
       (1536 ≤ data.size ∧ v.label.size = 16)) := by
-  unfold probe? at found
+  unfold probe? xfsProbeBytes extProbeBytes extSuperblockOffset at found
   split at found
   · cases found
-    simp only [ByteArray.size_extract]
+    simp only [ByteArray.size_extract, xfsLabelOffset, xfsLabelBytes, xfsUuidOffset, uuidBytes]
     omega
   · split at found
     · split at found
       · contradiction
       · cases found
-        simp only [ByteArray.size_extract]
+        simp only [ByteArray.size_extract, extLabelOffset, extLabelBytes, extUuidOffset,
+          extSuperblockOffset, uuidBytes]
         omega
     · contradiction
 
@@ -56,8 +90,11 @@ theorem cleanLabel_nul (before after : List UInt8) :
     | cons b bs ih => simp only [List.cons_append, List.takeWhile, ih]
   simp only [cleanLabel, h]
 
+private def uuidGroups : List (Nat × Nat) :=
+  [(0, 4), (4, 6), (6, 8), (8, 10), (10, uuidBytes)]
+
 private def volumeUuid (uuid : ByteArray) : String :=
-  "-".intercalate ([ (0, 4), (4, 6), (6, 8), (8, 10), (10, 16) ].map fun (first, stop) =>
+  "-".intercalate (uuidGroups.map fun (first, stop) =>
     hexEncode (uuid.extract first stop))
 
 /-- Keep the label as raw bytes, even when it is not valid UTF-8. -/
@@ -92,7 +129,7 @@ private def inspectImage (path : String) : IO Unit := do
   let info ← (System.FilePath.mk path).symlinkMetadata
   unless info.type == .file do throw (IO.userError "expected a regular disk image")
   let file ← IO.FS.Handle.mk path .read
-  let some volume := probe? (← file.read 2048) | return
+  let some volume := probe? (← file.read probeReadBytes) | return
   let out ← IO.getStdout
   for field in volume.fields path do out.write field
   out.flush
