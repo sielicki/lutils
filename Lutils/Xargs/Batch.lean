@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Common
 import Lutils.Shared.PathQuote
 import Lutils.Xargs.Options
@@ -55,7 +56,7 @@ private def wordGroups (s : String) (opts : Options) : Except String (List (List
 delimiter each record counts as one line, including empty records. -/
 def inputGroups (input : ByteArray) (opts : Options) : Except String (List (List String)) := do
   let some s := String.fromUTF8? input | throw "expected UTF-8 input"
-  if opts.delimiter != some "\x00" && s.contains '\x00' then
+  if opts.delimiter != some nulDelimiter && s.contains Ascii.Control.nul.char then
     throw "NUL in input argument; use -0 for NUL-separated input"
   if let some sep := opts.delimiter then
     if s.isEmpty then return []
@@ -94,7 +95,15 @@ private theorem nextBatch_limit (fixed items : List String) (n : Nat) :
 #guard nextBatch ["fixed"] [] none none == (["fixed"], [])
 
 /-- Every string in argv, including the command, has a terminating NUL. -/
-def argvBytes (args : List String) : Nat := (args.map (·.utf8ByteSize + 1)).sum
+private def argumentBytes (arg : String) : Nat := arg.utf8ByteSize + 1
+
+def argvBytes (args : List String) : Nat := (args.map argumentBytes).sum
+
+theorem argvBytes_cons (arg : String) (args : List String) :
+    argvBytes (arg :: args) = arg.utf8ByteSize + 1 + argvBytes args := by
+  simp [argvBytes, argumentBytes]
+
+#guard argvBytes ["echo", "", "é"] == 9
 
 theorem argvBytes_append (fixed items : List String) :
     argvBytes (fixed ++ items) = argvBytes fixed + argvBytes items := by
@@ -106,7 +115,7 @@ private def fitCount (items : List String) (limit : Option Nat) (room : Nat) (st
   let mut left := room
   for item in items do
     if limit == some count then break
-    let bytes := item.utf8ByteSize + 1
+    let bytes := argumentBytes item
     if bytes > left then
       if count == 0 then throw "argument line too long"
       if strict then throw "argument list too long"
@@ -144,7 +153,7 @@ def nextCommand (opts : Options) (cmd : String) (fixed : List String) (groups : 
 
 private def traceArg (unicode : Bool) (arg : String) : String :=
   let special := arg.toList.any fun c =>
-    c.toNat ≤ 32 || (c.toNat ≥ 127 && (!unicode || c.toNat < 160)) ||
+    c == ' ' || needsShellEscape unicode c ||
       "!\"$&'()*;<=>?[\\^`|".contains c
   if special || arg.isEmpty || arg.startsWith "#" || arg.startsWith "~" || arg == "{" || arg == "}"
   then shellQuotePath arg unicode else arg
