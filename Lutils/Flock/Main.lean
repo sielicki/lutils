@@ -7,12 +7,15 @@ open Linux
 
 namespace Flock
 
+/-- Exclusive upper bound for nonnegative descriptors passed as C int. -/
+abbrev descriptorLimit : Nat := Int32.maxValue.toInt.toNat + 1
+
 inductive Mode where
   | exclusive | shared | unlock
   deriving BEq
 
 inductive Target where
-  | descriptor (fd : Fin 2147483648)
+  | descriptor (fd : Fin descriptorLimit)
   | command (path cmd : String) (argv : List String)
   deriving BEq
 
@@ -30,7 +33,7 @@ def parseTarget : List String → Except String Target
     match parseNumber arg with
     | .error msg => .error msg
     | .ok fd =>
-      if h : fd < 2147483648 then .ok (.descriptor ⟨fd, h⟩) else .error invalid
+      if h : fd < descriptorLimit then .ok (.descriptor ⟨fd, h⟩) else .error invalid
   | path :: cmd :: argv =>
     if cmd = "-c" ∨ cmd = "--command" then
       match argv with
@@ -39,7 +42,7 @@ def parseTarget : List String → Except String Target
     else .ok (.command path cmd argv)
 
 /-- The inherited descriptor must fit a signed C int without truncation. -/
-theorem parseTarget_descriptor_iff (arg : String) (fd : Fin 2147483648) :
+theorem parseTarget_descriptor_iff (arg : String) (fd : Fin descriptorLimit) :
     parseTarget [arg] = .ok (.descriptor fd) ↔ arg.toNat? = some fd.val := by
   rw [parseTarget, ← parseNumber_toOption]
   rcases fd with ⟨n, hn⟩

@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Linux
+import Lutils.Shared.ProcessId
 
 namespace Lutils
 open Linux
@@ -19,7 +20,7 @@ def runTaskset : Applet := linuxApplet "taskset [-c] -p PID" fun args => do
       | 'c' => list := true
       | _ => usageError
   let pid ← number id
-  if !process || pid == 0 || pid > 2147483647 then usageError
+  unless process && ProcessId.valid pid do usageError
   let info ← rows s!"/proc/{pid}/status"
   if list then
     let cpus ← field info "Cpus_allowed_list"

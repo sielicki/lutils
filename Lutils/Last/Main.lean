@@ -11,7 +11,7 @@ open Posix
 
 private def lastLimit (raw : String) : Except String Nat := do
   let some n := raw.toNat? | throw "invalid login count"
-  if n > 2147483647 then throw "login count out of range"
+  if n > Int32.maxValue.toInt.toNat then throw "login count out of range"
   return n
 
 private def lastFile (path : Option String) (file : String) : Except String (Option String) := do

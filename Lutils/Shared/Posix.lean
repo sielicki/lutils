@@ -3,6 +3,7 @@ import Batteries.Data.Except
 import Lutils.Shared.Accounts
 import Lutils.Shared.Common
 import Lutils.Shared.Owner
+import Lutils.Shared.ProcessId
 
 namespace Lutils.Posix
 
@@ -56,7 +57,7 @@ def parseProcessId (raw : String) : Except String UInt32 :=
   match raw.toNat? with
   | none => .error "expected a positive PID"
   | some n =>
-    if 0 < n ∧ n ≤ 2147483647 then .ok n.toUInt32
+    if ProcessId.valid n then .ok n.toUInt32
     else .error "invalid PID"
 
 /-- The native PID is positive, fits a signed 32-bit integer, and preserves the input value. -/
@@ -67,6 +68,7 @@ theorem parseProcessId_iff (raw : String) (pid : UInt32) :
   cases raw.toNat? with
   | none => simp
   | some n =>
+    simp only [ProcessId.valid_iff]
     by_cases h : 0 < n ∧ n ≤ 2147483647
     · checked_uint32 n using h
     · simp [h]
