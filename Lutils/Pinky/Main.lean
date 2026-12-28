@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- pinky lists selected login sessions or long account information. -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.Posix
 import Lutils.Shared.Sessions
 import Lutils.Shared.Calendar
@@ -10,13 +11,15 @@ open Posix
 
 private def pinkyName (gecos : String) : String :=
   let name := gecos.toList.takeWhile (· != ',')
-  String.ofList (name.map fun c => if c.toNat < 32 || c.toNat == 127 then '?' else c)
+  String.ofList (name.map fun c => if c < ' ' || c == Ascii.Control.del.char then '?' else c)
 
 private def pinkyAccount (a : Account) : String :=
   s!"Login name: {a.name}\nReal name: {a.gecos}\nDirectory: {a.home}\nShell: {a.shell}"
 
 #guard pinkyName "A\tB\x7f,office" == "A?B?"
 #guard pinkyName "Zoë,office" == "Zoë"
+-- The low bytes of these code points coincide with NUL and DEL.
+#guard pinkyName "Āſ,office" == "Āſ"
 
 private def pinkyShortTime : IO Bool := do
   for key in ["LC_ALL", "LC_TIME", "LANG"] do
@@ -29,7 +32,10 @@ private def pinkyTime (stamp : String) : String := Id.run do
   let [_, month, day] := date.splitOn "-" | return stamp
   let some m := month.toNat? | return stamp
   let some d := day.toNat? | return stamp
-  return ((Calendar.monthName m).take 3).copy ++ " " ++ padLeft 2 ' ' (toString d) ++ " " ++ clock
+  let monthWidth := 3
+  let dayWidth := 2
+  let monthAbbrev := ((Calendar.monthName m).take monthWidth).copy
+  return monthAbbrev ++ " " ++ padLeft dayWidth ' ' (toString d) ++ " " ++ clock
 
 private def pinkyField (width : Nat) (value : String) : String :=
   value ++ TextApplet.spaces (width - value.length)
@@ -63,12 +69,17 @@ def runPinky : Applet := command "pinky [-sfwiq] [--] [USER...] | -l USER..." fu
     return
   let rows ← sessions [] false
   let shortTime ← pinkyShortTime
+  let loginWidth := 8
+  let nameWidth := 19
+  let ttyWidth := 9
+  let idleWidth := 6
   let format := fun (login name tty idleTime stamp remote : String) =>
-    pinkyField 8 login ++ (if fullName then " " ++ pinkyField 19 name else "") ++
-    " " ++ pinkyField 9 tty ++ (if idle then " " ++ pinkyField 6 idleTime else "") ++
+    pinkyField loginWidth login ++ (if fullName then " " ++ pinkyField nameWidth name else "") ++
+    " " ++ pinkyField ttyWidth tty ++ (if idle then " " ++ pinkyField idleWidth idleTime else "") ++
     " " ++ stamp ++ (if host && !remote.isEmpty then " " ++ remote else "")
   if heading then
-    let stamp := pinkyField (if shortTime then 12 else 16) "When"
+    let stampWidth := if shortTime then "MMM DD hh:mm".length else "YYYY-MM-DD hh:mm".length
+    let stamp := pinkyField stampWidth "When"
     IO.println (format "Login" "Name" " TTY" "Idle" stamp "Where")
   for row in rows do
     let [login, tty, stamp, remote] := row.splitOn "\t" | continue
@@ -76,8 +87,8 @@ def runPinky : Applet := command "pinky [-sfwiq] [--] [USER...] | -l USER..." fu
     let mut name := ""
     if fullName then
       match ← (accountInfo login).toBaseIO with
-      | .ok a => name := ((pinkyName a.gecos).take 19).copy
-      | .error _ => name := padLeft 19 ' ' "???"
+      | .ok a => name := ((pinkyName a.gecos).take nameWidth).copy
+      | .error _ => name := padLeft nameWidth ' ' "???"
     -- The session reader does not supply terminal permissions or idle time.
     let stamp := if shortTime then pinkyTime stamp else stamp
     IO.println (format login name ("?" ++ tty) "?????" stamp remote)
