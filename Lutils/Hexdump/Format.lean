@@ -57,7 +57,7 @@ def signedWord (bytes value : Nat) : Int :=
   else Int.ofNat value - Int.ofNat modulus
 
 theorem signedWord_bounds (bytes value : Nat) (fits : value < UInt8.size ^ bytes) :
-    let modulus := Int.ofNat (UInt8.size ^ bytes)
+    let modulus := Int.ofNat (UInt8.size ^ bytes);
     -modulus ≤ 2 * signedWord bytes value ∧ 2 * signedWord bytes value < modulus := by
   dsimp only [signedWord]
   split <;> omega

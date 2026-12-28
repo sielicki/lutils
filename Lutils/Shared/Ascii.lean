@@ -86,6 +86,11 @@ def toUpper (b : UInt8) : UInt8 := if isLower b then b - caseOffset else b
 theorem control_not_printable (c : Control) : isPrintable c.byte = false := by
   cases c <;> decide
 
+-- Check the decoder in the other direction too, including all non-ASCII bytes.
+#guard (List.range UInt8.size).all fun n =>
+  let b := n.toUInt8
+  (Control.ofByte? b).map Control.byte == (if isControl b then some b else none)
+
 #guard Control.ofByte? 10 == some .lf && Control.ofByte? 127 == some .del
 #guard [32, 126, 128, 255].all fun b => (Control.ofByte? b).isNone
 #guard isPrintable 32 && !isGraphic 32 && isGraphic 126 && !isPrintable 127
