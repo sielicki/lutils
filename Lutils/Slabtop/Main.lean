@@ -54,18 +54,20 @@ private def slabtopOptions (path : String) (sortBy : SlabSort) (args : List Stri
   | ["--sort"] => optionError "option '--sort' requires an argument"
   | ["--file"] => optionError "option '--file' requires an argument"
   | arg :: rest => do
-      if arg.startsWith "--sort=" then
-        slabtopOptions path (← slabSortKey (arg.drop 7).copy) rest
-      else if arg.startsWith "-s" then
-        slabtopOptions path (← slabSortKey (arg.drop 2).copy) rest
+      if let some key := arg.dropPrefix? "--sort=" <|> arg.dropPrefix? "-s" then
+        slabtopOptions path (← slabSortKey key.copy) rest
       else if arg.startsWith "--" then optionError s!"unrecognized option '{arg}'"
       else throw "invalid arguments (see --help)"
 
 -- Only request extra slabinfo fields for keys that need them. Older saved
 -- snapshots can contain just the first four columns.
-private def slabField (fields : List String) (index : Nat) : Except String Nat := do
-  let some value := fields[index]? | throw "missing slabinfo field"
-  parseNumber value
+private def objectsPerSlab : List String → Except String Nat
+  | objects :: _ => parseNumber objects
+  | _ => .error "missing slabinfo field"
+
+private def pagesPerSlab : List String → Except String Nat
+  | _ :: pages :: _ => parseNumber pages
+  | _ => .error "missing slabinfo field"
 
 namespace Slabtop
 
@@ -98,8 +100,8 @@ private def snapshot (sortBy : SlabSort) (lines : List String) : Except String (
       | .active => parseNumber active
       | .objects => pure objects
       | .size => pure objSize
-      | .objectsPerSlab => slabField extra 0
-      | .pagesPerSlab => slabField extra 1
+      | .objectsPerSlab => objectsPerSlab extra
+      | .pagesPerSlab => pagesPerSlab extra
       | .utilization => do
           if objects == 0 then pure 0 else pure (utilization (← parseNumber active) objects)
       | .slabs | .activeSlabs | .cacheSize => do
@@ -108,7 +110,7 @@ private def snapshot (sortBy : SlabSort) (lines : List String) : Except String (
           if sortBy == .activeSlabs then parseNumber used
           else if sortBy == .slabs then parseNumber total
           -- Page size is constant across caches, so comparing pages suffices.
-          else pure ((← parseNumber total) * (← slabField extra 1))
+          else pure ((← parseNumber total) * (← pagesPerSlab extra))
       | .bytes | .name => pure bytes
     caches := caches.push ⟨name, key, s!"{active} {count} {size} {bytes}"⟩
   return caches.toList.mergeSort fun a b =>
@@ -116,6 +118,8 @@ private def snapshot (sortBy : SlabSort) (lines : List String) : Except String (
 
 #guard (slabtopOptions "/proc/slabinfo" .bytes ["-sn", "--file", "saved", "--sort=U"]).toOption ==
   some ("saved", .utilization)
+#guard (objectsPerSlab ["9"]).toOption == some 9
+#guard (pagesPerSlab ["?", "2"]).toOption == some 2
 #guard (snapshot .utilization ["# name active objects", "empty ? 0 8", "brief 2 3 08"]).toOption ==
   some [⟨"brief", 66, "2 3 08 24"⟩, ⟨"empty", 0, "? 0 8 0"⟩]
 #guard (snapshot .cacheSize ["a 1 4 64 4 1 : slabdata 1 2", "z 1 2 8 2 4 : slabdata 1 1"]).toOption ==

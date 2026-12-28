@@ -86,6 +86,16 @@ def escapeByte (input : List Char) : UInt8 × Nat :=
   let digits := (input.take byteDigits).takeWhile isDigit
   ((digits.foldl appendDigit 0).toUInt8, digits.length)
 
+/-- Use all three digits so a following digit in the filename is unambiguous. -/
+def quoteByte (byte : UInt8) : String :=
+  let digits := Nat.toDigits radix byte.toNat
+  String.ofList ('\\' :: (List.replicate (byteDigits - digits.length) '0' ++ digits))
+
+#guard (List.range UInt8.size).all fun n =>
+  match (quoteByte n.toUInt8).toList with
+  | '\\' :: digits => escapeByte (digits ++ ['7']) == (n.toUInt8, byteDigits) && digits.length == byteDigits
+  | _ => false
+
 theorem escapeByte_consumed (input : List Char) :
     (escapeByte input).2 ≤ 3 ∧ (escapeByte input).2 ≤ input.length := by
   have short (xs : List Char) : (xs.takeWhile isDigit).length ≤ xs.length := by

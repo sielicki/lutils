@@ -1,13 +1,35 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Upstream feature review
 
-[All findings](tests/source-findings.tsv) · [Probe results](tests/source-probes.json) · [Probe source](tests/source_probe.py) · [Linux run](https://github.com/sielicki/lutils/actions/runs/52221722361/job/161488982904)
+[All findings](tests/source-findings.tsv) · [Probe results](tests/source-probes.json) · [System probe](tests/source_probe.py) · [BusyBox probe](tests/source_busybox_probe.py) · [Linux run](https://github.com/sielicki/lutils/actions/runs/52224898924/job/161499139887)
 
-The review covered every “Yes” row in the [README at 3b8886e](https://github.com/sielicki/lutils/blob/3b8886e9f6f54b2eceb4457db06d488fa2403ddc/README.md). It found **715 feature differences across 268 command names**, including 52 that depend on the BusyBox build. The most urgent problems return success with lost data or a false match.
+The review covered all 410 “Yes” rows in the [README at 3b8886e](https://github.com/sielicki/lutils/blob/3b8886e9f6f54b2eceb4457db06d488fa2403ddc/README.md). It found **715 source findings across 268 of 276 command names**, including 52 that depend on the BusyBox build. The most urgent problems return success with lost data or a false match.
 
-## What reproduced on Linux
+**[79 of 83 targeted comparisons](https://github.com/sielicki/lutils/actions/runs/52224898924/job/161499139887) differed** across 47 of 49 commands on [merged main at 191847a](https://github.com/sielicki/lutils/commit/191847aae310f5e2daec6955fed74f36ae22df27). Lutils exited zero in 35 of those cases, including 29 where the reference also exited zero. The examples were chosen because the source suggested problems. These counts cannot measure overall compatibility. No package substitution or system rebuild was attempted.
 
-**24 of 26 deliberately selected probes differed** across 15 of 16 commands. In 14 cases lutils returned zero despite the difference. In nine of those, both tools returned zero. The probes exercise 24 source findings. Two cases each explore the same Base64 and numfmt finding. No package substitution or system rebuild was attempted.
+| Reference on Linux | Probes | Different | Different with lutils exit 0 |
+| --- | ---: | ---: | ---: |
+| GNU tools | 50 | 48 | 19 |
+| BusyBox | 29 | 28 | 15 |
+| util-linux | 3 | 3 | 1 |
+| procps-ng | 1 | 0 | 0 |
+
+## Common unsupported flags and operations
+
+| Area | Observed on the runner |
+| --- | --- |
+| Staging files | GNU accepted `cp --parents`, `install -o`, `install -g`, `mktemp --suffix=.log` and `mktemp -q`. Lutils rejected each option. |
+| Finding files | Lutils rejected `find -xdev`, `-mtime 0` and `-mmin -3`. GNU selected the newly created file in each case. |
+| Shell scripts | The external `test` and `[` executables returned status 2 for `-r data` on a readable file. GNU returned 0. Shell builtins can hide this difference. |
+| Process control | Lutils read `timeout -s TERM` and `timeout --foreground` as invalid durations and returned 125. It treated `setsid -w` as a program to execute. |
+| Reports | Lutils rejected `id -G`, `ls -lh`, `df -h`, `lsblk -o TYPE` and `printf '%8.3s'`. |
+| Streams | Lutils rejected `dd status=progress`, `tail -f` with piped input, `shuf -i 7-7` and `shuf -r`. The pipe case checks option acceptance and EOF handling. |
+| Environment | With `TZ=EST5`, `date -d @0 +%z` printed `+0000` in place of `-0500`. With `OMP_THREAD_LIMIT=1`, `nproc` returned 4 on a runner where GNU returned 1. With `DU_BLOCK_SIZE=1`, `du` reported 4 in place of 4096. |
+| Combined flags | `tar -tvf` omitted the metadata. `hexdump -b -x` omitted the hexadecimal words. Both commands returned success. |
+
+Other source findings affect the main purpose of a utility. The reviewed `mount` lists mounts but rejects a source and target, `dmesg` needs a saved log, and `more` streams the whole input without an interactive pager. These three were reviewed in source only.
+
+## GNU differences to fix first
 
 | Fix first | Example | GNU result | lutils result |
 | --- | --- | --- | --- |
@@ -28,13 +50,6 @@ The [raw observations](tests/source-probes.json) include the remaining examples,
 
 **Two version distinctions matter.** Both `cut` probes matched the runner’s GNU 9.4. The more recent [GNU parser](https://github.com/coreutils/coreutils/blob/fe71ff3d6f8a8e1c512883c4153ec629a5e4cb2d/src/cut.c#L1400) supports a multibyte delimiter and [avoids splitting characters](https://github.com/coreutils/coreutils/blob/fe71ff3d6f8a8e1c512883c4153ec629a5e4cb2d/src/cut.c#L1502) with `-b -n`. The unpadded final Base64 record is also version-sensitive. GNU 9.4 writes eight correct bytes and exits 1. The newer upstream test expects success. The fully padded pair reproduces the corruption independently.
 
-### Evidence and reproduction
-
-[Audit commit c249307](https://github.com/sielicki/lutils/commit/c249307a1aae0685d2b4a899dee20ad95040f101) adds only a probe script and a call from the standalone test harness. Application code is identical to the baseline. The audit branch is separate from the code-quality PRs. The [GitHub Actions job](https://github.com/sielicki/lutils/actions/runs/52221722361/job/161488982904) prints one `AUDIT` JSON record per invocation in the standalone build step. Its success means the comparison finished.
-
-The standalone harness call was removed after the run. To reproduce the comparison on an Ubuntu runner after building the applets, run `python3 tests/source_probe.py` from the repository root.
-
-Each invocation uses a fresh temporary directory on Ubuntu 24.04 with `LC_ALL=C.UTF-8` and `TZ=UTC`. The reference programs come from `/usr/bin`. The version output was `base64 (GNU coreutils) 9.4`, `diff (GNU diffutils) 3.10`, `/usr/bin/sed (GNU sed) 4.9`, `grep (GNU grep) 3.11`, `tar (GNU tar) 1.35`, `xargs (GNU findutils) 4.9.0`. The `reference` and `lutils` arrays record exit code, stdout, selected filesystem effects and stderr. Equality compares the exit code, the first 120 stdout bytes and the recorded effects. Stderr is diagnostic only, capped at 110 bytes. The filesystem checks cover a literal `-` output file and tar member names and hard-link flags. Examples outside that set rely on status and stdout.
 
 <details>
 <summary>Source locations for the examples</summary>
@@ -55,6 +70,32 @@ Each invocation uses a fresh temporary directory on Ubuntu 24.04 with `LC_ALL=C.
   - `cut -d CHAR` — [upstream](https://github.com/coreutils/coreutils/blob/fe71ff3d6f8a8e1c512883c4153ec629a5e4cb2d/src/cut.c#L1400) and [lutils](https://github.com/sielicki/lutils/blob/3b8886e9f6f54b2eceb4457db06d488fa2403ddc/Lutils/Cut/Main.lean#L351)
 
 </details>
+
+## Where BusyBox and GNU disagree
+
+The [BusyBox 1.37.0 comparison](https://github.com/sielicki/lutils/actions/runs/52224607705/job/161498248584) used the project’s Nix build with `LC_ALL=C`. Of 29 selected probes, 28 differed across 18 utilities. These differences need a choice of reference before changing shared behavior.
+
+| Invocation | BusyBox 1.37.0 | lutils | GNU source |
+| --- | --- | --- | --- |
+| `install -m u+x data copy` | Starts from 0755 and produces 0755 | Starts from zero and produces 0100. The non-root runner could not read the new file. | [Starts from zero](https://github.com/coreutils/coreutils/blob/fe71ff3d6f8a8e1c512883c4153ec629a5e4cb2d/src/install.c#L1097) |
+| `tee -` | Sends the input to stdout twice | Writes it once to stdout and once to a file named `-` | [Opens the named file](https://github.com/coreutils/coreutils/blob/fe71ff3d6f8a8e1c512883c4153ec629a5e4cb2d/src/tee.c#L259) |
+| `sort -c left right` | Reports disorder when `b,c` is followed by `a,b` | Passes because each file is sorted separately | [Rejects multiple input files in check mode](https://github.com/coreutils/coreutils/blob/fe71ff3d6f8a8e1c512883c4153ec629a5e4cb2d/src/sort.c#L5136) |
+
+Other useful cases include `awk -f one -f two`, which loses the first script in lutils, and `fold -w 30`, which replaces all three high bytes of `63 61 66 c3 a9 ff 0a` with question marks. BusyBox preserved them. The runner accepted `gzip -1`, `gzip -n`, `unzip -d DIR` and `unzip ARCHIVE -x NAME`. Lutils rejected all four.
+
+The one match was `xxd -p -c 0` with 35 bytes of input. Both wrapped after 30 bytes. The [BusyBox source snapshot](https://git.busybox.net/busybox/tree/util-linux/hexdump_xxd.c?id=9a522fa7e410551a7099b8a94a124b5b681d0148#n284) suppresses that wrap when zero is explicit.
+
+## Evidence and reproduction
+
+The TSV references the [source snapshot at 3b8886e](https://github.com/sielicki/lutils/tree/3b8886e9f6f54b2eceb4457db06d488fa2403ddc). The README inventory was unchanged through the ten cleanup merges. The [expanded audit commit](https://github.com/sielicki/lutils/commit/7f4cc30e83025248e26b7c5fd2e6f9585f6e32de) added probes and temporary calls from the test harnesses to [191847a](https://github.com/sielicki/lutils/commit/191847aae310f5e2daec6955fed74f36ae22df27). All 55 observations from the [first GNU run](https://github.com/sielicki/lutils/actions/runs/52221722361/job/161488982904) and [BusyBox run](https://github.com/sielicki/lutils/actions/runs/52224607705/job/161498248584) repeated on the measured fields. The [expanded run](https://github.com/sielicki/lutils/actions/runs/52224898924/job/161499139887) added 28 cases. Its success means the comparisons finished.
+
+The 83 probes exercise 80 individual source findings. They use fresh temporary directories on Ubuntu 24.04. The two scripts record exit code, stdout, selected filesystem effects and stderr, in that order. Equality compares status, a stdout prefix of up to 120 bytes and the recorded effects. Stderr is diagnostic only, capped at 110 bytes. With `pgrep -a` and a pattern that matches no process, both programs returned 1 with empty stdout. Only stderr revealed that lutils rejected the arguments. The two `cut` cases and one `xxd` case also matched on measured fields.
+
+To reproduce on a Linux CI runner after building `//:applets`, run `python3 tests/source_probe.py` from the repository root and `python3 tests/source_busybox_probe.py` in the project’s Nix test environment with `LUTILS_BUSYBOX_BIN` set. The temporary calls were removed after the run. The programs print one `AUDIT` JSON record per case.
+
+- The first script uses `/usr/bin`, `LC_ALL=C.UTF-8` and `TZ=UTC` with per-probe environment overrides in the JSON. It checks literal `-` output files, tar member names and hard-link flags, and installation owner, group and size. Generated temporary names are normalized, with file existence, prefix and suffix checked separately.
+- The second uses the pinned BusyBox and `LC_ALL=C`. It checks selected output paths, permissions and up to 60 bytes per file. The first attempt stopped on an unreadable output. The completed runs record that condition alongside the mode.
+- The runner reported `base64 (GNU coreutils) 9.4`, `diff (GNU diffutils) 3.10`, `/usr/bin/sed (GNU sed) 4.9`, `grep (GNU grep) 3.11`, `tar (GNU tar) 1.35`, `xargs (GNU findutils) 4.9.0`, `lsblk from util-linux 2.39.3`, `pgrep from procps-ng 4.0.4`, `BusyBox v1.37.0 () multi-call binary.`. The source snapshots below may differ.
 
 ## Coverage
 

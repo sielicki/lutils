@@ -14,6 +14,8 @@ import Lutils.Shared.AsciiClass
 import Lutils.Shared.Caret
 import Lutils.Grep.Regex
 import Lutils.Shared.LineEndings
+import Lutils.Awk.Program
+import Lutils.Xargs.Batch
 import Lutils.Shared.TabColumns
 import Lutils.Strings.Stream
 import Lutils.Unexpand.Main
@@ -26,6 +28,7 @@ import Lutils.Mkfifo.Main
 import Lutils.Reformime.Main
 import Lutils.Setfacl.Main
 import Lutils.Shared.Acl.Entries
+import Lutils.Shared.LegacySum
 import Lutils.Shared.BaseEncoding
 import Lutils.Shared.Calculator
 import Lutils.Shared.Copy
@@ -39,6 +42,8 @@ import Lutils.Shared.Dhcp.Packet
 import Lutils.Shared.Dhcp.Wire
 import Lutils.Shared.Octal
 import Lutils.Shared.Mode
+import Lutils.Kill.Main
+import Lutils.Shared.Hex
 import Lutils.Shared.Posix
 import Lutils.Shared.ProcessId
 import Lutils.Shared.ProofGuard
@@ -104,8 +109,11 @@ open scoped Lutils
 #guard_proofs Lutils.Hexdump.signedWord_bounds
 #guard_proofs Lutils.Strings.isRunByte_control, Lutils.Strings.step_valid, Lutils.Strings.pending_lt
 #guard_proofs Lutils.LineEndings.convert_append, Lutils.LineEndings.convert_twice
+#guard_proofs Lutils.Ascii.Control.escape_roundtrip, Lutils.Ascii.toUpper_idempotent, Lutils.Awk.upper_idempotent
+#guard_proofs Lutils.TabUtf8.seen_le_two, Lutils.Xargs.argvBytes_cons
 #guard_proofs Lutils.TabColumnState.advance_ascii, Lutils.TabColumnState.advance_le, Lutils.unexpandFinish_noPending
 #guard_proofs Lutils.grepClass_span, Lutils.GrepAtom.literal_accepts_self
+#guard_proofs Lutils.Calendar.weekdayOfEpochDay_periodic, Lutils.Calendar.clock_exact, Lutils.Calendar.clock_eq_iff
 #guard_proofs Lutils.Time.secondParts_exact, Lutils.Time.clockParts_exact
 #guard_proofs Lutils.Linux.elapsedParts_exact, Lutils.formatNanos_length
 #guard_proofs Lutils.Install.permissions_override
@@ -132,6 +140,7 @@ open scoped Lutils
 #guard_proofs Lutils.Mode.Spec.outside_scope
 #guard_proofs Lutils.Calculator.validExponent_toNat, Lutils.TextApplet.parseDimension_bounds
 #guard_proofs Lutils.ProcessId.valid_iff
+#guard_proofs Lutils.Kill.listedName_status, Lutils.Hex.parseLower_valid
 #guard_proofs Lutils.Posix.parseProcessId_iff, Lutils.Posix.parsePriority_iff, Lutils.Posix.parseSignalNumber_iff
 #guard_proofs Lutils.Posix.Launch.argv_nonempty
 #guard_proofs Lutils.Rpm.Table.entry_bounds
@@ -153,6 +162,7 @@ open scoped Lutils
 #guard_proofs Lutils.Sysstat.hundredths_error, Lutils.Sysstat.hundredths_le, Lutils.Usleep.sleepMillis_bounds
 #guard_proofs Lutils.Xxd.first_row_error
 #guard_proofs Lutils.Setfacl.removeAll_masked
+#guard_proofs Lutils.LegacySum.bsdBlocks_bounds, Lutils.LegacySum.sysvBlocks_bounds
 #guard_proofs Lutils.BaseEncoding.invalidDigit_outside_alphabet, Lutils.BaseEncoding.packZ85_roundtrip
 #guard_proofs Lutils.BaseEncoding.alphabet_nodup, Lutils.BaseEncoding.pack64_roundtrip,
   Lutils.BaseEncoding.pack32_roundtrip, Lutils.BaseEncoding.blockTail_size
@@ -175,6 +185,7 @@ open scoped Lutils
 #guard_proofs Lutils.Tftp.serial_periodic
 #guard_proofs Lutils.Tftp.serial_successor_ne
 #guard_proofs Lutils.Tftp.last_block_bounds
+#guard_proofs Lutils.Tftp.blockPayload_fits, Lutils.Tftp.payload_final_iff
 #guard_proofs Lutils.Tftp.accept_iff
 #guard_proofs Lutils.Tftp.duplicate_acked
 #guard_proofs Lutils.Tftp.final_short

@@ -83,9 +83,10 @@ def word (hi lo : UInt8) : Word :=
 
 theorem word_roundtrip (w : Word) : word (high w) (low w) = w := by
   apply Fin.ext
-  change w.val / 256 % 256 * 256 + w.val % 256 = w.val
-  have : w.val < 65536 := w.isLt
-  omega
+  change w.val / UInt8.size % UInt8.size * UInt8.size + w.val % UInt8.size = w.val
+  have fits : w.val / UInt8.size < UInt8.size :=
+    (Nat.div_lt_iff_lt_mul (by decide : 0 < UInt8.size)).mpr w.isLt
+  rw [Nat.mod_eq_of_lt fits, Nat.div_add_mod']
 
 theorem fault_code_injective (x y : Fault) : x.code = y.code ↔ x = y := by
   cases x <;> cases y <;> decide
@@ -98,13 +99,24 @@ private def field (s : String) : List UInt8 := s.toUTF8.data.toList ++ [0]
 private def pairs (opts : Fields) : List UInt8 :=
   opts.flatMap fun (k, v) => field k ++ field v
 
+-- RFC 1350 and RFC 2347 opcodes all have a zero high byte. Share the
+-- low bytes between encoding and decoding. Local notation keeps the raw
+-- byte literals in patterns so the wire proofs can reduce each match.
+local notation "rrqOpcode" => 1
+local notation "wrqOpcode" => 2
+local notation "dataOpcode" => 3
+local notation "ackOpcode" => 4
+local notation "errorOpcode" => 5
+local notation "oackOpcode" => 6
+
 def Packet.encodeList : Packet → List UInt8
-  | .request r => [0, if r.direction == .read then 1 else 2] ++ field r.filename ++
-      field r.mode.name ++ pairs r.options
-  | .data n bytes => 0 :: 3 :: high n :: low n :: bytes.data.toList
-  | .ack n => [0, 4, high n, low n]
-  | .error code msg => 0 :: 5 :: high code :: low code :: field msg
-  | .oack opts => 0 :: 6 :: pairs opts
+  | .request r =>
+    let op : UInt8 := if r.direction == .read then rrqOpcode else wrqOpcode
+    [0, op] ++ field r.filename ++ field r.mode.name ++ pairs r.options
+  | .data n bytes => 0 :: dataOpcode :: high n :: low n :: bytes.data.toList
+  | .ack n => [0, ackOpcode, high n, low n]
+  | .error code msg => 0 :: errorOpcode :: high code :: low code :: field msg
+  | .oack opts => 0 :: oackOpcode :: pairs opts
 
 def Packet.encode (p : Packet) : ByteArray := ⟨p.encodeList.toArray⟩
 
@@ -138,16 +150,16 @@ private def request (dir : Direction) (bytes : List UInt8) : Except Fault Packet
   return .request ⟨dir, name, mode, ← options rest⟩
 
 def decodeList : List UInt8 → Except Fault Packet
-  | 0 :: 1 :: xs => request .read xs
-  | 0 :: 2 :: xs => request .write xs
-  | 0 :: 3 :: a :: b :: xs =>
+  | 0 :: rrqOpcode :: xs => request .read xs
+  | 0 :: wrqOpcode :: xs => request .write xs
+  | 0 :: dataOpcode :: a :: b :: xs =>
     if xs.length ≤ maxBlockBytes then .ok (.data (word a b) ⟨xs.toArray⟩) else .error .illegal
-  | [0, 4, a, b] => .ok (.ack (word a b))
-  | 0 :: 5 :: a :: b :: xs => do
+  | [0, ackOpcode, a, b] => .ok (.ack (word a b))
+  | 0 :: errorOpcode :: a :: b :: xs => do
     let [msg] ← fields xs | throw .illegal
     unless msg.isEmpty || validField msg do throw .illegal
     return .error (word a b) msg
-  | 0 :: 6 :: xs => do
+  | 0 :: oackOpcode :: xs => do
     let opts ← options (← fields xs)
     if opts.isEmpty then throw .negotiation
     return .oack opts

@@ -76,5 +76,3 @@ with tempfile.TemporaryDirectory() as tmp:
     assert path.read_bytes() == samples[3] and path.with_suffix(".lzo").exists()
 
 print(f"lzop passed {len(samples)} two-way BusyBox transfers, corruption and file checks.")
-
-subprocess.run(["python3", "tests/source_busybox_probe.py"], check=True)

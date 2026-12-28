@@ -14,19 +14,32 @@ namespace Kill
 def signalNumber? (raw : String) : Option Nat :=
   -- SIG is a prefix for names only. In particular SIG9 must never send KILL.
   if let some n := raw.toNat? then
-    if n ≤ 64 then some n else none
+    if n ≤ Signals.maxNumber then some n else none
   else
-    let name := raw.toUpper
-    let key := if name.startsWith "SIG" then (name.drop 3).copy else name
-    Signals.table.lookup key
+    Signals.table.lookup (Signals.withoutPrefix raw.toUpper)
 
 private def signalHelp : String :=
-  let rows := Signals.table ++ [("RTMIN", 34), ("RTMAX", 64)]
+  let rows := Signals.table ++ [("RTMIN", Signals.realtimeMin), ("RTMAX", Signals.maxNumber)]
+  let numberWidth := 2
+  let nameWidth := 8
   "\n".intercalate (rows.map fun (name, n) =>
-    padLeft 2 ' ' (toString n) ++ " " ++ name ++ String.ofList (List.replicate (8 - name.length) ' '))
+    padLeft numberWidth ' ' (toString n) ++ " " ++ name ++
+    String.ofList (List.replicate (nameWidth - name.length) ' '))
+
+private def shellStatusBase : Nat := 128
+
+/-- The operand of kill -l is a signal number or a shell exit status.
+Subtract the offset at most once, so large invalid statuses never wrap. -/
+private def listedNumber (n : Nat) : Nat :=
+  if shellStatusBase ≤ n then n - shellStatusBase else n
+
+private theorem listedNumber_status (signal : Nat) :
+    listedNumber (signal + 128) = signal := by
+  unfold listedNumber shellStatusBase
+  rw [ite_eq_left (show 128 ≤ signal + 128 by omega), Nat.add_sub_cancel]
 
 def listedName? (n : Nat) : Option String :=
-  match if 128 ≤ n then n - 128 else n with
+  match listedNumber n with
   | 0 => none
   | i + 1 => Signals.names[i]?
 
@@ -34,11 +47,11 @@ def listedName? (n : Nat) : Option String :=
 theorem listedName_status (i : Nat) (hi : i < Signals.names.length) :
     listedName? (i + 1) = some Signals.names[i] ∧
     listedName? (i + 1 + 128) = some Signals.names[i] := by
-  have fits : Signals.names.length < 128 := by decide
-  have small : ¬ 128 ≤ i + 1 := by omega
-  have large : 128 ≤ i + 1 + 128 := by omega
+  have fits : Signals.names.length < shellStatusBase := by decide
+  have direct : listedNumber (i + 1) = i + 1 :=
+    ite_eq_right (Nat.not_le.mpr (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) fits))
   unfold listedName?
-  rw [ite_eq_right small, ite_eq_left large, Nat.add_sub_cancel]
+  rw [direct, listedNumber_status]
   simp [hi]
 
 private def listSignal? (raw : String) : Option String :=
@@ -76,6 +89,8 @@ def parse (args : List String) : Except String Plan :=
     | _ => .error "expected at most one signal"
   | _ => parseSend args
 
+#guard listedName? 129 == some "HUP" && listedName? 159 == some "SYS"
+#guard (listedName? 160).isNone && (listedName? 257).isNone
 #guard parse ["-l", "137"] = .ok (.print "KILL")
 #guard parse ["--list", "sigpoll"] = .ok (.print "29")
 #guard parse ["-l", "128"] = .error "unknown signal"

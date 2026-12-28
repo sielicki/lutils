@@ -3,6 +3,36 @@ import Lutils.Shared.Dhcp.Packet
 
 namespace Lutils.Dhcp
 
+-- BOOTP header operations are distinct from the DHCP message type option.
+def bootRequest : UInt8 := 1
+def bootReply : UInt8 := 2
+
+namespace OptionCode
+
+def subnetMask : UInt8 := 1
+def router : UInt8 := 3
+def dnsServers : UInt8 := 6
+def hostName : UInt8 := 12
+def domainName : UInt8 := 15
+def broadcastAddress : UInt8 := 28
+def ntpServers : UInt8 := 42
+def requestedAddress : UInt8 := 50
+def leaseTime : UInt8 := 51
+def messageType : UInt8 := 53
+def serverId : UInt8 := 54
+def requestList : UInt8 := 55
+def message : UInt8 := 56
+def maximumSize : UInt8 := 57
+def renewalTime : UInt8 := 58
+def rebindingTime : UInt8 := 59
+def vendorClass : UInt8 := 60
+def clientId : UInt8 := 61
+def tftpServerName : UInt8 := 66
+def bootfileName : UInt8 := 67
+def relayAgent : UInt8 := 82
+
+end OptionCode
+
 inductive Kind where
   | discover | offer | request | decline | ack | nak | release | inform
   deriving DecidableEq, BEq
@@ -31,8 +61,8 @@ def parse : Bytes → Option Kind
   | _ => none
 
 def op : Kind → UInt8
-  | .offer | .ack | .nak => 2
-  | _ => 1
+  | .offer | .ack | .nak => bootReply
+  | _ => bootRequest
 
 theorem roundtrip (k : Kind) : parse [k.code] = some k := by
   cases k <;> decide
@@ -92,10 +122,18 @@ theorem addresses_roundtrip (first : IPv4) (rest : List IPv4) :
 def atLeast (n : Nat) (bs : Bytes) : Option Bytes :=
   if n ≤ bs.length then some bs else none
 
+private def nonemptyBytes := atLeast 1
+
+-- A client identifier must include its type and at least one more octet.
+private def clientIdBytes := atLeast 2
+
+/-- Minimum value of the maximum DHCP message size option (RFC 2132 §9.10). -/
+private def minimumAdvertisedSize : Nat := 576
+
 def maxSize (bs : Bytes) : Option UInt16 :=
   match Codec.word16.exact? bs with
   | none => none
-  | some n => if 576 ≤ n.toNat then some n else none
+  | some n => if minimumAdvertisedSize ≤ n.toNat then some n else none
 
 theorem maxSize_iff (bs : Bytes) (n : UInt16) :
     maxSize bs = some n ↔ bs = Codec.word16.put n ∧ 576 ≤ n.toNat := by
@@ -112,12 +150,12 @@ theorem maxSize_iff (bs : Bytes) (n : UInt16) :
         exact ⟨hm, valid⟩
       · contradiction
   · rintro ⟨eq, valid⟩
-    simp [maxSize, eq, valid]
+    simp [maxSize, minimumAdvertisedSize, eq, valid]
 
 /-- RFC 2132 §3.3 requires the subnet mask before any router addresses. -/
 def maskFirst (xs : List Fragment) : Bool :=
-  !(xs.any (·.code == 1)) ||
-    xs.findIdx (·.code == 1) ≤ xs.findIdx (·.code == 3)
+  !(xs.any (·.code == OptionCode.subnetMask)) ||
+    xs.findIdx (·.code == OptionCode.subnetMask) ≤ xs.findIdx (·.code == OptionCode.router)
 
 /-- A typed view of common RFC 2132 options. Names and identifiers stay
 octet strings. The underlying Packet retains every TLV, including extensions. -/
@@ -143,28 +181,31 @@ structure Parameters where
   tftp : Option Bytes := none
   bootfile : Option Bytes := none
 
+private def readOption (xs : List Fragment) (code : UInt8) (decode : Bytes → Option α) :=
+  optionalValue decode (lookup code xs)
+
 def Parameters.parse (xs : List Fragment) : Option Parameters := do
-  let kind ← Kind.parse (← lookup 53 xs)
+  let kind ← Kind.parse (← lookup OptionCode.messageType xs)
   guard (maskFirst xs)
-  let subnet ← optionalValue Codec.ip.exact? (lookup 1 xs)
-  let routers ← optionalValue addresses (lookup 3 xs)
-  let dns ← optionalValue addresses (lookup 6 xs)
-  let host ← optionalValue (atLeast 1) (lookup 12 xs)
-  let domain ← optionalValue (atLeast 1) (lookup 15 xs)
-  let broadcast ← optionalValue Codec.ip.exact? (lookup 28 xs)
-  let ntp ← optionalValue addresses (lookup 42 xs)
-  let requested ← optionalValue Codec.ip.exact? (lookup 50 xs)
-  let duration ← optionalValue Codec.word32.exact? (lookup 51 xs)
-  let server ← optionalValue Codec.ip.exact? (lookup 54 xs)
-  let requestList ← optionalValue (atLeast 1) (lookup 55 xs)
-  let message ← optionalValue (atLeast 1) (lookup 56 xs)
-  let maximum ← optionalValue maxSize (lookup 57 xs)
-  let t1 ← optionalValue Codec.word32.exact? (lookup 58 xs)
-  let t2 ← optionalValue Codec.word32.exact? (lookup 59 xs)
-  let vendorClass ← optionalValue (atLeast 1) (lookup 60 xs)
-  let clientId ← optionalValue (atLeast 2) (lookup 61 xs)
-  let tftp ← optionalValue (atLeast 1) (lookup 66 xs)
-  let bootfile ← optionalValue (atLeast 1) (lookup 67 xs)
+  let subnet ← readOption xs OptionCode.subnetMask Codec.ip.exact?
+  let routers ← readOption xs OptionCode.router addresses
+  let dns ← readOption xs OptionCode.dnsServers addresses
+  let host ← readOption xs OptionCode.hostName nonemptyBytes
+  let domain ← readOption xs OptionCode.domainName nonemptyBytes
+  let broadcast ← readOption xs OptionCode.broadcastAddress Codec.ip.exact?
+  let ntp ← readOption xs OptionCode.ntpServers addresses
+  let requested ← readOption xs OptionCode.requestedAddress Codec.ip.exact?
+  let duration ← readOption xs OptionCode.leaseTime Codec.word32.exact?
+  let server ← readOption xs OptionCode.serverId Codec.ip.exact?
+  let requestList ← readOption xs OptionCode.requestList nonemptyBytes
+  let message ← readOption xs OptionCode.message nonemptyBytes
+  let maximum ← readOption xs OptionCode.maximumSize maxSize
+  let t1 ← readOption xs OptionCode.renewalTime Codec.word32.exact?
+  let t2 ← readOption xs OptionCode.rebindingTime Codec.word32.exact?
+  let vendorClass ← readOption xs OptionCode.vendorClass nonemptyBytes
+  let clientId ← readOption xs OptionCode.clientId clientIdBytes
+  let tftp ← readOption xs OptionCode.tftpServerName nonemptyBytes
+  let bootfile ← readOption xs OptionCode.bootfileName nonemptyBytes
   return {
     kind := kind, subnet, routers, dns, host, domain, broadcast, ntp, requested, duration,
     server, requestList, message, maximum, t1, t2, vendorClass, clientId, tftp, bootfile }

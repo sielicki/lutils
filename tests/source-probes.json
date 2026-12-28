@@ -1,13 +1,17 @@
 {
   "baseline": "3b8886e9f6f54b2eceb4457db06d488fa2403ddc",
-  "run": "https://github.com/sielicki/lutils/actions/runs/52221722361",
+  "runtime": "191847aae310f5e2daec6955fed74f36ae22df27",
+  "run": "https://github.com/sielicki/lutils/actions/runs/52224898924/job/161499139887",
   "versions": [
     "base64 (GNU coreutils) 9.4",
     "diff (GNU diffutils) 3.10",
     "/usr/bin/sed (GNU sed) 4.9",
     "grep (GNU grep) 3.11",
     "tar (GNU tar) 1.35",
-    "xargs (GNU findutils) 4.9.0"
+    "xargs (GNU findutils) 4.9.0",
+    "lsblk from util-linux 2.39.3",
+    "pgrep from procps-ng 4.0.4",
+    "BusyBox v1.37.0 () multi-call binary."
   ],
   "probes": [
     {
@@ -28,7 +32,9 @@
         "b'AB\\x04\\x14 '",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "base64-padded",
@@ -48,7 +54,9 @@
         "b'1234\\x03\\x13#3@'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "base64-short",
@@ -68,7 +76,9 @@
         "b'1234\\x03\\x13#3@'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "diff-brief",
@@ -90,7 +100,9 @@
         "b''",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "join-line",
@@ -113,7 +125,9 @@
         "b'x one two\\n'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "join-case",
@@ -135,7 +149,9 @@
         "b''",
         "",
         "b\"join: unsupported option: '-i'\\n\""
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "sed-range",
@@ -159,7 +175,9 @@
         "b''",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "sed-append",
@@ -179,7 +197,9 @@
         "b''",
         "",
         "b'sed: unsupported command\\n'"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "grep-digits",
@@ -199,7 +219,9 @@
         "b''",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "grep-word",
@@ -220,7 +242,9 @@
         "b''",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "sha-ignore",
@@ -241,7 +265,9 @@
         "b'data: OK\\n'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "sha-comment",
@@ -262,7 +288,9 @@
         "b'data: OK\\n'",
         "",
         "b'sha256sum: WARNING: 1 line is improperly formatted\\n'"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "uniq-dash",
@@ -283,7 +311,9 @@
         "b''",
         "dash file b'alpha\\nbeta\\n'",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "uniq-group",
@@ -304,7 +334,9 @@
         "b'alpha\\nalpha\\n\\nbeta\\n'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "numfmt-first",
@@ -324,7 +356,9 @@
         "b'1.0K\\n2.0K\\n'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "numfmt-name",
@@ -344,7 +378,9 @@
         "b'1.0K\\n'",
         "",
         "b'numfmt: invalid number: \\xe2\\x80\\x98labels\\xe2\\x80\\x99\\n'"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "xargs-bytes",
@@ -366,7 +402,9 @@
         "b''",
         "",
         "b'xargs: expected UTF-8 input\\n'"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "xargs-quotes",
@@ -387,7 +425,9 @@
         "b'one\\ntwo'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "tar-hardlink",
@@ -410,7 +450,9 @@
         "b''",
         "[('data', False), ('alias', False)]",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "tar-exclude",
@@ -434,7 +476,9 @@
         "b''",
         "",
         "b'tar: unsupported member selection in creation mode\\n'"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "expr-chain",
@@ -458,7 +502,9 @@
         "b''",
         "",
         "b'expr: syntax error\\n'"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "sum-overflow",
@@ -478,7 +524,9 @@
         "b'255 32897\\n'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "cut-bytes",
@@ -499,7 +547,9 @@
         "b'\\xc3\\n'",
         "",
         "b''"
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "cut-field",
@@ -520,7 +570,9 @@
         "b''",
         "",
         "b\"cut: the delimiter must be a single character\\nTry 'cut --help' for more information.\\n\""
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "cp-parents",
@@ -542,7 +594,9 @@
         "b''",
         "",
         "b\"cp: invalid option -- '--parents'\\n\""
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
     },
     {
       "case": "dd-status",
@@ -555,14 +609,1318 @@
         0,
         "b'alpha\\nalpha\\nbeta\\n'",
         "",
-        "b'0+1 records in\\n0+1 records out\\n17 bytes copied, 3.7836e-05 s, 449 kB/s\\n'"
+        "b'0+1 records in\\n0+1 records out\\n17 bytes copied, 3.7881e-05 s, 449 kB/s\\n'"
       ],
       "lutils": [
         1,
         "b''",
         "",
         "b\"dd: unsupported status 'progress'\\n\""
-      ]
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "find-xdev",
+      "tool": "find",
+      "args": [
+        "data",
+        "-xdev",
+        "-print"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'data\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'find: unsupported find expression -xdev\\n'"
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "find-minutes",
+      "tool": "find",
+      "args": [
+        "data",
+        "-mmin",
+        "-3",
+        "-print"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'data\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'find: unsupported find expression -mmin\\n'"
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "find-days",
+      "tool": "find",
+      "args": [
+        "data",
+        "-mtime",
+        "0",
+        "-print"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'data\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'find: unsupported find expression -mtime\\n'"
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "install-owner",
+      "tool": "install",
+      "args": [
+        "-o",
+        "1001",
+        "data",
+        "copy"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "(True, True, 17)",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"install: unsupported option: '-o'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "install-group",
+      "tool": "install",
+      "args": [
+        "-g",
+        "1001",
+        "data",
+        "copy"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "(True, True, 17)",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"install: unsupported option: '-g'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "mktemp-suffix",
+      "tool": "mktemp",
+      "args": [
+        "--suffix=.log",
+        "t.XXXXXX"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "<generated name>",
+        "(True, True, True)",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"mktemp: unsupported option '--suffix=.log'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "test-read",
+      "tool": "test",
+      "args": [
+        "-r",
+        "data"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        2,
+        "b''",
+        "",
+        "b\"test: unknown predicate: '-r'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "bracket-read",
+      "tool": "[",
+      "args": [
+        "-r",
+        "data",
+        "]"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        2,
+        "b''",
+        "",
+        "b\"[: unknown predicate: '-r'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "test-and",
+      "tool": "test",
+      "args": [
+        "-f",
+        "data",
+        "-a",
+        "-d",
+        "dir"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        2,
+        "b''",
+        "",
+        "b'test: invalid expression\\n'"
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "timeout-signal",
+      "tool": "timeout",
+      "args": [
+        "-s",
+        "TERM",
+        "5",
+        "/usr/bin/true"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        125,
+        "b''",
+        "",
+        "b\"timeout: invalid time interval '-s'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "timeout-foreground",
+      "tool": "timeout",
+      "args": [
+        "--foreground",
+        "5",
+        "/usr/bin/true"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        125,
+        "b''",
+        "",
+        "b\"timeout: invalid time interval '--foreground'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "tail-pipe",
+      "tool": "tail",
+      "args": [
+        "-f"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'a\\nb\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'tail: option -f/--follow is not supported yet\\n'"
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "shuf-range",
+      "tool": "shuf",
+      "args": [
+        "-i",
+        "7-7"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'7\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"shuf: unsupported option: '-i'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "shuf-repeat",
+      "tool": "shuf",
+      "args": [
+        "-r",
+        "-n",
+        "2",
+        "-e",
+        "a"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'a\\na\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"shuf: unsupported option: '-r'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "printf-precision",
+      "tool": "printf",
+      "args": [
+        "%8.3s",
+        "abcdef"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'     abc'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'printf: unsupported conversion %s\\n'"
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "id-groups",
+      "tool": "id",
+      "args": [
+        "-G"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'1001 4 100 117 999\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"id: unknown option 'G'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "ls-human",
+      "tool": "ls",
+      "args": [
+        "-lh",
+        "data"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'-rw-r--r-- 2 runner runner 17 Dec 28 04:38 data\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"ls: invalid option -- 'h'\\nUsage: ls [OPTION]... [FILE]...\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "df-human",
+      "tool": "df",
+      "args": [
+        "-h",
+        "data"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'Filesystem      Size  Used Avail Use% Mounted on\\n/dev/root       145G   80G   66G  55% /\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'df: unsupported option\\n'"
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "date-zone",
+      "tool": "date",
+      "args": [
+        "-d",
+        "@0",
+        "+%z"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'-0500\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'+0000\\n'",
+        "",
+        "b''"
+      ],
+      "environment": {
+        "TZ": "EST5"
+      },
+      "upstream": "GNU"
+    },
+    {
+      "case": "nproc-limit",
+      "tool": "nproc",
+      "args": [],
+      "same": false,
+      "reference": [
+        0,
+        "b'1\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'4\\n'",
+        "",
+        "b''"
+      ],
+      "environment": {
+        "OMP_THREAD_LIMIT": "1"
+      },
+      "upstream": "GNU"
+    },
+    {
+      "case": "tar-verbose",
+      "tool": "tar",
+      "args": [
+        "-tvf",
+        "archive.tar"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'-rw-r--r-- runner/runner    17 2026-12-28 04:38 data\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'data\\n'",
+        "",
+        "b''"
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "lsblk-columns",
+      "tool": "lsblk",
+      "args": [
+        "-o",
+        "TYPE"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'TYPE\\ndisk\\npart\\npart\\npart\\npart\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'lsblk: invalid arguments (see --help)\\n'"
+      ],
+      "environment": {},
+      "upstream": "util-linux"
+    },
+    {
+      "case": "hexdump-two",
+      "tool": "hexdump",
+      "args": [
+        "-b",
+        "-x"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'0000000 101 102 012                                                    \\n0000000    4241    000a                         '",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'0000000 101 102 012                                                    \\n0000003\\n'",
+        "",
+        "b''"
+      ],
+      "environment": {},
+      "upstream": "util-linux"
+    },
+    {
+      "case": "pgrep-list",
+      "tool": "pgrep",
+      "args": [
+        "-a",
+        "^zq_non_ex_12$"
+      ],
+      "same": true,
+      "reference": [
+        1,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'pgrep: invalid arguments (see --help)\\n'"
+      ],
+      "environment": {},
+      "upstream": "procps-ng"
+    },
+    {
+      "case": "setsid-wait",
+      "tool": "setsid",
+      "args": [
+        "-w",
+        "/usr/bin/true"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'setsid: No such file or directory\\n'"
+      ],
+      "environment": {},
+      "upstream": "util-linux"
+    },
+    {
+      "case": "du-unit",
+      "tool": "du",
+      "args": [
+        "data"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'4096\\tdata\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'4\\tdata\\n'",
+        "",
+        "b''"
+      ],
+      "environment": {
+        "DU_BLOCK_SIZE": "1"
+      },
+      "upstream": "GNU"
+    },
+    {
+      "case": "dircolors-shell",
+      "tool": "dircolors",
+      "args": [],
+      "same": false,
+      "reference": [
+        0,
+        "b\"setenv LS_COLORS ''\\n\"",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b\"LS_COLORS='';\\nexport LS_COLORS\\n\"",
+        "",
+        "b''"
+      ],
+      "environment": {
+        "SHELL": "/bin/tcsh"
+      },
+      "upstream": "GNU"
+    },
+    {
+      "case": "mktemp-quiet",
+      "tool": "mktemp",
+      "args": [
+        "-q",
+        "t.XXXXXX"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "<generated name>",
+        "(True, True, False)",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"mktemp: unsupported option '-q'\\n\""
+      ],
+      "environment": {},
+      "upstream": "GNU"
+    },
+    {
+      "case": "awk-files",
+      "tool": "awk",
+      "args": [
+        "-f",
+        "one",
+        "-f",
+        "two"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'alpha\\nbeta\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'beta\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "awk-regex",
+      "tool": "awk",
+      "args": [
+        "-F",
+        ":+",
+        "{print $2}"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'beta\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'awk: expected a single-byte field separator\\n'"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "dd-count",
+      "tool": "dd",
+      "args": [
+        "iflag=count_bytes",
+        "count=3"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'alp'",
+        "",
+        "b'0+1 records in\\n0+1 records out\\n3 bytes (3B) copied, 0.000016 seconds, 183.1KB/s\\n'"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"dd: unsupported input flag 'count_bytes'\\n\""
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "echo-byte",
+      "tool": "echo",
+      "args": [
+        "-e",
+        "\\xFF"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'\\xff\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'\\xc3\\xbf\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "echo-octal",
+      "tool": "echo",
+      "args": [
+        "-e",
+        "\\101"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'A\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'\\\\101\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "ed-write",
+      "tool": "ed",
+      "args": [
+        "data"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'17\\n17\\n'",
+        "[['saved', '0o644', \"b'alpha\\\\nalpha\\\\nbeta\\\\n'\"]]",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b'17\\n'",
+        "",
+        "b'ed: unsupported command\\n'"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "fold-binary",
+      "tool": "fold",
+      "args": [
+        "-w",
+        "30"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'caf\\xc3\\xa9\\xff\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'caf???\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "fold-width",
+      "tool": "fold",
+      "args": [
+        "-3"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'alp\\nha\\nalp\\nha\\nbet\\na\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"fold: unsupported option: '-3'\\n\""
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "grep-fixed",
+      "tool": "grep",
+      "args": [
+        "-Fio",
+        "cat"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'cat\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'Cat\\ncAt\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "grep-recursive",
+      "tool": "grep",
+      "args": [
+        "-r",
+        "needle"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'needle\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "gzip-level",
+      "tool": "gzip",
+      "args": [
+        "-1",
+        "-c"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'\\x1f\\x8b\\x08\\x00\\x00\\x00\\x00\\x00\\x00\\x03K\\xcc)\\xc8H\\xe4J\\x04\\x93I\\xa9%\\x89\\\\\\x004r\\xf2&\\x11\\x00\\x00\\x00'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'gzip: unsupported option: -1\\n'"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "gzip-no-name",
+      "tool": "gzip",
+      "args": [
+        "-n",
+        "-c"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'\\x1f\\x8b\\x08\\x00\\x00\\x00\\x00\\x00\\x00\\x03K\\xcc)\\xc8H\\xe4J\\x04\\x93I\\xa9%\\x89\\\\\\x004r\\xf2&\\x11\\x00\\x00\\x00'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'gzip: unsupported option: -n\\n'"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "hd-extra",
+      "tool": "hd",
+      "args": [
+        "-x"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'00000000  61 62 0a                                          |ab.|\\n0000000    6261    000a                               '",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'00000000  61 62 0a                                          |ab.|\\n00000003\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "install-mode",
+      "tool": "install",
+      "args": [
+        "-m",
+        "u+x",
+        "data",
+        "copy"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b''",
+        "[['copy', '0o755', \"b'alpha\\\\nalpha\\\\nbeta\\\\n'\"]]",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b''",
+        "[['copy', '0o100', 'permission denied']]",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "od-both",
+      "tool": "od",
+      "args": [
+        "-b",
+        "-c"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'0000000 141 142 012\\n          a   b  \\\\n\\n0000003\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'0000000 141 142 012\\n0000003\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "od-name",
+      "tool": "od",
+      "args": [
+        "-a"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'0000000   a   b  nl\\n0000003\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"od: unsupported option: '-a'\\n\""
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "sed-next",
+      "tool": "sed",
+      "args": [
+        "N"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'alpha\\nalpha\\nbeta\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'sed: unsupported command\\n'"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "sort-boundary",
+      "tool": "sort",
+      "args": [
+        "-c",
+        "left",
+        "right"
+      ],
+      "same": false,
+      "reference": [
+        1,
+        "b''",
+        "",
+        "b'Check line 2\\n'"
+      ],
+      "lutils": [
+        0,
+        "b''",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "sort-sign",
+      "tool": "sort",
+      "args": [
+        "-n"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'2\\n+5\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'+5\\n2\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "strings-fields",
+      "tool": "strings",
+      "args": [
+        "-fo",
+        "data"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'data:       0 alpha\\ndata:       6 alpha\\ndata:      14 beta\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"strings: unsupported option: '-fo'\\n\""
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "sum-bsd",
+      "tool": "sum",
+      "args": [
+        "-r",
+        "data"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'45110     1 \\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'45110     1 data\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "sum-both",
+      "tool": "sum",
+      "args": [
+        "-rs"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'45110     1 \\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'1478 1\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "tee-dash",
+      "tool": "tee",
+      "args": [
+        "-"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'alpha\\nalpha\\nbeta\\nalpha\\nalpha\\nbeta\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'alpha\\nalpha\\nbeta\\n'",
+        "[['-', '0o644', \"b'alpha\\\\nalpha\\\\nbeta\\\\n'\"]]",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "tr-hex",
+      "tool": "tr",
+      "args": [
+        "\\x41",
+        "X"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'Xx41\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'AXXX\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "tr-set",
+      "tool": "tr",
+      "args": [
+        "é",
+        "X"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'XX\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'\\xc3\\xa9\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "unzip-dir",
+      "tool": "unzip",
+      "args": [
+        "-d",
+        "out",
+        "input.zip"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'Archive:  input.zip\\n  inflating: member\\n  inflating: exclude\\n'",
+        "[['out/member', '0o600', \"b'kept'\"], ['out/exclude', '0o600', \"b'skip'\"]]",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"unzip: unsupported option: '-d'\\n\""
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "unzip-skip",
+      "tool": "unzip",
+      "args": [
+        "input.zip",
+        "-x",
+        "exclude"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'Archive:  input.zip\\n  inflating: member\\n'",
+        "[['member', '0o600', \"b'kept'\"]]",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b\"unzip: unsupported option: '-x'\\n\""
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "xxd-offset",
+      "tool": "xxd",
+      "args": [
+        "-r"
+      ],
+      "same": false,
+      "reference": [
+        0,
+        "b'\\x00\\x00AB'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        1,
+        "b''",
+        "",
+        "b'xxd: expected contiguous addresses\\n'"
+      ],
+      "upstream": "BusyBox"
+    },
+    {
+      "case": "xxd-columns",
+      "tool": "xxd",
+      "args": [
+        "-p",
+        "-c",
+        "0"
+      ],
+      "same": true,
+      "reference": [
+        0,
+        "b'616161616161616161616161616161616161616161616161616161616161\\n6161616161\\n'",
+        "",
+        "b''"
+      ],
+      "lutils": [
+        0,
+        "b'616161616161616161616161616161616161616161616161616161616161\\n6161616161\\n'",
+        "",
+        "b''"
+      ],
+      "upstream": "BusyBox"
     }
-  ]
+  ],
+  "skipped": []
 }

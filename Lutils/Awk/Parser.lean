@@ -175,6 +175,11 @@ private def condition (input : List String) : Except String Condition := do
 private def quoted (token : String) : Except String String :=
   if token.startsWith "\"" then .ok (token.drop 1).copy else .error "expected a string literal"
 
+/-- Reject oversize widths as soon as a decimal digit takes them past the limit. -/
+private def extendWidth (width : Nat) (digit : Char) : Except String Nat :=
+  let next := width * 10 + (digit.toNat - '0'.toNat)
+  if next > TextApplet.maxLayoutDimension then .error "printf width out of range" else .ok next
+
 /-- Bind the arguments to conversions before any input or output. -/
 private def parseFormat (format : String) (args : List Item) : Except String (Array FormatPart) := do
   let mut parts := #[]
@@ -191,8 +196,7 @@ private def parseFormat (format : String) (args : List Item) : Except String (Ar
       conversion := false
     else if c.isDigit then
       if width == 0 && c == '0' then zeroPad := true
-      width := width * 10 + (c.toNat - '0'.toNat)
-      if width > TextApplet.maxLayoutDimension then throw "printf width out of range"
+      width ← extendWidth width c
     else
       if !text.isEmpty then
         parts := parts.push (FormatPart.literal text.toUTF8)
@@ -260,7 +264,9 @@ def parseProgram (script : String) : Except String Program := do
 #guard (parseProgram "BEGIN {print 1} END {s += }").toOption.isNone
 
 #guard match parseProgram "NR == 2 {print $2, $NF;}" with
-  | .ok p => (p.step { nr := 2, fnr := 1, cols := fields "a::b".toUTF8 58 }).2 == " b\n".toUTF8
+  | .ok p =>
+    let cols := fields "a::b".toUTF8 ':'.toNat.toUInt8
+    (p.step { nr := 2, fnr := 1, cols }).2 == " b\n".toUTF8
   | _ => false
 #guard match parseProgram "NF {print}", parseProgram "{print $NF}" with
   | .ok select, .ok last =>

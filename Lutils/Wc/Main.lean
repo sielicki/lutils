@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Wc utility implementation. -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.Common
 import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Locale
@@ -50,36 +51,30 @@ def wcShortColumn? : Char → Option WcColumn
   | 'L' => some .maxLine
   | _ => none
 
-private def wcTab : UInt8 := 9
-private def wcLineFeed : UInt8 := 10
-private def wcFormFeed : UInt8 := 12
-private def wcCarriageReturn : UInt8 := 13
-private def wcSpaceByte : UInt8 := 32
-private def wcDelete : UInt8 := 0x7f
 private def wcNoBreakSpace : UInt8 := 0xa0
 
 /-- Count newlines directly over bytes, without building a list or decoding text. -/
 private def wcNewlineStep (count : Nat) (byte : UInt8) : Nat :=
-  if byte == wcLineFeed then count + 1 else count
+  if byte == Ascii.Control.lf.byte then count + 1 else count
 
 def wcNewlineCount (data : ByteArray) : Nat :=
   data.data.foldl wcNewlineStep 0
 
 private theorem wcCountFold (bytes : List UInt8) (start : Nat) :
     bytes.foldl wcNewlineStep start =
-      start + bytes.count (10 : UInt8) := by
+      start + bytes.count Ascii.Control.lf.byte := by
   induction bytes generalizing start with
   | nil => simp
   | cons byte rest ih =>
-      by_cases h : byte = 10
-      · simp [wcNewlineStep, wcLineFeed, h, ih]; omega
-      · simp [wcNewlineStep, wcLineFeed, h, ih]
+      by_cases h : byte = Ascii.Control.lf.byte
+      · simp [wcNewlineStep, h, ih]; omega
+      · simp [wcNewlineStep, h, ih]
 
 /-- The allocation-free fold counts exactly the newlines in the backing array. -/
 theorem wcNewlineCount_eq_count (data : ByteArray) :
     wcNewlineCount data = data.data.toList.count (10 : UInt8) := by
-  rw [wcNewlineCount, ← Array.foldl_toList]
-  simpa using wcCountFold data.data.toList 0
+  rw [wcNewlineCount, ← Array.foldl_toList, wcCountFold, Nat.zero_add,
+    show Ascii.Control.lf.byte = 10 from rfl]
 
 /-- The counts needed when only `-l` and/or `-c` are requested. -/
 def wcByteCounts (data : ByteArray) : WcCounts :=
@@ -128,16 +123,15 @@ structure WcScanState where
 
 /-- GNU's extra word separators are disabled when POSIXLY_CORRECT is set. -/
 @[inline] private def wcSpace (byte : UInt8) (gnuSpaces : Bool) : Bool :=
-  byte == wcSpaceByte || (gnuSpaces && byte == wcNoBreakSpace) ||
-    (byte >= wcTab && byte <= wcCarriageReturn)
+  Ascii.isSpace byte || (gnuSpaces && byte == wcNoBreakSpace)
 
 theorem wcSpace_exact (byte : UInt8) (gnuSpaces : Bool := true) :
     wcSpace byte gnuSpaces = (byte == 32 || (gnuSpaces && byte == 160) ||
       byte == 9 || byte == 10 || byte == 11 || byte == 12 || byte == 13) := by
+  have ascii : Ascii.isSpace byte = (byte == 32 || (9 ≤ byte && byte ≤ 13)) := rfl
   apply Bool.eq_iff_iff.mpr
-  simp only [wcSpace, wcSpaceByte, wcNoBreakSpace, wcTab, wcCarriageReturn,
-    Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
-    beq_iff_eq, ge_iff_le, UInt8.le_iff_toNat_le, ← UInt8.toNat_inj, UInt8.toNat_ofNat]
+  simp only [wcSpace, ascii, wcNoBreakSpace, Bool.or_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq, beq_iff_eq, UInt8.le_iff_toNat_le, ← UInt8.toNat_inj, UInt8.toNat_ofNat]
   cases gnuSpaces <;> simp <;> constructor <;> intro h <;> omega
 
 /-- Scan one bounded input chunk. The mode is selected once per chunk. -/
@@ -150,7 +144,7 @@ def wcScanChunk (mode : WcScanMode) (state : WcScanState)
   | .bytes => pure ()
   | .lines =>
     for byte in input do
-      if byte == wcLineFeed then lines := lines + 1
+      if byte == Ascii.Control.lf.byte then lines := lines + 1
   | .words =>
     for byte in input do
       if wcSpace byte gnuSpaces then inWord := false
@@ -159,7 +153,7 @@ def wcScanChunk (mode : WcScanMode) (state : WcScanState)
         inWord := true
   | .linesAndWords =>
     for byte in input do
-      if byte == wcLineFeed then lines := lines + 1
+      if byte == Ascii.Control.lf.byte then lines := lines + 1
       if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
@@ -253,22 +247,17 @@ private theorem wcUtf8Ascii (byte : UInt8) (h : byte.toNat < 128) :
 
 /-- UTF-8 locale whitespace plus GNU's optional nonbreaking separators. -/
 @[inline] private def wcUnicodeSpace (c : Nat) (gnuSpaces : Bool) : Bool :=
-  c == wcSpaceByte.toNat || (c >= wcTab.toNat && c <= wcCarriageReturn.toNat) || c == 0x1680 ||
-  (c >= 0x2000 && c <= 0x200a && c != 0x2007) ||
-  c == 0x2028 || c == 0x2029 || c == 0x205f || c == 0x3000 ||
-  (gnuSpaces && (c == wcNoBreakSpace.toNat || c == 0x2007 || c == 0x202f || c == 0x2060))
+  if c < UInt8.size then wcSpace (UInt8.ofNat c) gnuSpaces
+  else c == 0x1680 || (c >= 0x2000 && c <= 0x200a && c != 0x2007) ||
+    c == 0x2028 || c == 0x2029 || c == 0x205f || c == 0x3000 ||
+    (gnuSpaces && (c == 0x2007 || c == 0x202f || c == 0x2060))
 
 /-- Classifying a single byte as its own code point agrees with the Unicode
 classifier over the entire byte range, including optional GNU nonbreaking space. -/
 theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
     wcSpace byte gnuSpaces = wcUnicodeSpace byte.toNat gnuSpaces := by
-  have bound := UInt8.toNat_lt byte
-  apply Bool.eq_iff_iff.mpr
-  simp only [wcSpace, wcUnicodeSpace, wcSpaceByte, wcNoBreakSpace, wcTab, wcCarriageReturn,
-    Bool.or_eq_true, Bool.and_eq_true,
-    decide_eq_true_eq, beq_iff_eq, bne_iff_ne, ge_iff_le, UInt8.le_iff_toNat_le,
-    ← UInt8.toNat_inj, UInt8.toNat_ofNat]
-  cases gnuSpaces <;> simp <;> constructor <;> intro h <;> omega
+  have bound : byte.toNat < UInt8.size := UInt8.toNat_lt byte
+  rw [wcUnicodeSpace, ite_eq_left bound, UInt8.ofNat_toNat]
 
 #guard wcSpace 160 true && !wcSpace 160 false
 #guard wcUnicodeSpace 0x2007 true && !wcUnicodeSpace 0x2007 false
@@ -276,8 +265,8 @@ theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
 
 /-- Terminal cell width for printable Unicode scalar values. -/
 private def wcUnicodeWidth (c : Nat) : Nat :=
-  if c < wcSpaceByte.toNat || (c >= wcDelete.toNat && c < wcNoBreakSpace.toNat) then 0
-  else if c < wcDelete.toNat then 1
+  if c < wcNoBreakSpace.toNat then
+    if Ascii.isPrintable c.toUInt8 then 1 else 0
   else if wcZeroCellCategory c then 0
   else if c >= 0x1100 && (
       c <= 0x115f || c == 0x2329 || c == 0x232a ||
@@ -295,12 +284,10 @@ private def wcUnicodeWidth (c : Nat) : Nat :=
 private theorem wcUnicodeWidth_le_two (c : Nat) : wcUnicodeWidth c ≤ 2 := by
   unfold wcUnicodeWidth
   split
-  · omega
+  · split <;> omega
   · split
     · omega
-    · split
-      · omega
-      · split <;> omega
+    · split <;> omega
 
 #guard wcUnicodeWidth 0x00ad == 0 && wcUnicodeWidth 0x0903 == 1
 #guard wcUnicodeWidth 0x3099 == 0 && wcUnicodeWidth 0x309b == 2
@@ -341,7 +328,7 @@ def wcUnicodeWordChunk (mode : WcScanMode) (state : WcUnicodeWordState)
           words := words + 1
           inWord := true
         decoder := {}
-      if byte == wcLineFeed then lines := lines + 1
+      if byte == Ascii.Control.lf.byte then lines := lines + 1
       if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
@@ -412,11 +399,11 @@ structure WcWidthState where
   decoder : WcUtf8Decoder := {}
 
 @[inline] private def wcResetsColumn (byte : UInt8) : Bool :=
-  byte == wcLineFeed || byte == wcCarriageReturn || byte == wcFormFeed
+  byte == Ascii.Control.lf.byte || byte == Ascii.Control.cr.byte || byte == Ascii.Control.ff.byte
 
 @[inline] private def wcAdvanceColumn (column : Nat) (byte : UInt8) : Nat :=
-  if byte == wcTab then TabWidth.eight.next column
-  else if byte >= wcSpaceByte && byte < wcDelete then column + 1
+  if byte == Ascii.Control.ht.byte then TabWidth.eight.next column
+  else if Ascii.isPrintable byte then column + 1
   else column
 
 /-- Only the current terminal column and maximum are needed for `-L`. -/
@@ -465,7 +452,7 @@ def wcTextChunk (locale : WcLocale) (state : WcTextState)
           words := words + 1
           inWord := true
         decoder := {}
-      if byte == wcLineFeed then
+      if byte == Ascii.Control.lf.byte then
         lines := lines + 1
       chars := chars + 1
       if wcSpace byte gnuSpaces then inWord := false
@@ -613,8 +600,8 @@ private def wcParse (prog : String) (unicode : Bool) (args : List String) :
 
 private def wcDiagnosticPath (path : String) (unicode : Bool) : String :=
   if path.isEmpty || path.startsWith "#" || path.startsWith "~" ||
-      path.toList.any (fun c => c.toNat ≤ wcSpaceByte.toNat ||
-        (c.toNat ≥ wcDelete.toNat && (!unicode || c.toNat < wcNoBreakSpace.toNat)) ||
+      path.toList.any (fun c => c.toNat ≤ ' '.toNat ||
+        (c.toNat ≥ Ascii.Control.del.byte.toNat && (!unicode || c.toNat < wcNoBreakSpace.toNat)) ||
         ":'\"\\$;&|<>*?[](){}!`".contains c) then shellQuotePath path unicode
   else path
 
@@ -638,7 +625,6 @@ private inductive WcInputs where
   | stream (label : String) (reader : DelimitedReader)
 
 private def wcFileListPreloadLimit : UInt64 := 10 * 1024 * 1024
-private def wcFileListTerminator : UInt8 := 0
 
 /-- As in GNU wc, pre-read regular lists up to 10 MiB for column alignment.
 For pipes and larger lists, count each file immediately with unpadded columns. -/
@@ -656,7 +642,7 @@ private def wcInputs (source : WcSource) (unicode : Bool) : IO WcInputs := do
       throw (IO.userError s!"cannot open {shellQuotePath path unicode} for reading: {describeError e}")
     -- A buffered read on a FIFO can block while the producer waits for output.
     let mut reader : DelimitedReader :=
-      { handle, terminator := wcFileListTerminator,
+      { handle, terminator := Ascii.Control.nul.byte,
         chunkSize := if regular.isSome then ByteChunkSize.sixtyFourKiB.value else 1 }
     let some md := regular | return .stream label reader
     if md.byteSize > wcFileListPreloadLimit then return .stream label reader

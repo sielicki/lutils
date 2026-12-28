@@ -43,18 +43,23 @@ private def number (s : String) : Except Fault Nat := do
   let some n := s.toNat? | throw .negotiation
   return n
 
-private def maxWindowBlocks : Nat := 65535
+/-- RFC 2349 uses zero in a read request to ask for the download size. -/
+private def downloadSizeQuery : Nat := 0
+
+/-- RFC 7440 permits any positive 16-bit block count in the request. -/
+private def validWindowSize (blocks : Nat) : Bool :=
+  0 < blocks && blocks < UInt16.size
+
 private def stopAndWaitBlocks : Nat := 1
 
 /-- RFC 2348 permits reducing a block size. RFC 2349 requires the same
-timeout, and the same upload size. A download asks for the size with zero.
-This implementation supports the stop-and-wait subset of RFC 7440. -/
+timeout and upload size. Only stop-and-wait windows are supported. -/
 def accepts (dir : Direction) (key : String) (asked actual : Nat) : Bool :=
   match key with
   | "blksize" => (blockSize asked).isSome && (blockSize actual).isSome && actual ≤ asked
   | "timeout" => (seconds actual).isSome && actual == asked
-  | "tsize" => if dir = .read then asked == 0 else actual == asked
-  | "windowsize" => 1 ≤ asked && asked ≤ maxWindowBlocks && actual == stopAndWaitBlocks
+  | "tsize" => if dir = .read then asked == downloadSizeQuery else actual == asked
+  | "windowsize" => validWindowSize asked && actual == stopAndWaitBlocks
   | _ => false
 
 theorem accepted_block (dir : Direction) (asked n : Nat)
@@ -73,7 +78,7 @@ theorem upload_size_exact (asked n : Nat) :
 
 theorem download_size_query (asked n : Nat) :
     accepts .read "tsize" asked n = true ↔ asked = 0 := by
-  simp [accepts]
+  simp [accepts, downloadSizeQuery]
 
 /-- Start from defaults. An option absent from the OACK has no effect. -/
 def negotiate (r : Request) (reply : Fields) : Except Fault Settings := do
@@ -108,6 +113,9 @@ def offer (r : Request) (readSize : Option Nat) : Except Fault (Fields × Settin
   let reply := chosen.reverse
   return (reply, ← negotiate r reply)
 
+#guard
+  let window := accepts .read "windowsize"
+  !window 0 1 && window 1 1 && window 65535 1 && !window 65536 1 && !window 8 2
 #guard
   let req : Request := ⟨.read, "x", .octet, [("blksize", "1024"), ("timeout", "2")]⟩
   (negotiate req [("blksize", "8")]).toOption.map (·.block.val) == some 8 &&
