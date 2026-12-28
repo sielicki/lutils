@@ -31,20 +31,40 @@ def parse (args : List String) : Except String Options := do
   if action == .extract && archive == "-" then throw "extraction requires a named archive"
   return ⟨action, flags.count 'q', archive, names.map String.toUTF8⟩
 
+private def asciiDelete := 0x7f
+private def c1ControlLimit := 0xa0
+
 def printable (s : String) : String :=
   String.ofList (s.toList.map fun c =>
-    if c.toNat < 32 || (127 ≤ c.toNat && c.toNat < 160) then '?' else c)
+    if c.toNat < ' '.toNat || (asciiDelete ≤ c.toNat && c.toNat < c1ControlLimit) then '?' else c)
+
+private def Dos.epoch := 1980
+private def Dos.dayBits := 5
+private def Dos.monthBits := 4
+private def Dos.twoSecondBits := 5
+private def Dos.minuteBits := 6
+private def Dos.hourBits := 5
+private def Dos.timeBits := Dos.twoSecondBits + Dos.minuteBits + Dos.hourBits
+
+private def dosPart (word offset width : Nat) : Nat :=
+  (word >>> offset) % (1 <<< width)
 
 -- The date occupies the high word and the time the low word. ZIP stores
 -- local wall time, so listing needs no timezone conversion.
 private def dosTime (stamp : Nat) : String :=
   let two := fun n : Nat => padLeft 2 '0' (toString n)
-  let date := stamp / 65536
-  s!"{two (date / 32 % 16)}-{two (date % 32)}-{1980 + date / 512} " ++
-    s!"{two (stamp / 2048 % 32)}:{two (stamp / 32 % 64)}"
+  let date := stamp >>> Dos.timeBits
+  let day := dosPart date 0 Dos.dayBits
+  let month := dosPart date Dos.dayBits Dos.monthBits
+  let year := Dos.epoch + (date >>> (Dos.dayBits + Dos.monthBits))
+  let hour := dosPart stamp (Dos.twoSecondBits + Dos.minuteBits) Dos.hourBits
+  let minute := dosPart stamp Dos.twoSecondBits Dos.minuteBits
+  s!"{two month}-{two day}-{year} {two hour}:{two minute}"
+
+def lengthColumnWidth := 9
 
 def Member.listing (entry : Member) : String :=
-  padLeft 9 ' ' (toString entry.size) ++ "  " ++ dosTime entry.modified ++
+  padLeft lengthColumnWidth ' ' (toString entry.size) ++ "  " ++ dosTime entry.modified ++
     "   " ++ printable (decodeLossy entry.name)
 
 structure Target where
@@ -59,6 +79,12 @@ structure Plan where
   entries : Array Target
   directories : List Target
 
+private def unixTypeMask := 0o170000
+private def unixDirectory := 0o040000
+private def unixRegularFile := 0o100000
+private def permissionBits := 0o777
+private def defaultFileMode := 0o666
+
 /-- Validate every selected name before creating anything. Normalized aliases
 share a destination. Only regular files and directories have a write operation. -/
 def targets (entries : Array (Member × Nat)) : Except String Plan := do
@@ -68,12 +94,13 @@ def targets (entries : Array (Member × Nat)) : Except String Plan := do
     if name.contains ':' || name.endsWith "/." then throw "unsafe ZIP filename"
     let .ok (some path) := Tar.memberPath name | throw "unsafe ZIP filename"
     let directory := name.endsWith '/'
-    let mode := entry.unixMode.getD (if directory then 0o777 else 0o666)
-    let kind := mode &&& 0o170000
-    if kind != 0 && kind != (if directory then 0o040000 else 0o100000) then
+    let mode := entry.unixMode.getD (if directory then permissionBits else defaultFileMode)
+    let kind := mode &&& unixTypeMask
+    if kind != 0 && kind != (if directory then unixDirectory else unixRegularFile) then
       throw "unsupported ZIP member type"
     if directory && entry.size != 0 then throw "nonempty ZIP directory"
-    result := result.push (Target.mk entry start name path directory (mode &&& 0o777).toUInt32)
+    let permissions := (mode &&& permissionBits).toUInt32
+    result := result.push (Target.mk entry start name path directory permissions)
   -- In component order a parent immediately precedes its first descendant.
   -- This also puts explicit directories before any children that need them.
   let ordered := result.toList.mergeSort fun a b => compare a.path.parts b.path.parts != .gt
