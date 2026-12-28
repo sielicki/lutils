@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Hex
 import Lutils.Shared.Linux
 import Lutils.Shared.MemorySize
 
@@ -8,15 +9,8 @@ open Linux
 
 namespace Lsmem
 
-private def hexDigits := "0123456789abcdef".toList
-private def radix := hexDigits.length
-
 def blockSize (hex : String) : Except String Nat := do
-  let mut size := 0
-  for c in hex.toLower.toList do
-    let digit := hexDigits.idxOf c
-    if digit >= radix then throw "invalid memory block size"
-    size := size * radix + digit
+  let some size := Hex.parseLower? hex.toLower | throw "invalid memory block size"
   return size
 
 structure Options where
@@ -55,7 +49,9 @@ end Lsmem
 private def addressDigits := 16
 
 private def address (n : Nat) : String :=
-  "0x" ++ padLeft addressDigits '0' (String.ofList (Nat.toDigits Lsmem.radix n))
+  "0x" ++ padLeft addressDigits '0' (String.ofList (Nat.toDigits Hex.radix n))
+
+#guard address 4096 == "0x0000000000001000"
 
 private def summaryLine (label value : String) : IO Unit :=
   let labelWidth := 33

@@ -38,11 +38,10 @@ def runTop : Applet := linuxApplet
           let pid := if pid == 0 then self else pid
           ids := pid :: ids
         rest := tail
+    | ["-o"] => usageError
     | arg :: tail =>
-        if arg.startsWith "-o" && arg != "-o" then
-          rest := "-o" :: (arg.drop 2).copy :: tail
-        else if arg.startsWith "--sort-override=" then
-          rest := "-o" :: (arg.drop "--sort-override=".length).copy :: tail
+        if let some value := arg.dropPrefix? "-o" <|> arg.dropPrefix? "--sort-override=" then
+          rest := "-o" :: value.copy :: tail
         else usageError
   let tasks ← processes
   let tasks := if ids.isEmpty then tasks else tasks.filter (fun row => ids.contains row.pid)
