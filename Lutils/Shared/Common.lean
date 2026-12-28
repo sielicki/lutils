@@ -37,6 +37,21 @@ def exitUsage : UInt32 := 2
 def reportError (prog msg : String) : IO Unit :=
   IO.eprintln s!"{prog}: {msg}"
 
+-- The OS error code carried by IO.Error follows the host ABI. These
+-- match patterns preserve the Linux values used by the applets.
+namespace Errno
+
+@[match_pattern] def exdev : UInt32 := 18
+@[match_pattern] def enotdir : UInt32 := 20
+@[match_pattern] def eisdir : UInt32 := 21
+@[match_pattern] def epipe : UInt32 := 32
+
+-- These two numbers in particular differ on BSD systems.
+@[match_pattern] def linuxNameTooLong : UInt32 := 36
+@[match_pattern] def linuxSymlinkLoop : UInt32 := 40
+
+end Errno
+
 /-- Human-readable reason for an `IO.Error`, close to `strerror` wording. -/
 def describeError : IO.Error → String
   | .noFileOrDirectory _ _ _ => "No such file or directory"
@@ -49,6 +64,18 @@ def describeError : IO.Error → String
   | .userError msg => msg
   | e => e.toString
 
+/-- Refine errors for applets which report failed path lookups. -/
+def describeLookupError : IO.Error → String
+  | .inappropriateType _ Errno.enotdir _ => "Not a directory"
+  | .invalidArgument _ Errno.linuxNameTooLong _ => "File name too long"
+  | .invalidArgument _ Errno.linuxSymlinkLoop _ => "Too many levels of symbolic links"
+  | e => describeError e
+
+#guard describeLookupError (.inappropriateType none 20 "") == "Not a directory"
+#guard describeLookupError (.invalidArgument none 36 "") == "File name too long"
+#guard describeLookupError (.invalidArgument none 40 "") == "Too many levels of symbolic links"
+#guard describeLookupError (.invalidArgument none 22 "bad path") == "bad path"
+
 /-- Print `prog: path: reason` to stderr. -/
 def reportFileError (prog path : String) (e : IO.Error) : IO Unit :=
   reportError prog s!"{path}: {describeError e}"
@@ -57,8 +84,10 @@ def reportFileError (prog path : String) (e : IO.Error) : IO Unit :=
 and `cat` should treat as a quiet, successful termination like GNU tools do
 (right before dying of `SIGPIPE`). -/
 def isBrokenPipe : IO.Error → Bool
-  | .resourceVanished 32 _ => true
+  | .resourceVanished Errno.epipe _ => true
   | _ => false
+
+#guard isBrokenPipe (.resourceVanished 32 "") && !isBrokenPipe (.resourceVanished 5 "")
 
 /-- Print the standard `--help` text for an applet and succeed. -/
 def helpAndExit (prog usage : String) : IO UInt32 := do

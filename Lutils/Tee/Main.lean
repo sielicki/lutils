@@ -131,10 +131,10 @@ private def teeError (prog name : String) (e : IO.Error) : IO Unit := do
       pure (shellQuotePath name (← unicodeLocale))
     else pure name
   let reason := match e with
-    | .inappropriateType _ 21 _ => "Is a directory"
-    | .inappropriateType _ 20 _ => "Not a directory"
+    | .inappropriateType _ Errno.eisdir _ => "Is a directory"
+    | .inappropriateType _ Errno.enotdir _ => "Not a directory"
     | .resourceExhausted _ _ details => details.capitalize
-    | .resourceVanished 32 _ => "Broken pipe"
+    | .resourceVanished Errno.epipe _ => "Broken pipe"
     | _ => describeError e
   reportError prog s!"{path}: {reason}"
 

@@ -27,7 +27,7 @@ def always : Test := fun _ => pure true
 def targetMetadata (path : FilePath) : IO IO.FS.Metadata := do
   match ← path.metadata.toBaseIO with
   | .ok md => return md
-  | .error (.noFileOrDirectory ..) | .error (.inappropriateType _ 20 _) => path.symlinkMetadata
+  | .error (.noFileOrDirectory ..) | .error (.inappropriateType _ Errno.enotdir _) => path.symlinkMetadata
   | .error e => throw e
 
 @[extern "lu_find_access"] private opaque accessible (path : @& String) (mode : UInt8) : IO Bool

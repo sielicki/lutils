@@ -155,7 +155,7 @@ private def installMove (prog : String) (src target : FilePath) (opts : MvOption
   unless across do
     match ← (publish src).toBaseIO with
     | .ok saved => return some { saved }
-    | .error (.unsupportedOperation 18 _) => pure () -- EXDEV
+    | .error (.unsupportedOperation Errno.exdev _) => pure ()
     | .error e => throw e
   if opts.noCopy then throw (IO.userError "Invalid cross-device link")
   copyMove prog src target publish

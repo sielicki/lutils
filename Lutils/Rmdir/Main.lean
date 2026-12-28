@@ -69,7 +69,7 @@ private def failure? (opts : Options) (ancestor : Bool) (name : String)
   match e with
   | .unsatisfiedConstraints .. =>
     if opts.ignoreNonEmpty then none else some s!"{action} {name}: Directory not empty"
-  | .inappropriateType _ 20 _ => some s!"failed to remove {name}: Not a directory"
+  | .inappropriateType _ Errno.enotdir _ => some s!"failed to remove {name}: Not a directory"
   | _ => some s!"{action} {name}: {describeError e}"
 
 def remove (prog : String) (opts : Options) (dirs : List String) : IO UInt32 := do

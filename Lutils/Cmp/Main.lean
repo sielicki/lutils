@@ -141,7 +141,7 @@ private def cmpOpen (path : String) : IO CmpSource := do
 
 private def cmpReportFileError (prog path : String) (error : IO.Error) : IO Unit :=
   match error with
-  | .inappropriateType _ 21 _ => reportError prog s!"{path}: Is a directory"
+  | .inappropriateType _ Errno.eisdir _ => reportError prog s!"{path}: Is a directory"
   | _ => reportFileError prog path error
 
 /-- ASCII rendering of a byte in GNU's `-b` notation. -/

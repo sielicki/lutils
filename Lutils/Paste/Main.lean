@@ -191,7 +191,7 @@ private def pasteOpen (path : String) (terminator : UInt8) (chunkSize : USize) :
 
 private def pasteReportFileError (prog path : String) (error : IO.Error) : IO Unit :=
   match error with
-  | .inappropriateType _ 21 _ => reportError prog s!"{path}: Is a directory"
+  | .inappropriateType _ Errno.eisdir _ => reportError prog s!"{path}: Is a directory"
   | _ => reportFileError prog path error
 
 private def pasteSerial (source : PasteSource) (opts : PasteOptions)
