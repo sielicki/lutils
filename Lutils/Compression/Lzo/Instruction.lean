@@ -82,7 +82,7 @@ theorem step_bounded (limit : Nat) (ins : Instruction) (out next : ByteArray)
   split at h
   next bound =>
     have exactSize := instruction_size ins out next h
-    exact ⟨exactSize, exactSize.le.trans bound⟩
+    exact ⟨exactSize, by omega⟩
   next => contradiction
 
 end Lutils.Compression.Lzo
