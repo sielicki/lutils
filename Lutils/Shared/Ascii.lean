@@ -110,7 +110,9 @@ theorem toUpper_idempotent (b : UInt8) : toUpper (toUpper b) = toUpper b := by
       have upper := UInt8.le_iff_toNat_le.mp range.2
       have gap : 'z'.toNat.toUInt8.toNat - caseOffset.toNat < 'a'.toNat.toUInt8.toNat := by decide
       omega
-    have outside : isLower (b - caseOffset) = false := by simp [isLower, between, below]
+    have outside : isLower (b - caseOffset) = false := by
+      unfold isLower between
+      rw [decide_eq_false below, Bool.false_and]
     simp [toUpper, h, outside]
   · simp [toUpper, h]
 
