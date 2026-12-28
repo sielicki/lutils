@@ -9,31 +9,41 @@ structure Volume where
   superblock : Superblock
   digestSize : Nat := 0
 
+-- Even a full index, including each branch's digest, must fit one eraseblock.
+private def Volume.maxIndexBytes (v : Volume) : Nat :=
+  Layout.indexBytes v.superblock.geometry.fanout v.digestSize
+
 private def Volume.check (v : Volume) (leb : Nat) : Result Unit := do
   let s := v.superblock
   s.check
-  if s.authenticated != (v.digestSize != 0) || v.digestSize > 64 then throw .flags
+  if s.authenticated != (v.digestSize != 0) || v.digestSize > Layout.maxDigestBytes then throw .flags
   let g := s.geometry
-  if leb ≥ g.lebCount || g.inLpt leb || 28 + g.fanout * (20 + v.digestSize) > g.lebSize then
+  if leb ≥ g.lebCount || g.inLpt leb || v.maxIndexBytes > g.lebSize then
     throw .geometry
 
+-- A referenced index must contain at least one branch and no partial branch.
 private def Volume.indexLength (v : Volume) (n : Nat) : Bool :=
-  let width := 20 + v.digestSize
-  28 + width ≤ n && n ≤ 28 + v.superblock.geometry.fanout * width && (n - 28) % width == 0
+  Layout.indexBytes 1 v.digestSize ≤ n && n ≤ v.maxIndexBytes &&
+    (n - Layout.indexHeaderBytes) % Layout.branchBytes v.digestSize == 0
+
+private def encryptedInodeBit := 6
+
+private def invalidNameByte (b : UInt8) : Bool := b == 0 || b == '/'.toNat.toUInt8
 
 private def Volume.checkNode (v : Volume) (leb pos : Nat) (node : Node) : Result Unit := do
   let s := v.superblock
   let g := s.geometry
   match node.payload with
   | .superblock found =>
-    if leb != 0 || pos != 0 || found != s then throw .geometry
+    if leb != superblockLeb || pos != 0 || found != s then throw .geometry
   | .signature _ =>
-    if !s.authenticated || leb != 0 || pos != 4096 then throw .signature
+    if !s.authenticated || leb != superblockLeb || pos != Layout.fixedSize .superblock then
+      throw .signature
   | .auth hmac =>
     if !s.authenticated || hmac.size != v.digestSize then throw .length
     unless g.inLog leb || g.inMain leb do throw .geometry
   | .master m =>
-    if (leb != 1 && leb != 2) || pos % g.minIO != 0 then throw .geometry
+    if !isMasterLeb leb || pos % g.minIO != 0 then throw .geometry
     unless v.indexLength m.root.length do throw .index
     m.checkOn s node.sequence
   | .commitStart _ => unless g.inLog leb do throw .geometry
@@ -54,11 +64,11 @@ private def Volume.checkNode (v : Volume) (leb pos : Nat) (node : Node) : Result
   | .entry e =>
     unless g.inMain leb do throw .geometry
     unless e.key.slot == (← nameHash s.keyHash e.name) do throw .key
-    if e.key.kind == .dent && !s.encrypted && e.name.data.any (fun b => b == 0 || b == 47) then
+    if e.key.kind == .dent && !s.encrypted && e.name.data.any invalidNameByte then
       throw .name
   | .inode i =>
     unless g.inMain leb do throw .geometry
-    if i.flags.testBit 6 && !s.encrypted then throw .flags
+    if i.flags.testBit encryptedInodeBit && !s.encrypted then throw .flags
   | .data d =>
     unless g.inMain leb do throw .geometry
     if d.compressedSize != 0 && !s.encrypted then throw .flags
@@ -87,6 +97,18 @@ theorem Volume.readAt_bounds {v : Volume} {leb pos : Nat} {bytes : ByteArray}
     omega
   · contradiction
 
+private def erasedByte : UInt8 := 0xff
+private def shortPadByte : UInt8 := 0xce
+
+private def erasedSuffix (bytes : ByteArray) (pos : Nat) : Bool :=
+  (bytes.extract pos bytes.size).data.all (· == erasedByte)
+
+-- Short padding is only valid when there is no room for a padding node.
+-- Stop at that size so a longer run fails the alignment check.
+private def shortPadLength (bytes : ByteArray) (pos : Nat) : Nat :=
+  let window := bytes.extract pos (pos + Layout.fixedSize .padding)
+  (window.data.toList.takeWhile (· == shortPadByte)).length
+
 /-- Scan a complete logical eraseblock. Keep padding nodes in the result,
 skip short 0xce runs and require an erased suffix to be entirely 0xff. -/
 def Volume.scan (v : Volume) (leb : Nat) (bytes : ByteArray) : Result (Array (Nat × Node)) := do
@@ -96,12 +118,12 @@ def Volume.scan (v : Volume) (leb : Nat) (bytes : ByteArray) : Result (Array (Na
 where
   go (pos : Nat) (out : Array (Nat × Node)) : Result (Array (Nat × Node)) :=
     if more : pos < bytes.size then do
-      if bytes[pos] == 0xff then
-        unless (bytes.extract pos bytes.size).data.all (· == 0xff) do throw .magic
+      if bytes[pos] == erasedByte then
+        unless erasedSuffix bytes pos do throw .magic
         return out
-      if bytes[pos] == 0xce then
-        let gap := ((bytes.extract pos (pos + 28)).data.toList.takeWhile (· == 0xce)).length
-        if valid : 0 < gap ∧ gap % 8 = 0 then return ← go (pos + gap) out
+      if bytes[pos] == shortPadByte then
+        let gap := shortPadLength bytes pos
+        if valid : 0 < gap ∧ gap % Layout.nodeAlignment = 0 then return ← go (pos + gap) out
         throw .alignment
       let item ← Node.readAt bytes pos
       v.checkNode leb pos item.node
@@ -117,6 +139,14 @@ private def sampleSuper : Superblock :=
     "0123456789abcdef".toUTF8, 0, Wire.zeros 64, Wire.zeros 64, 0, Wire.zeros 64⟩
 
 private def sampleVolume : Volume := ⟨sampleSuper, 0⟩
+
+#guard [28, 48, 49, 188, 208].map sampleVolume.indexLength == [false, true, false, true, false]
+#guard
+  let withDigest : Volume := ⟨sampleSuper, 32⟩
+  [48, 80, 444, 496].map withDigest.indexLength == [false, true, true, false]
+
+#guard shortPadLength (ByteArray.mk (Array.replicate 24 0xce)) 0 == 24
+#guard shortPadLength (ByteArray.mk (Array.replicate 32 0xce)) 0 == 28
 
 private def readSample (leb : Nat) (p : Payload) : Result Node := do
   let b ← Node.encode ⟨10, 0, p⟩
