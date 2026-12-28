@@ -1,28 +1,41 @@
 -- SPDX-License-Identifier: Apache-2.0
 namespace Lutils.Stdbuf.Hook
 
--- The loader calls these exports before any Lean initialization. Use only
--- unboxed operations and literal constants on the path from each export.
+-- The loader calls these exports before any Lean initialization. Local
+-- notation expands to unboxed literals without reading module globals.
+local notation "asciiZero" => (48 : UInt64)
+local notation "decimalRadix" => (10 : UInt64)
+
+local notation "emptyState" => (0 : UInt8)
+local notation "digitsState" => (1 : UInt8)
+local notation "lineState" => (2 : UInt8)
+local notation "invalidState" => (3 : UInt8)
+
 @[export lu_stdbuf_value]
 def value (size byte : UInt64) : UInt64 :=
-  size * 10 + (byte - 48)
+  size * decimalRadix + (byte - asciiZero)
 
--- States are 0 for empty, 1 for digits, 2 for a single L and 3 for invalid.
 -- A decimal append fits exactly when dividing by ten restores the prefix.
 @[export lu_stdbuf_step]
 def step (state : UInt8) (size byte : UInt64) : UInt8 :=
-  if state > 1 then 3
-  else if state == 0 && byte == 76 then 2
-  else if byte < 48 || byte > 57 then 3
-  else if value size byte / 10 == size then 1 else 3
+  let asciiNine : UInt64 := 57
+  let asciiL : UInt64 := 76
+  if state > digitsState then invalidState
+  else if state == emptyState && byte == asciiL then lineState
+  else if byte < asciiZero || byte > asciiNine then invalidState
+  else if value size byte / decimalRadix == size then digitsState else invalidState
 
--- Return 0 to leave the stream alone, 1 for unbuffered, 2 for line buffering
--- or 3 for a full buffer of the given size.
+-- Return codes consumed by the constructor in native/stdbuf.cpp.
+local notation "unchanged" => (0 : UInt8)
+local notation "unbuffered" => (1 : UInt8)
+local notation "lineBuffered" => (2 : UInt8)
+local notation "fullyBuffered" => (3 : UInt8)
+
 @[export lu_stdbuf_mode]
 def mode (state output : UInt8) (size limit : UInt64) : UInt8 :=
-  if state == 1 then
-    if size == 0 then 1 else if size ≤ limit then 3 else 0
-  else if state == 2 && output != 0 then 2 else 0
+  if state == digitsState then
+    if size == 0 then unbuffered else if size ≤ limit then fullyBuffered else unchanged
+  else if state == lineState && output != 0 then lineBuffered else unchanged
 
 /-- A buffer allocation is requested exactly for positive, representable sizes. -/
 theorem full_iff (state output : UInt8) (size limit : UInt64) :
@@ -47,7 +60,7 @@ theorem invalid_suffix (size : UInt64) (bytes : List UInt8) :
   | cons b bs ih => exact ih (value size b.toUInt64)
 
 private def sample (text : String) (output : UInt8) (limit : UInt64) : UInt8 × UInt64 :=
-  let (state, size) := scan 0 0 text.toUTF8.data.toList
+  let (state, size) := scan emptyState 0 text.toUTF8.data.toList
   (mode state output size limit, size)
 
 #guard sample "0" 0 1024 == (1, 0)

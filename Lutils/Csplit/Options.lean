@@ -4,11 +4,16 @@ import Lutils.Shared.Common
 
 namespace Lutils.Csplit
 
+private def defaultSuffixWidth : Nat := 2
+
+-- Cap both width and precision at the path length limit before allocating padding.
+private def maxSuffixFieldSize : Nat := 4096
+
 structure Suffix where
   before : String := ""
   after : String := ""
   conversion : Char := 'd'
-  width : Nat := 2
+  width : Nat := defaultSuffixWidth
   precision : Option Nat := none
   zero : Bool := true
   left : Bool := false
@@ -21,13 +26,12 @@ private def literal (out : String) : List Char → String × Option (List Char)
   | '%' :: rest => (out, some rest)
   | c :: rest => literal (out.push c) rest
 
-/-- A single numeric field larger than a path cannot produce a usable file name.
-Reject it before allocating the padding or constructing an unbounded integer. -/
-private def fieldSize (digits : List Char) : Except String Nat := do
+/-- Check each decimal digit so even very long fields keep the accumulator bounded. -/
+private def parseFieldSize (digits : List Char) : Except String Nat := do
   let mut n := 0
   for c in digits do
     n := n * 10 + (c.toNat - '0'.toNat)
-    if n > 4096 then throw "file name too long"
+    if n > maxSuffixFieldSize then throw "file name too long"
   return n
 
 def parseSuffix (format : String) : Except String Suffix := do
@@ -35,11 +39,11 @@ def parseSuffix (format : String) : Except String Suffix := do
     | throw "missing % conversion specification in suffix"
   let (flags, rest) := rest.span (fun c => "-0#'".contains c)
   let (digits, rest) := rest.span Char.isDigit
-  let width ← fieldSize digits
+  let width ← parseFieldSize digits
   let (precision, rest) ← match rest with
     | '.' :: tail => do
       let (places, more) := tail.span Char.isDigit
-      pure (some (← fieldSize places), more)
+      pure (some (← parseFieldSize places), more)
     | _ => pure (none, rest)
   let conv :: tail := rest | throw "missing conversion specifier in suffix"
   unless "diuoxX".contains conv do throw s!"invalid conversion specifier in suffix: {conv}"
@@ -115,13 +119,13 @@ def options (args : List String) : Except String Options := do
   let [file, pattern] := opts.operands | throw "expected FILE PATTERN"
   let mut stem := "xx"
   let mut format := none
-  let mut width := 2
+  let mut width := defaultSuffixWidth
   for (key, arg) in opts.options.reverse do
     match key with
     | "-f" | "--prefix" => stem := arg
     | "-n" | "--digits" =>
       if arg.isEmpty || !arg.toList.all Char.isDigit then throw s!"invalid number: '{arg}'"
-      width ← fieldSize arg.toList
+      width ← parseFieldSize arg.toList
     | _ => format := some arg
   let suffix ← match format with
     | some raw => parseSuffix raw
@@ -141,6 +145,8 @@ def options (args : List String) : Except String Options := do
 #guard ((parseSuffix "%#.0o").toOption.map (·.render 0)) == some "0"
 #guard ((parseSuffix "%05.2u").toOption.map (·.render 1)) == some "   01"
 #guard (parseSuffix "%d%x").toOption.isNone
+#guard (parseSuffix "%4096.4096d").toOption.isSome
+#guard (parseSuffix "%.4097d").toOption.isNone
 #guard (parseSuffix "%999999999999d").toOption.isNone
 #guard (parseSuffix "%%").toOption.isNone
 #guard (options ["-szf", "-s", "--", "-file", "2"]).toOption.any fun cfg =>
