@@ -14,13 +14,34 @@ def parse (args : List String) : Except String (Bool × List String) := do
 #guard (parse ["file", "--", "-d"]).toOption == some (false, ["file", "-d"])
 #guard (parse ["-x"]).toOption.isNone
 
--- The compact columns follow lsattr display order, not kernel bit order.
-def attributeColumns : List (UInt32 × Char) := [
-  (0x00000001, 's'), (0x00000002, 'u'), (0x00000008, 'S'), (0x00010000, 'D'),
-  (0x00000010, 'i'), (0x00000020, 'a'), (0x00000040, 'd'), (0x00000080, 'A'),
-  (0x00000004, 'c'), (0x00000800, 'E'), (0x00004000, 'j'), (0x00001000, 'I'),
-  (0x00008000, 't'), (0x00020000, 'T'), (0x00080000, 'e'), (0x00800000, 'C'),
-  (0x40000000, 'F'), (0x10000000, 'N'), (0x20000000, 'P'), (0x00100000, 'V')]
+def attributeColumns : List (UInt32 × Char) :=
+  -- FS_IOC_GETFLAGS masks in the order defined by <linux/fs.h>.
+  let secureDeletion : UInt32 := 0x00000001
+  let undelete : UInt32 := 0x00000002
+  let compressed : UInt32 := 0x00000004
+  let syncUpdates : UInt32 := 0x00000008
+  let immutable : UInt32 := 0x00000010
+  let appendOnly : UInt32 := 0x00000020
+  let noDump : UInt32 := 0x00000040
+  let noAtime : UInt32 := 0x00000080
+  let encrypted : UInt32 := 0x00000800
+  let indexedDirectory : UInt32 := 0x00001000
+  let journalData : UInt32 := 0x00004000
+  let noTailMerging : UInt32 := 0x00008000
+  let syncDirectory : UInt32 := 0x00010000
+  let topDirectory : UInt32 := 0x00020000
+  let extents : UInt32 := 0x00080000
+  let verity : UInt32 := 0x00100000
+  let noCopyOnWrite : UInt32 := 0x00800000
+  let inlineData : UInt32 := 0x10000000
+  let projectInherit : UInt32 := 0x20000000
+  let caseFold : UInt32 := 0x40000000
+  -- Compact lsattr display order.
+  [(secureDeletion, 's'), (undelete, 'u'), (syncUpdates, 'S'), (syncDirectory, 'D'),
+   (immutable, 'i'), (appendOnly, 'a'), (noDump, 'd'), (noAtime, 'A'),
+   (compressed, 'c'), (encrypted, 'E'), (journalData, 'j'), (indexedDirectory, 'I'),
+   (noTailMerging, 't'), (topDirectory, 'T'), (extents, 'e'), (noCopyOnWrite, 'C'),
+   (caseFold, 'F'), (inlineData, 'N'), (projectInherit, 'P'), (verity, 'V')]
 
 def renderFlags (flags : UInt32) : String :=
   String.ofList <| attributeColumns.map fun (mask, letter) =>
