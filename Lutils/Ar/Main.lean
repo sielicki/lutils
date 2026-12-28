@@ -12,8 +12,15 @@ private def firstOffset (bytes : ByteArray) : Except String Nat :=
   let magic := "!<arch>\n".toUTF8
   if bytes.extract 0 magic.size == magic then .ok magic.size else .error "invalid archive"
 
+-- Byte offsets are relative to the beginning of each member header.
+private def nameFieldWidth : Nat := 16
+private def sizeFieldOffset : Nat := 48
+private def trailerOffset : Nat := 58
+private def headerSize : Nat := 60
+private def memberAlignment : Nat := 2
+
 /-- A 60-byte header precedes each payload. Odd lengths require a padding byte. -/
-def nextOffset (pos size : Nat) : Nat := pos + 60 + size + size % 2
+def nextOffset (pos size : Nat) : Nat := pos + headerSize + size + size % memberAlignment
 
 structure Frame (bytes : ByteArray) (pos : Nat) where
   field : String
@@ -21,7 +28,7 @@ structure Frame (bytes : ByteArray) (pos : Nat) where
   fits : nextOffset pos size ≤ bytes.size
 
 def Frame.payload {bytes : ByteArray} {pos : Nat} (frame : Frame bytes pos) : ByteArray :=
-  bytes.extract (pos + 60) (pos + 60 + frame.size)
+  bytes.extract (pos + headerSize) (pos + headerSize + frame.size)
 
 /-- The cursor advances even for empty members, preserves alignment and skips
 padding without exposing it to the name decoder or the output stream. -/
@@ -30,22 +37,26 @@ theorem Frame.bounds {bytes : ByteArray} {pos : Nat} (frame : Frame bytes pos) :
       frame.payload.size = frame.size := by
   have fits := frame.fits
   rw [Frame.payload, ByteArray.size_extract]
-  unfold nextOffset at fits ⊢
+  unfold nextOffset headerSize memberAlignment at fits ⊢
   omega
 
 def parseFrame (bytes : ByteArray) (pos : Nat) : Except String (Frame bytes pos) := do
-  if pos + 60 > bytes.size || bytes.extract (pos + 58) (pos + 60) != "`\n".toUTF8 then
+  let headerEnd := pos + headerSize
+  let trailer := pos + trailerOffset
+  if headerEnd > bytes.size || bytes.extract trailer headerEnd != "`\n".toUTF8 then
     throw "invalid member header"
   -- The fixed-width field is padded on the right. Leading spaces are data.
-  let field := ((← text (bytes.extract pos (pos + 16))).dropEndWhile (· == ' ')).copy
-  let size ← TextApplet.parseNatural (← text (bytes.extract (pos + 48) (pos + 58))).trimAscii.copy
+  let field := ((← text (bytes.extract pos (pos + nameFieldWidth))).dropEndWhile (· == ' ')).copy
+  let sizeField ← text (bytes.extract (pos + sizeFieldOffset) trailer)
+  let size ← TextApplet.parseNatural sizeField.trimAscii.copy
   if fits : nextOffset pos size ≤ bytes.size then return ⟨field, size, fits⟩
   else throw "truncated member"
 
 private def tableName (table : ByteArray) (offset : Nat) : Except String String := do
+  let terminator : UInt8 := '\n'.toNat.toUInt8
   if offset >= table.size then throw "bad string table offset"
   for h : stop in [offset:table.size] do
-    if table[stop] == 10 then return ← text (table.extract offset stop)
+    if table[stop] == terminator then return ← text (table.extract offset stop)
   throw "unterminated member name"
 
 /-- Decode System V, GNU and BSD names, returning the current string table
@@ -57,14 +68,15 @@ def Frame.decode {bytes : ByteArray} {pos : Nat} (frame : Frame bytes pos) (tabl
   if field == "//" then return (frame.payload, none)
   let mut name := field
   let mut payload := frame.payload
-  if field.startsWith "/" then
-    name ← tableName table (← TextApplet.parseNatural (field.drop 1).copy)
-  else if field.startsWith "#1/" then
-    let len ← TextApplet.parseNatural (field.drop 3).copy
+  if let some offset := field.dropPrefix? "/" then
+    name ← tableName table (← TextApplet.parseNatural offset.copy)
+  else if let some length := field.dropPrefix? "#1/" then
+    let len ← TextApplet.parseNatural length.copy
     if len > frame.size then throw "truncated member name"
-    name ← text (ByteArray.mk ((payload.extract 0 len).toList.takeWhile (· != 0)).toArray)
+    let nul : UInt8 := 0
+    name ← text (ByteArray.mk ((payload.extract 0 len).toList.takeWhile (· != nul)).toArray)
     payload := payload.extract len frame.size
-  if name.endsWith "/" then name := (name.dropEnd 1).copy
+  if let some stem := name.dropSuffix? "/" then name := stem.copy
   if name.isEmpty then throw "empty member name"
   if ["__.SYMDEF", "__.SYMDEF SORTED", "__.SYMDEF_64", "__.SYMDEF_64 SORTED"].contains name then
     return (table, none)
