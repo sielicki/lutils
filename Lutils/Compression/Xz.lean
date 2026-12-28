@@ -15,36 +15,40 @@ private def crc32 (data : ByteArray) : ByteArray := little32 (LegacySum.crc32b d
 
 private def withCRC (data : ByteArray) : ByteArray := data ++ crc32 data
 
+private def crc64ReflectedPolynomial : UInt64 := 0xc96c5795d7870f42
+private def crc64Initial : UInt64 := 0xffffffffffffffff
+
 private def crc64Table : Vector UInt64 256 := Vector.ofFn fun i => Id.run do
   let mut word := UInt64.ofNat i.val
   for _ in [:8] do
-    word := if word &&& 1 == 0 then word >>> 1 else (word >>> 1) ^^^ 0xc96c5795d7870f42
+    word := if word &&& 1 == 0 then word >>> 1 else (word >>> 1) ^^^ crc64ReflectedPolynomial
   return word
 
 private def crc64 (data : ByteArray) : ByteArray :=
   let update (acc : UInt64) (byte : UInt8) :=
     let index := acc.toUInt8 ^^^ byte
     (acc >>> 8) ^^^ crc64Table[index.toNat]'(UInt8.toNat_lt index)
-  let word := ~~~(foldBytes update 0xffffffffffffffff data)
+  let word := ~~~(foldBytes update crc64Initial data)
   little32 word.toUInt32 ++ little32 (word >>> 32).toUInt32
 
 private inductive Check where
   | none | crc32 | crc64 | sha256
 
-private def Check.parse : UInt8 → Except String Check
-  | 0 => .ok .none
-  | 1 => .ok .crc32
-  | 4 => .ok .crc64
-  | 10 => .ok .sha256
-  | _ => .error "unsupported XZ stream flags"
+private def Check.id : Check → UInt8
+  | .none => 0
+  | .crc32 => 1
+  | .crc64 => 4
+  | .sha256 => 10
+
+private def Check.parse (id : UInt8) : Except String Check :=
+  if id == Check.id .none then .ok .none
+  else if id == Check.id .crc32 then .ok .crc32
+  else if id == Check.id .crc64 then .ok .crc64
+  else if id == Check.id .sha256 then .ok .sha256
+  else .error "unsupported XZ stream flags"
 
 private def Check.flags (check : Check) : ByteArray :=
-  let id : UInt8 := match check with
-    | .none => 0
-    | .crc32 => 1
-    | .crc64 => 4
-    | .sha256 => 10
-  ByteArray.mk #[0, id]
+  ByteArray.mk #[0, check.id]
 
 private def Check.size : Check → Nat
   | .none => 0
@@ -59,31 +63,44 @@ private def Check.valid (check : Check) (data expected : ByteArray) : Bool :=
   | .crc64 => expected == Xz.crc64 data
   | .sha256 => hexEncode expected == Sha2.digest .sha256 data
 
-private def streamHeader (check : Check) : ByteArray :=
-  ByteArray.mk #[0xfd, 0x37, 0x7a, 0x58, 0x5a, 0] ++ withCRC check.flags
+private def headerMagic := ByteArray.mk #[0xfd, 0x37, 0x7a, 0x58, 0x5a, 0]
+private def footerMagic := ByteArray.mk #[0x59, 0x5a]
+private def streamCheckOffset := headerMagic.size + 1
+private def streamHeaderSize := streamCheckOffset + 1 + Check.size .crc32
+private def indexIndicator : UInt8 := 0
+private def maxBackwardSize : Nat := 0xffffffff
+private def wordBytes : Nat := 4
 
-private def padding (n : Nat) : Nat := (4 - n % 4) % 4
+private def streamHeader (check : Check) : ByteArray :=
+  headerMagic ++ withCRC check.flags
+
+private def padding (n : Nat) : Nat := (wordBytes - n % wordBytes) % wordBytes
 
 private def pad (data : ByteArray) : ByteArray :=
   data ++ ByteArray.mk (Array.replicate (padding data.size) 0)
 
 /-- The footer stores the padded index length in words, excluding the CRC word. -/
 private theorem backwardSize_exact (index : ByteArray) :
-    ((pad index).size / 4 + 1) * 4 = (withCRC (pad index)).size := by
-  have hcrc (data : ByteArray) : (crc32 data).size = 4 := by rfl
+    ((pad index).size / wordBytes + 1) * wordBytes = (withCRC (pad index)).size := by
+  have hcrc (data : ByteArray) : (crc32 data).size = wordBytes := by rfl
   have zeros : (ByteArray.mk (Array.replicate (padding index.size) (0 : UInt8))).size =
       padding index.size := by exact Array.size_replicate
   rw [withCRC, ByteArray.size_append, hcrc, pad, ByteArray.size_append, zeros]
-  unfold padding
+  unfold padding wordBytes
   omega
+
+private def maxVliBytes : Nat := 9
+private def vliPayloadBits : Nat := 7
+private def vliRadix : Nat := 1 <<< vliPayloadBits
+private def vliContinuation : UInt8 := vliRadix.toUInt8
 
 private def putVli (bytes : ByteArray) (n : Nat) : Except String ByteArray := do
   let mut out := bytes
   let mut value := n
-  for _ in [:9] do
-    if value < 128 then return out.push value.toUInt8
-    out := out.push (value.toUInt8 ||| 0x80)
-    value := value >>> 7
+  for _ in [:maxVliBytes] do
+    if value < vliRadix then return out.push value.toUInt8
+    out := out.push (value.toUInt8 ||| vliContinuation)
+    value := value >>> vliPayloadBits
   throw "XZ integer exceeds 63 bits"
 
 private def addRecord (records : ByteArray) (unpadded uncompressed : Nat) :
@@ -94,21 +111,22 @@ private def addRecord (records : ByteArray) (unpadded uncompressed : Nat) :
 also checks the record count, padding, both CRCs, backward size and flags. -/
 private def trailer (check : Check) (count : Nat) (records : ByteArray) :
     Except String ByteArray := do
-  let index := pad ((← putVli (ByteArray.mk #[0]) count) ++ records)
-  if index.size / 4 > 0xffffffff then throw "XZ index too large"
-  let footer := little32 (index.size / 4).toUInt32 ++ check.flags
-  return withCRC index ++ crc32 footer ++ footer ++ ByteArray.mk #[0x59, 0x5a]
+  let index := pad ((← putVli (ByteArray.mk #[indexIndicator]) count) ++ records)
+  let backwardSize := index.size / wordBytes
+  if backwardSize > maxBackwardSize then throw "XZ index too large"
+  let footer := little32 backwardSize.toUInt32 ++ check.flags
+  return withCRC index ++ crc32 footer ++ footer ++ footerMagic
 
 private def byteAt (input : ByteArray) (pos : Nat) : Except String UInt8 :=
   if h : pos < input.size then .ok input[pos] else .error "truncated XZ input"
 
 private def readVli (input : ByteArray) (pos : Nat) : Except String (Nat × Nat) := do
   let mut n := 0
-  for i in [:9] do
+  for i in [:maxVliBytes] do
     let b ← byteAt input (pos + i)
     if i != 0 && b == 0 then throw "noncanonical XZ integer"
-    n := n + ((b.toNat % 128) <<< (7 * i))
-    if b < 128 then return (n, pos + i + 1)
+    n := n + ((b.toNat % vliRadix) <<< (vliPayloadBits * i))
+    if b < vliContinuation then return (n, pos + i + 1)
   throw "XZ integer exceeds 63 bits"
 
 private def optionalSize (header : ByteArray) (pos : Nat) (present : Bool) :
@@ -126,22 +144,31 @@ private inductive Filter where
   | delta (distance : Nat)
   | bcj (id offset : Nat)
 
+private def deltaFilterId : Nat := 3
+private def x86FilterId : Nat := 4
+private def ia64FilterId : Nat := 6
+private def armThumbFilterId : Nat := 8
+private def riscvFilterId : Nat := 11
+private def bcjOffsetBytes : Nat := 4
+private def lzma2FilterId : UInt8 := 0x21
+
 private def readFilter (header : ByteArray) (pos : Nat) : Except String (Filter × Nat) := do
   let (id, next) ← readVli header pos
   let (size, start) ← readVli header next
-  if id == 3 && size == 1 then
+  if id == deltaFilterId && size == 1 then
     let prop ← byteAt header start
     return (.delta (prop.toNat + 1), start + 1)
-  if id < 4 || id > 11 || (size != 0 && size != 4) then throw "unsupported XZ filter"
+  if id < x86FilterId || id > riscvFilterId || (size != 0 && size != bcjOffsetBytes) then
+    throw "unsupported XZ filter"
   let mut offset := 0
   for i in [:size] do
     let byte ← byteAt header (start + i)
     offset := offset + (byte.toNat <<< (8 * i))
-  let alignment := match id with
-    | 4 => 1
-    | 6 => 16
-    | 8 | 11 => 2
-    | _ => 4
+  let alignment :=
+    if id == x86FilterId then 1
+    else if id == ia64FilterId then 16
+    else if id == armThumbFilterId || id == riscvFilterId then 2
+    else 4
   if offset % alignment != 0 then throw "unaligned XZ branch filter"
   return (.bcj id offset, start + size)
 
@@ -165,32 +192,43 @@ private structure BlockHeader where
   filters : List Filter
   dictionary : Nat
 
+private def blockFlagsOffset : Nat := 1
+private def nonFinalFilterMask : UInt8 := 0x03
+private def reservedBlockFlags : UInt8 := 0x3c
+private def compressedSizeFlag : UInt8 := 0x40
+private def uncompressedSizeFlag : UInt8 := 0x80
+private def maxDictionaryProperty : Nat := 40
+private def maxDictionarySize : Nat := 0xffffffff
+
 private def parseBlockHeader (header : ByteArray) : Except String BlockHeader := do
-  let flags ← byteAt header 1
-  if flags &&& 0x3c != 0 then throw "invalid XZ block flags"
-  let (compressed, afterC) ← optionalSize header 2 (flags &&& 0x40 != 0)
-  let (uncompressed, afterU) ← optionalSize header afterC (flags &&& 0x80 != 0)
+  let flags ← byteAt header blockFlagsOffset
+  if flags &&& reservedBlockFlags != 0 then throw "invalid XZ block flags"
+  let (compressed, afterC) ←
+    optionalSize header (blockFlagsOffset + 1) (flags &&& compressedSizeFlag != 0)
+  let (uncompressed, afterU) ← optionalSize header afterC (flags &&& uncompressedSizeFlag != 0)
   let mut pos := afterU
   let mut filters : List Filter := []
   -- Prepending the non-final filters gives the inverse order for decoding.
-  for _ in [:(flags.toNat % 4)] do
+  for _ in [:(flags &&& nonFinalFilterMask).toNat] do
     let (filter, next) ← readFilter header pos
     filters := filter :: filters
     pos := next
   let (id, next) ← readVli header pos
   let (size, start) ← readVli header next
-  if id != 0x21 || size != 1 then throw "invalid XZ LZMA2 filter"
+  if id != lzma2FilterId.toNat || size != 1 then throw "invalid XZ LZMA2 filter"
   let prop := (← byteAt header start).toNat
-  if prop > 40 then throw "invalid XZ dictionary size"
-  let dictionary := if prop == 40 then 0xffffffff else (2 + prop % 2) <<< (11 + prop / 2)
+  if prop > maxDictionaryProperty then throw "invalid XZ dictionary size"
+  let dictionary :=
+    if prop == maxDictionaryProperty then maxDictionarySize
+    else (2 + prop % 2) <<< (11 + prop / 2)
   checkZeros header (start + 1) header.size
   return { compressed, uncompressed, filters, dictionary }
 
 /-- Return the restored bytes, unpadded size for the index and next block offset. -/
 private def decodeBlock (input : ByteArray) (start : Nat) (units : UInt8) (check : Check) :
     Except String (ByteArray × Nat × Nat) := do
-  let crcPos := start + 4 * units.toNat
-  let payload := crcPos + 4
+  let crcPos := start + wordBytes * units.toNat
+  let payload := crcPos + Check.size .crc32
   if payload > input.size then throw "truncated XZ block header"
   let header := input.extract start crcPos
   if input.extract crcPos payload != crc32 header then throw "invalid XZ block header CRC"
@@ -210,8 +248,8 @@ private def appendBytes (out data : ByteArray) : ByteArray :=
   if out.isEmpty then data else data.copySlice 0 out out.size data.size false
 
 private def decodeStream (input : ByteArray) (start : Nat) : Except String (ByteArray × Nat) := do
-  let check ← Check.parse (← byteAt input (start + 7))
-  let mut pos := start + 12
+  let check ← Check.parse (← byteAt input (start + streamCheckOffset))
+  let mut pos := start + streamHeaderSize
   if input.extract start pos != streamHeader check then throw "invalid XZ stream header"
   let mut out := ByteArray.empty
   let mut records := ByteArray.empty
@@ -219,7 +257,7 @@ private def decodeStream (input : ByteArray) (start : Nat) : Except String (Byte
   -- Each block consumes at least one header byte. Ignore untrusted index counts.
   for _ in [pos:input.size] do
     let units ← byteAt input pos
-    if units == 0 then
+    if units == indexIndicator then
       let expected ← trailer check count records
       let stop := pos + expected.size
       if input.extract pos stop != expected then throw "invalid XZ index or footer"
@@ -231,38 +269,51 @@ private def decodeStream (input : ByteArray) (start : Nat) : Except String (Byte
     pos := next
   throw "missing XZ index"
 
+private def maxPacketSize : Nat := 65536
+private def compressedHeaderSize : Nat := 6
+private def storedHeaderSize : Nat := 3
+private def minRangePayloadSize : Nat := 5
+private def compressedReset : UInt8 := 0xe0
+private def storedReset : UInt8 := 1
+private def storedContinue : UInt8 := 2
+private def endMarker : UInt8 := 0
+private def defaultProperties : UInt8 := 0x5d
+
 /-- Both LZMA2 sizes are one-based, with the low 16 bits in big-endian order. -/
 private def packetLength (size : Nat) : UInt8 × UInt8 :=
   (UInt8.ofNat ((size - 1) / 256), UInt8.ofNat (size - 1))
 
-private theorem packetLength_exact (size : Nat) (lo : 1 ≤ size) (hi : size ≤ 65536) :
+private theorem packetLength_exact (size : Nat) (lo : 1 ≤ size) (hi : size ≤ maxPacketSize) :
     (packetLength size).1.toNat * 256 + (packetLength size).2.toNat + 1 = size := by
+  unfold maxPacketSize at hi
   change (size - 1) / 256 % 256 * 256 + (size - 1) % 256 + 1 = size
   omega
 
-/-- Each compressed packet starts a fresh dictionary and models (0xe0).
-Its six-byte header includes lc=3, lp=0, pb=2. A stored packet needs
-only three bytes, so compare complete packet sizes before choosing. -/
+/-- Each compressed packet starts a fresh dictionary and models with
+lc=3, lp=0, pb=2. Compare complete packet sizes before choosing. -/
 private def encodePacket (out input : ByteArray) (pos count : Nat) : ByteArray := Id.run do
   let (hi, lo) := packetLength count
-  -- A range-coded payload needs at least five bytes.
-  if count > 8 then
+  let storedSize := count + storedHeaderSize
+  if minRangePayloadSize + compressedHeaderSize < storedSize then
     let packed := lzmaEncodeChunk (input.extract pos (pos + count))
-    if packed.size + 6 < count + 3 then
+    if packed.size + compressedHeaderSize < storedSize then
       let (a, b) := packetLength packed.size
-      let header := ByteArray.mk #[0xe0, hi, lo, a, b, 0x5d]
+      let header := ByteArray.mk #[compressedReset, hi, lo, a, b, defaultProperties]
       return appendBytes (appendBytes out header) packed
-  let header := ByteArray.mk #[if pos == 0 then 1 else 2, hi, lo]
+  let header := ByteArray.mk #[if pos == 0 then storedReset else storedContinue, hi, lo]
   let bytes := appendBytes out header
   return input.copySlice pos bytes bytes.size count false
 
 /-- Limit each input chunk to 64 KiB so either representation fits. -/
 private def encodePackets (out input : ByteArray) : ByteArray := Id.run do
   let mut bytes := out
-  for pos in [0:input.size:65536] do
-    let count := min 65536 (input.size - pos)
+  for pos in [0:input.size:maxPacketSize] do
+    let count := min maxPacketSize (input.size - pos)
     bytes := encodePacket bytes input pos count
-  return bytes.push 0
+  return bytes.push endMarker
+
+/-- One LZMA2 filter with a 4 KiB dictionary, no optional sizes, and zero padding. -/
+private def defaultBlockHeader := withCRC (ByteArray.mk #[2, 0, lzma2FilterId, 1, 0, 0, 0, 0])
 
 end Xz
 open Xz
@@ -271,9 +322,8 @@ open Xz
 def xzEncode (input : ByteArray) : Except String ByteArray := do
   let header := streamHeader .crc64
   if input.isEmpty then return header ++ (← trailer .crc64 0 ByteArray.empty)
-  let block := withCRC (ByteArray.mk #[2, 0, 0x21, 1, 0, 0, 0, 0])
-  let bytes := encodePackets (header ++ block) input
-  let records ← addRecord ByteArray.empty (bytes.size - header.size + 8) input.size
+  let bytes := encodePackets (header ++ defaultBlockHeader) input
+  let records ← addRecord ByteArray.empty (bytes.size - header.size + Check.size .crc64) input.size
   return pad bytes ++ crc64 input ++ (← trailer .crc64 1 records)
 
 /-- Decode consecutive streams, permitting aligned zero padding between them and at EOF. -/
@@ -287,7 +337,7 @@ def xzDecode (input : ByteArray) : Except String ByteArray := do
     for h : i in [stop:input.size] do
       if input[i] != 0 then break
       pos := i + 1
-    if pos % 4 != 0 then throw "unaligned XZ stream padding"
+    if pos % wordBytes != 0 then throw "unaligned XZ stream padding"
     if pos == input.size then return out
   throw "missing XZ stream"
 

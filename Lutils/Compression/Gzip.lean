@@ -9,6 +9,20 @@ namespace Gzip
 
 private def invalid := "cannot decompress archive"
 
+-- RFC 1952 §2.3.1. ID1, ID2 and CM precede the flags in every DEFLATE member.
+private def deflatePrefix := ByteArray.mk #[0x1f, 0x8b, 8]
+-- No flags, timestamp or extra flags, and unknown OS.
+private def fixedHeader := deflatePrefix ++ ByteArray.mk #[0, 0, 0, 0, 0, 0, 255]
+private def headerCrcFlag : UInt8 := 0x02
+private def extraFlag : UInt8 := 0x04
+private def nameFlag : UInt8 := 0x08
+private def commentFlag : UInt8 := 0x10
+private def reservedFlags : UInt8 := 0xe0
+private def extraLengthBytes : Nat := 2
+private def headerCrcBytes : Nat := 2
+private def trailerFieldBytes : Nat := 4
+private def trailerBytes : Nat := 2 * trailerFieldBytes  -- CRC32 and ISIZE
+
 private def readLE (data : ByteArray) (start count : Nat) : Except String Nat := do
   let mut n := 0
   for i in [:count] do
@@ -27,21 +41,23 @@ private def skipString (data : ByteArray) (start : Nat) : Except String Nat := d
     if data[i] == 0 then return i + 1
   throw invalid
 
--- RFC 1952 §2.3.1. The optional CRC covers even the string terminators.
+-- The optional CRC covers even the string terminators.
 private def payloadStart (data : ByteArray) (start : Nat) : Except String Nat := do
-  let [0x1f, 0x8b, 8, flags] := (data.extract start (start + 4)).toList | throw invalid
-  let mut pos := start + 10
-  if flags >= 32 || pos > data.size then throw invalid
-  if flags &&& 4 != 0 then
-    let size ← readLE data pos 2
-    pos := pos + 2 + size
+  let flagsPos := start + deflatePrefix.size
+  if data.extract start flagsPos != deflatePrefix then throw invalid
+  let some flags := data[flagsPos]? | throw invalid
+  let mut pos := start + fixedHeader.size
+  if flags &&& reservedFlags != 0 || pos > data.size then throw invalid
+  if flags &&& extraFlag != 0 then
+    let size ← readLE data pos extraLengthBytes
+    pos := pos + extraLengthBytes + size
     if pos > data.size then throw invalid
-  if flags &&& 8 != 0 then pos ← skipString data pos
-  if flags &&& 16 != 0 then pos ← skipString data pos
-  if flags &&& 2 != 0 then
-    let crc ← readLE data pos 2
-    if crc != (LegacySum.crc32b (data.extract start pos)).toNat % 65536 then throw invalid
-    pos := pos + 2
+  if flags &&& nameFlag != 0 then pos ← skipString data pos
+  if flags &&& commentFlag != 0 then pos ← skipString data pos
+  if flags &&& headerCrcFlag != 0 then
+    let crc ← readLE data pos headerCrcBytes
+    if crc != (LegacySum.crc32b (data.extract start pos)).toUInt16.toNat then throw invalid
+    pos := pos + headerCrcBytes
   return pos
 
 private structure Member (start limit : Nat) where
@@ -60,11 +76,11 @@ private theorem Member.remaining_lt {start limit : Nat} (m : Member start limit)
 private def member (data : ByteArray) (start : Nat) : Except String (Member start data.size) := do
   let pos ← payloadStart data start
   let .ok (bytes, stop) := inflate data pos | throw invalid
-  if h : start + 10 ≤ pos ∧ pos < stop ∧ stop + 8 ≤ data.size then
-    let crc ← readLE data stop 4
-    let size ← readLE data (stop + 4) 4
+  if h : start + fixedHeader.size ≤ pos ∧ pos < stop ∧ stop + trailerBytes ≤ data.size then
+    let crc ← readLE data stop trailerFieldBytes
+    let size ← readLE data (stop + trailerFieldBytes) trailerFieldBytes
     if size != bytes.size.toUInt32.toNat || crc != (LegacySum.crc32b bytes).toNat then throw invalid
-    return ⟨bytes, stop + 8, by omega, h.2.2⟩
+    return ⟨bytes, stop + trailerBytes, by omega, h.2.2⟩
   else throw invalid
 
 -- A DEFLATE block mixes little-endian bit fields with MSB-first Huffman codes.
@@ -85,12 +101,24 @@ private def Writer.code (w : Writer) (value width : Nat) : Writer := Id.run do
     reversed := 2 * reversed + ((value >>> i) &&& 1)
   return w.bits reversed width
 
+-- RFC 1951 §3.2.5. The longest match has its own symbol with no extra bits.
+private def endOfBlock : Nat := 256
+private def firstLengthCode : Nat := 257
+private def maxLengthCode : Nat := 285
+private def minMatchLength : Nat := 3
+private def maxMatchLength : Nat := 258
+private def maxMatchDistance : Nat := 32768
+
 -- RFC 1951 §3.2.6 fixed literal and length alphabet.
+private def firstNineBitLiteral : Nat := 144
+private def firstEightBitLength : Nat := 280
+private def fixedDistanceBits : Nat := 5
+
 private def Writer.symbol (w : Writer) (n : Nat) : Writer :=
-  if n < 144 then w.code (48 + n) 8
-  else if n < 256 then w.code (400 + (n - 144)) 9
-  else if n < 280 then w.code (n - 256) 7
-  else w.code (192 + (n - 280)) 8
+  if n < firstNineBitLiteral then w.code (0b00110000 + n) 8
+  else if n < endOfBlock then w.code (0b110010000 + (n - firstNineBitLiteral)) 9
+  else if n < firstEightBitLength then w.code (n - endOfBlock) 7
+  else w.code (0b11000000 + (n - firstEightBitLength)) 8
 
 private structure Slot where
   index : Nat
@@ -112,58 +140,69 @@ private theorem slot_roundtrip (width value : Nat) :
   rw [Nat.add_sub_cancel, Nat.mod_add_div]
 
 private def Writer.reference (w : Writer) (length distance : Nat) : Writer :=
-  let w := if length == 258 then w.symbol 285 else
-    let s := slot 2 (length - 3)
-    (w.symbol (257 + s.index)).bits s.offset s.extra
+  let w := if length == maxMatchLength then w.symbol maxLengthCode else
+    let s := slot 2 (length - minMatchLength)
+    (w.symbol (firstLengthCode + s.index)).bits s.offset s.extra
   let d := slot 1 (distance - 1)
-  (w.code d.index 5).bits d.offset d.extra
+  (w.code d.index fixedDistanceBits).bits d.offset d.extra
 
 private def matchLength (data : ByteArray) (prev pos : Nat) (earlier : prev < pos) : Nat := Id.run do
-  let limit := min 258 (data.size - pos)
+  let limit := min maxMatchLength (data.size - pos)
   for h : i in [:limit] do
-    have hi := Nat.lt_of_lt_of_le h.upper (Nat.min_le_right 258 (data.size - pos))
+    have hi := Nat.lt_of_lt_of_le h.upper (Nat.min_le_right maxMatchLength (data.size - pos))
     if data[prev + i]'(by omega) != data[pos + i]'(by omega) then return i
   return limit
+
+private def hashTableSize : Nat := 32768
+private def hashMultiplier : Nat := 251
+private def finalFixedBlockHeader : Nat := 0b011  -- BTYPE=01, BFINAL=1
 
 -- Keep only the latest candidate per three-byte hash. Verify the bytes
 -- before emitting a match, including overlaps such as a repeated byte.
 private def fixedBlock (data : ByteArray) : ByteArray := Id.run do
-  let mut w := ({} : Writer).bits 3 3
-  let mut table : Vector Nat 32768 := Vector.replicate 32768 data.size
+  let mut w := ({} : Writer).bits finalFixedBlockHeader 3
+  let mut table : Vector Nat hashTableSize := Vector.replicate hashTableSize data.size
   let mut next := 0
   for h : i in [:data.size] do
     let byte := data[i].toNat
     let mut prev := data.size
     if room : i + 2 < data.size then
-      let pair := 251 * byte + (data[i + 1]'(by omega)).toNat
-      let key := (251 * pair + data[i + 2].toNat) % 32768
-      have hk : key < 32768 := Nat.mod_lt _ (by decide)
+      let pair := hashMultiplier * byte + (data[i + 1]'(by omega)).toNat
+      let key := (hashMultiplier * pair + data[i + 2].toNat) % hashTableSize
+      have hk : key < hashTableSize := Nat.mod_lt _ (by decide)
       prev := table[key]
       table := table.set key i hk
     if i < next then continue
-    let len := if valid : prev < i ∧ i - prev ≤ 32768 then matchLength data prev i valid.1 else 0
-    if len < 3 then
+    let len := if valid : prev < i ∧ i - prev ≤ maxMatchDistance then
+      matchLength data prev i valid.1 else 0
+    if len < minMatchLength then
       w := w.symbol byte
     else
       w := w.reference len (i - prev)
       next := i + len
-  w := w.symbol 256
+  w := w.symbol endOfBlock
   return if w.count == 0 then w.bytes else w.bytes.push w.pending.toUInt8
 
+-- RFC 1951 §3.2.4. A padded header byte precedes LEN and its complement NLEN.
+private def storedLengthBytes : Nat := 2
+private def maxStoredLength : Nat := 0xffff
+private def storedHeaderBytes : Nat := 1 + 2 * storedLengthBytes
+
 private def storedBlocks (data : ByteArray) (blocks : Nat) : ByteArray := Id.run do
-  let mut out := ByteArray.emptyWithCapacity (data.size + 5 * blocks)
+  let mut out := ByteArray.emptyWithCapacity (data.size + storedHeaderBytes * blocks)
   for i in [:blocks] do
-    let start := i * 65535
-    let size := min 65535 (data.size - start)
+    let start := i * maxStoredLength
+    let size := min maxStoredLength (data.size - start)
     out := out.push (if i + 1 == blocks then 1 else 0)
-    out := pushLE (pushLE out size 2) (65535 - size) 2
+    out := pushLE out size storedLengthBytes
+    out := pushLE out (maxStoredLength - size) storedLengthBytes
     out := data.copySlice start out out.size size false
   return out
 
 private def deflate (data : ByteArray) : ByteArray :=
   let fixed := fixedBlock data
-  let blocks := max 1 (ceilDiv data.size 65535)
-  if fixed.size > data.size + 5 * blocks then storedBlocks data blocks else fixed
+  let blocks := max 1 (ceilDiv data.size maxStoredLength)
+  if fixed.size > data.size + storedHeaderBytes * blocks then storedBlocks data blocks else fixed
 
 end Gzip
 
@@ -171,9 +210,9 @@ open Gzip
 
 /-- Encode a single gzip member without recording a timestamp or filename. -/
 def gzipEncode (data : ByteArray) : Except String ByteArray :=
-  let hdr := ByteArray.mk #[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255]
-  let out := hdr ++ deflate data
-  .ok (pushLE (pushLE out (LegacySum.crc32b data).toNat 4) data.size 4)
+  let out := fixedHeader ++ deflate data
+  let out := pushLE out (LegacySum.crc32b data).toNat trailerFieldBytes
+  .ok (pushLE out data.size trailerFieldBytes)
 
 /-- Verify each concatenated member independently, decoding exactly one layer. -/
 def gzipDecode (data : ByteArray) : Except String ByteArray :=

@@ -36,7 +36,8 @@ private theorem size_set (b : ByteArray) (i : Nat) (v : UInt8) (h : i < b.size) 
 @[inline] private def masked (w mask : UInt32) : UInt32 := w &&& mask
 
 @[inline] private def swapBytes (w : UInt32) : UInt32 :=
-  (w >>> 24) ||| masked (w >>> 8) 0xff00 ||| (masked w 0xff00 <<< 8) ||| (w <<< 24)
+  let secondByteMask : UInt32 := 0xff00
+  (w >>> 24) ||| masked (w >>> 8) secondByteMask ||| (masked w secondByteMask <<< 8) ||| (w <<< 24)
 
 /-- The four fixed-width filters inspect one aligned word at a time. -/
 @[inline] private def aligned {n : Nat} (decode : UInt32 → UInt32 → UInt32)
@@ -50,48 +51,74 @@ private theorem size_set (b : ByteArray) (i : Nat) (v : UInt8) (h : i < b.size) 
   return buf
 
 private def powerPC (pc w : UInt32) : UInt32 :=
+  let branchLink : UInt32 := 0x48000001
+  let dispMask : UInt32 := 0x03fffffc
   let inst := swapBytes w
-  if inst &&& 0xfc000003 == 0x48000001 then
-    swapBytes (masked (inst - pc) 0x03fffffc ||| 0x48000001)
+  if inst &&& (~~~dispMask) == branchLink then
+    swapBytes (masked (inst - pc) dispMask ||| branchLink)
   else w
 
 private def sparc (pc w : UInt32) : UInt32 :=
+  let positiveCall : UInt32 := 0x40000000
+  let negativeCall : UInt32 := 0x7fc00000
+  let dispMask : UInt32 := 0x3fffff
+  let signBit : UInt32 := 0x400000
   let inst := swapBytes w
-  if inst >>> 22 == 0x100 || inst >>> 22 == 0x1ff then
+  let prefixBits := inst &&& (~~~dispMask)
+  if prefixBits == positiveCall || prefixBits == negativeCall then
     let disp := inst - (pc >>> 2)
-    let high : UInt32 := if disp &&& 0x400000 == 0 then 0x40000000 else 0x7fc00000
-    swapBytes (high ||| masked disp 0x3fffff)
+    let high := if disp &&& signBit == 0 then positiveCall else negativeCall
+    swapBytes (high ||| masked disp dispMask)
   else w
 
 private def arm (pc w : UInt32) : UInt32 :=
-  if w >>> 24 == 0xeb then
-    masked (w - ((pc + 8) >>> 2)) 0xffffff ||| 0xeb000000
+  let branchLink : UInt32 := 0xeb000000
+  let dispMask : UInt32 := 0xffffff
+  let pcBias : UInt32 := 8
+  if w &&& (~~~dispMask) == branchLink then
+    masked (w - ((pc + pcBias) >>> 2)) dispMask ||| branchLink
   else w
 
 private def arm64 (pc w : UInt32) : UInt32 := Id.run do
-  if w >>> 26 == 0x25 then return masked (w - (pc >>> 2)) 0x03ffffff ||| 0x94000000
+  let branchLink : UInt32 := 0x94000000
+  let dispMask : UInt32 := 0x03ffffff
+  if w &&& (~~~dispMask) == branchLink then
+    return masked (w - (pc >>> 2)) dispMask ||| branchLink
   -- ADRP stores the low two page bits separately. Only signed 18-bit
   -- page numbers are filtered, so restore their sign in the 21-bit field.
-  if w &&& 0x9f000000 != 0x90000000 then return w
-  let page := masked (w >>> 29) 3 ||| masked (w >>> 3) 0x1ffffc
-  if page >= 0x20000 && page < 0x1e0000 then return w
-  let rel := masked (page - (pc >>> 12)) 0x3ffff
-  let extended := if rel < 0x20000 then rel else rel ||| 0x1c0000
-  return masked w 0x9f00001f ||| (masked extended 3 <<< 29) ||| ((extended >>> 2) <<< 5)
+  let adrp : UInt32 := 0x90000000
+  let opcodeMask : UInt32 := 0x9f000000
+  if w &&& opcodeMask != adrp then return w
+  let rdMask : UInt32 := 0x1f
+  let pageLowMask : UInt32 := 0x3
+  let pageHighMask : UInt32 := 0x1ffffc
+  let signBit : UInt32 := 0x20000
+  let relMask : UInt32 := 0x3ffff
+  let extensionMask : UInt32 := 0x1c0000
+  let page := masked (w >>> 29) pageLowMask ||| masked (w >>> 3) pageHighMask
+  if page >= signBit && page < (extensionMask ||| signBit) then return w
+  let rel := masked (page - (pc >>> 12)) relMask
+  let extended := if rel < signBit then rel else rel ||| extensionMask
+  return masked w (opcodeMask ||| rdMask) ||| (masked extended pageLowMask <<< 29) |||
+    ((extended >>> 2) <<< 5)
 
 /-- Thumb BL splits the address across two consecutive halfwords. -/
 private def thumb {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.run do
+  let branchLink : UInt32 := 0xf800f000
+  let opcodeMask : UInt32 := 0xf800f800
+  let halfMask : UInt32 := 0x7ff
+  let pcBias : UInt32 := 4
   let mut buf := input
   let mut next := 0
   for i in [0:n:2] do
     if i < next then continue
     if h : i + 4 ≤ n then
       let w := word buf i h
-      if w &&& 0xf800f800 == 0xf800f000 then
-        let addr := (masked w 0x7ff <<< 11) ||| masked (w >>> 16) 0x7ff
-        let rel := addr - ((base + i.toUInt32 + 4) >>> 1)
-        let bits := masked (rel >>> 11) 0x7ff ||| (masked rel 0x7ff <<< 16)
-        buf := store buf i (bits ||| 0xf800f000) h
+      if w &&& opcodeMask == branchLink then
+        let addr := (masked w halfMask <<< 11) ||| masked (w >>> 16) halfMask
+        let rel := addr - ((base + i.toUInt32 + pcBias) >>> 1)
+        let bits := masked (rel >>> 11) halfMask ||| (masked rel halfMask <<< 16)
+        buf := store buf i (bits ||| branchLink) h
         next := i + 4
   return buf
 
@@ -99,10 +126,17 @@ private def thumb {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.
 slots as branches. Each slot's address fits in four bytes starting at 2, 7
 or 12, with the low bit shifted by 2, 3 or 4 respectively. -/
 private def ia64 {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.run do
+  let templateMask : UInt8 := 0x1e
+  let opcodeMask : UInt32 := 0xf
+  let branchOpcode : UInt32 := 5
+  let zeroFieldMask : UInt32 := 0x7
+  let dispMask : UInt32 := 0xfffff
+  let signBit : UInt32 := 0x100000
+  let encodedMask := dispMask ||| (signBit <<< 3)
   let mut buf := input
   for i in [0:n:16] do
     if h : i + 16 ≤ n then
-      let first := match (byte buf i (by omega)) &&& 0x1e with
+      let first := match (byte buf i (by omega)) &&& templateMask with
         | 0x16 => 0 -- BBB
         | 0x12 => 1 -- MBB
         | 0x10 | 0x18 | 0x1c => 2 -- MIB, MMB, MFB
@@ -115,15 +149,16 @@ private def ia64 {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.r
         let shift := k.toUInt32 + 2
         let field := w >>> shift
         let low := (w <<< 8) ||| (byte buf (j - 1) (by omega)).toUInt32
-        if (field >>> 24) &&& 15 != 5 || (low >>> (shift + 4)) &&& 7 != 0 then continue
-        let addr := masked field 0xfffff ||| masked (field >>> 3) 0x100000
+        if (field >>> 24) &&& opcodeMask != branchOpcode ||
+            (low >>> (shift + 4)) &&& zeroFieldMask != 0 then continue
+        let addr := masked field dispMask ||| masked (field >>> 3) signBit
         let rel := addr - ((base + i.toUInt32) >>> 4)
-        let bits := masked rel 0xfffff ||| (masked rel 0x100000 <<< 3)
-        let keep := masked w (~~~((0x8fffff : UInt32) <<< shift))
+        let bits := masked rel dispMask ||| (masked rel signBit <<< 3)
+        let keep := masked w (~~~(encodedMask <<< shift))
         buf := store buf j (keep ||| (bits <<< shift)) fits
   return buf
 
-private def signByte (b : UInt8) : Bool := b == 0 || b == 255
+private def signByte (b : UInt8) : Bool := b == 0 || b == 0xff
 
 /-- A skipped x86 opcode can overlap a later operand. A single overlap
 forbids producing a sign byte at the old operand's end. Complementing the
@@ -141,10 +176,15 @@ private def x86Operand (pc addr : UInt32) (history : Nat) : Option UInt32 := do
     if signByte (rel >>> shift).toUInt8 then
       let mask : UInt32 := (1 <<< (shift + 8)) - 1
       rel := (rel ^^^ mask) - pc
-  let high : UInt32 := if rel &&& 0x1000000 == 0 then 0 else 0xff000000
-  return high ||| masked rel 0xffffff
+  let signBit : UInt32 := 0x1000000
+  let dispMask : UInt32 := 0xffffff
+  let high : UInt32 := if rel &&& signBit == 0 then 0 else ~~~dispMask
+  return high ||| masked rel dispMask
 
 private def x86 {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.run do
+  let callRel32 : UInt8 := 0xe8
+  let jumpRel32 : UInt8 := 0xe9
+  let historyModulus : Nat := 8 -- Track skipped opcodes in the last three bytes.
   let mut buf := input
   let mut next := 0
   let mut history := 0
@@ -152,30 +192,50 @@ private def x86 {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.ru
     if i < next then continue
     if h : i + 5 ≤ n then
       let op := byte buf i (by omega)
-      if op == 0xe8 || op == 0xe9 then
+      if op == callRel32 || op == jumpRel32 then
         let addr := word buf (i + 1) (by omega)
         if let some rel := x86Operand (base + i.toUInt32 + 5) addr history then
           buf := store buf (i + 1) rel (by omega)
           next := i + 5
           history := 0
-        else history := (2 * history + 1) % 8
-      else history := (2 * history) % 8
+        else history := (2 * history + 1) % historyModulus
+      else history := (2 * history) % historyModulus
   return buf
+
+private def riscvOpcodeRdMask : UInt32 := 0xfff
 
 /-- Convert the big-endian absolute halfword index into the J-type
 immediate, whose fields are ordered 20, 10:1, 11, 19:12. -/
 private def jal (pc w : UInt32) : UInt32 :=
-  let addr := (masked w 0xf000 <<< 5) ||| (masked (w >>> 16) 255 <<< 9) ||| ((w >>> 24) <<< 1)
+  let highNibbleMask : UInt32 := 0xf000
+  let middleByteMask : UInt32 := 0xff
+  let addr := (masked w highNibbleMask <<< 5) ||| (masked (w >>> 16) middleByteMask <<< 9) |||
+    ((w >>> 24) <<< 1)
   let rel := addr - pc
-  masked w 0xfff ||| (masked rel 0x100000 <<< 11) ||| (masked rel 0x7fe <<< 20) |||
-    (masked rel 0x800 <<< 9) ||| masked rel 0xff000
+  let imm20 := masked rel 0x100000 <<< 11
+  let imm10to1 := masked rel 0x7fe <<< 20
+  let imm11 := masked rel 0x800 <<< 9
+  let imm19to12 := masked rel 0xff000
+  masked w riscvOpcodeRdMask ||| imm20 ||| imm10to1 ||| imm11 ||| imm19to12
 
-private def pairedReg (r : UInt32) : Bool := r != 0 && r != 2
+private def riscvStackPointer : UInt32 := 2
+
+private def pairedReg (r : UInt32) : Bool := r != 0 && r != riscvStackPointer
 
 /-- An encoded AUIPC uses x2 and packs the next instruction into its top
 20 bits. Ordinary pairs on the wire escape coincidental matches in the
 original bytes. Their address is a literal with no PC or sign adjustment. -/
 private def riscv {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.run do
+  let opcodeMask : UInt32 := 0x7f
+  let jalOpcode : UInt32 := 0x6f
+  let auipcOpcode : UInt32 := 0x17
+  let packedAuipc := (riscvStackPointer <<< 7) ||| auipcOpcode
+  let regMask : UInt32 := 0x1f
+  let linkReg : UInt32 := 1
+  let altLinkReg : UInt32 := 5
+  let fullWidthTag : UInt32 := 0x3
+  let upperMask := ~~~riscvOpcodeRdMask
+  let immSignBit : UInt32 := 0x800
   let mut buf := input
   let mut next := 0
   for i in [0:n:2] do
@@ -184,26 +244,28 @@ private def riscv {n : Nat} (base : UInt32) (input : Buffer n) : Buffer n := Id.
     if h : i + 8 ≤ n then
       let w := word buf i (by omega)
       let pc := base + i.toUInt32
-      let rd := (w >>> 7) &&& 31
-      if w &&& 127 == 0x6f && (rd == 1 || rd == 5) then
+      let rd := (w >>> 7) &&& regMask
+      if w &&& opcodeMask == jalOpcode && (rd == linkReg || rd == altLinkReg) then
         buf := store buf i (jal pc w) (by omega)
         next := i + 4
-      else if w &&& 127 == 0x17 then
+      else if w &&& opcodeMask == auipcOpcode then
         let second := word buf (i + 4) (by omega)
         if pairedReg rd then
           next := i + 6
-          if second &&& 3 != 3 || (second >>> 15) &&& 31 != rd then continue
-          let literal := masked w 0xfffff000 ||| (second >>> 20)
-          buf := store buf i ((second <<< 12) ||| (0x117 : UInt32)) (by omega)
+          if second &&& fullWidthTag != fullWidthTag || (second >>> 15) &&& regMask != rd then
+            continue
+          let literal := masked w upperMask ||| (second >>> 20)
+          buf := store buf i ((second <<< 12) ||| packedAuipc) (by omega)
           buf := store buf (i + 4) literal (by omega)
         else
           next := i + 4
           let rs := w >>> 27
-          if rd != 2 || (w >>> 12) &&& 3 != 3 || !pairedReg rs then continue
+          if rd != riscvStackPointer || (w >>> 12) &&& fullWidthTag != fullWidthTag ||
+              !pairedReg rs then continue
           let rel := swapBytes second - pc
           -- The 12-bit immediate in the second instruction is signed.
-          let upper := (rel + 0x800) &&& 0xfffff000
-          buf := store buf i (upper ||| (rs <<< 7) ||| 0x17) (by omega)
+          let upper := (rel + immSignBit) &&& upperMask
+          buf := store buf i (upper ||| (rs <<< 7) ||| auipcOpcode) (by omega)
           buf := store buf (i + 4) ((rel <<< 20) ||| (w >>> 12)) (by omega)
         next := i + 8
   return buf

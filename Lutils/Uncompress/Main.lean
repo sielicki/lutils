@@ -6,10 +6,26 @@ import Lutils.Shared.TextApplet
 namespace Lutils
 namespace Uncompress
 
+private def bitsPerByte : Nat := 8
+private def codesPerGroup : Nat := 8
+
+-- The .Z header consists of the magic bytes and one flags byte.
+private def magic : ByteArray := ByteArray.mk #[0x1f, 0x9d]
+private def headerBits : Nat := (magic.size + 1) * bitsPerByte
+private def widthMask : Nat := 0x1f
+private def reservedMask : Nat := 0x60
+private def blockModeFlag : Nat := 0x80
+
+private def initialWidth : Nat := 9
+private def maxWidth : Nat := 16
+private def literalCount : Nat := 2 ^ bitsPerByte
+-- Only block mode reserves the first nonliteral code for dictionary resets.
+private def clearCode : Nat := literalCount
+
 -- UNIX compress packs up to eight little-endian codes per group. A
 -- reset or a change of code width starts a fresh, byte-aligned group.
 def nextGroup (start pos width : Nat) : Nat :=
-  let group := 8 * width
+  let group := codesPerGroup * width
   start + ceilDiv (pos - start) group * group
 
 /-- A reset or width change advances to a group boundary without skipping a full group. -/
@@ -17,49 +33,50 @@ theorem nextGroup_spec (start pos width : Nat) (started : start ≤ pos) (positi
     pos ≤ nextGroup start pos width ∧ nextGroup start pos width < pos + 8 * width ∧
       8 * width ∣ nextGroup start pos width - start := by
   have bounds := ceilDiv_bounds (pos - start) (show 0 < 8 * width by omega)
-  dsimp only [nextGroup]
+  dsimp only [nextGroup, codesPerGroup]
   refine ⟨by omega, by omega, ceilDiv (pos - start) (8 * width), ?_⟩
   rw [Nat.mul_comm (8 * width)]
   omega
 
 def decode (input : ByteArray) : Except String ByteArray := do
-  let flags ← match input[0]?, input[1]?, input[2]? with
-    | some 0x1f, some 0x9d, some byte => pure byte.toNat
-    | _, _, _ => throw "not in compress format"
-  let limit := flags % 32
-  if limit < 9 || limit > 16 || flags % 128 >= 32 then
+  let flags ← match input.extract 0 magic.size == magic, input[magic.size]? with
+    | true, some byte => pure byte.toNat
+    | _, _ => throw "not in compress format"
+  let limit := flags &&& widthMask
+  if limit < initialWidth || limit > maxWidth || flags &&& reservedMask != 0 then
     throw "invalid compress flags"
-  let reset := flags >= 128
-  let first := if reset then 257 else 256
-  let mut width := 9
-  let mut pos := 24
+  let blockMode := flags &&& blockModeFlag != 0
+  let first := if blockMode then clearCode + 1 else literalCount
+  let inputBits := input.size * bitsPerByte
+  let mut width := initialWidth
+  let mut pos := headerBits
   let mut start := pos
   let mut out := ByteArray.empty
   -- Each entry names a completed phrase and the first byte after it.
   -- Store slices of the output instead of copies of their contents.
   let mut entries : Array (Nat × Nat) := #[]
   let mut previous := 0
-  while pos + width <= input.size * 8 do
+  while pos + width <= inputBits do
     let next := first + entries.size
     if next == 2 ^ width && width < limit then
       pos := nextGroup start pos width
       start := pos
       width := width + 1
       continue
-    let atByte := pos / 8
+    let atByte := pos / bitsPerByte
     let get := fun i => (input.data.getD (atByte + i) 0).toNat
-    let word := get 0 + 256 * get 1 + 65536 * get 2
-    let code := (word >>> (pos % 8)) % (2 ^ width)
+    let word := get 0 + (get 1 <<< bitsPerByte) + (get 2 <<< (2 * bitsPerByte))
+    let code := (word >>> (pos % bitsPerByte)) % (2 ^ width)
     pos := pos + width
-    if code == 256 && reset then
+    if code == clearCode && blockMode then
       pos := nextGroup start pos width
       start := pos
-      width := 9
+      width := initialWidth
       entries := #[]
       previous := out.size
       continue
     let here := out.size
-    if code < 256 then
+    if code < literalCount then
       out := out.push code.toUInt8
     else
       let (base, count) ←
@@ -74,7 +91,7 @@ def decode (input : ByteArray) : Except String ByteArray := do
     previous := here
   -- A final partial byte can contain padding, but an unfinished code
   -- with at least eight bits left indicates a truncated stream.
-  if input.size * 8 > pos + 7 then throw "truncated compress code"
+  if inputBits >= pos + bitsPerByte then throw "truncated compress code"
   return out
 
 open scoped TextApplet in
