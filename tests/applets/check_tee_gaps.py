@@ -66,7 +66,7 @@ for flags in (("-p",), ("--output-error",), ("--output-error=warn",),
         assert actual == expected, (flags, pipe, actual[:3], expected[:3])
 
 
-def interrupt(command, flag):
+def interrupt(command, flag, signals):
     with tempfile.TemporaryDirectory() as work:
         with subprocess.Popen([*command, flag, "dst"], cwd=work, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
@@ -76,7 +76,8 @@ def interrupt(command, flag):
             proc.stdin.flush()
             assert select.select([proc.stdout], [], [], 5)[0], command
             assert proc.stdout.read(len(first)) == first, command
-            proc.send_signal(signal.SIGINT)
+            for _ in range(signals):
+                proc.send_signal(signal.SIGINT)
             out, err = proc.communicate(b"tail", timeout=5)
             copied = Path(work, "dst").read_bytes()
             assert copied.startswith(first), (command, flag, len(copied), proc.returncode, err)
@@ -84,6 +85,9 @@ def interrupt(command, flag):
 
 
 for flag in ("-i", "--ignore-interrupts"):
-    expected = interrupt(["tee"], flag)
-    actual = interrupt([sys.argv[1], "tee"], flag)
-    assert actual == expected == (0, b"tail", b"", b"tail"), (flag, actual, expected)
+    # Exercise a single signal and a burst immediately before EOF. Check the
+    # exit status too, as the process can fail after writing the final bytes.
+    for signals in (1, 16):
+        expected = interrupt(["tee"], flag, signals)
+        actual = interrupt([sys.argv[1], "tee"], flag, signals)
+        assert actual == expected == (0, b"tail", b"", b"tail"), (flag, signals, actual, expected)
