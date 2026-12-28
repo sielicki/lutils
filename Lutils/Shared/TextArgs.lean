@@ -42,10 +42,29 @@ where
       else
         go { acc with operands := arg :: acc.operands } rest
 
-def parseWidth (args : Args) (fallback : String) : Except String Nat := do
-  let n ← parseNatural (args.get "-w" (args.get "--width" fallback))
-  if n == 0 || n > 1048576 then throw "width out of range"
-  return n
+/-- Bound user-specified page dimensions and padding before rendering. -/
+def maxLayoutDimension : Nat := 1_048_576
+
+def parseDimension (value : String) (error : String := "width out of range")
+    (minimum : Nat := 1) : Except String Nat :=
+  match parseNatural value with
+  | .error msg => .error msg
+  | .ok n => if minimum ≤ n ∧ n ≤ maxLayoutDimension then .ok n else .error error
+
+theorem parseDimension_bounds (value error : String) (minimum n : Nat)
+    (h : parseDimension value error minimum = .ok n) :
+    minimum ≤ n ∧ n ≤ maxLayoutDimension := by
+  unfold parseDimension at h
+  split at h
+  · contradiction
+  split at h
+  next valid =>
+    cases h
+    exact valid
+  next => contradiction
+
+def parseWidth (args : Args) (fallback : String) : Except String Nat :=
+  parseDimension (args.get "-w" (args.get "--width" fallback))
 
 /-- The option terminator protects every following word, even another terminator. -/
 theorem parseArgs_after_terminator (args flags values : List String) :

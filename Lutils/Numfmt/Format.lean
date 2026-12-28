@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Decimal
+import Lutils.Shared.TextArgs
 
 namespace Lutils.Numfmt
 
@@ -40,7 +41,8 @@ def parseFormat (unicode : Bool) (raw : String) : Except String Format := do
     | throw s!"invalid format {quoted unicode raw}, directive must be %[0]['][-][N][.][N]f"
   let (after, none) := literal "" tail
     | throw s!"format {quoted unicode raw} has too many % directives"
-  if width > 1048576 || precision.getD 0 > maxDecimalScale then throw "format out of range"
+  if width > TextApplet.maxLayoutDimension || precision.getD 0 > maxDecimalScale then
+    throw "format out of range"
   return { before, after, width, left, precision, zero := flags.contains '0' && !left,
            grouping := flags.contains '\'' }
 
@@ -60,6 +62,7 @@ def Format.render (fmt : Format) (negative : Bool) (n places : Nat) (unit : Stri
 #guard (parseFormat false "%f%f").toOption.isNone
 #guard (parseFormat false "%g").toOption.isNone
 #guard (parseFormat false "%.10001f").toOption.isNone
+#guard (parseFormat false "%1048576.10000f").toOption.isSome
 #guard (parseFormat false "%1048577f").toOption.isNone
 
 end Lutils.Numfmt

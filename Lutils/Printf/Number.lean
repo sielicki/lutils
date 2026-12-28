@@ -37,7 +37,7 @@ theorem integerField_length (mark digits : String) (width : Nat) (left zero : Bo
 private def renderInteger (fmt : SeqFormat) (alternate : Bool) (spec : Char) (n : Int) : String :=
   let signed := spec == 'i' || spec == 'd'
   let base := if spec == 'o' then 8 else if spec == 'x' || spec == 'X' then 16 else 10
-  let magnitude := if signed then n.natAbs else (n % 2^64).toNat
+  let magnitude := if signed then n.natAbs else (UInt64.ofInt n).toNat
   let digits := if magnitude == 0 && fmt.precision == some 0 then ""
                 else String.ofList (Nat.toDigits base magnitude)
   let digits := if spec == 'X' then digits.toUpper else digits.toLower
@@ -81,5 +81,8 @@ def renderNumber (modifiers : List Char) (spec : Char) (value : String) : Except
     | _ => throw s!"unsupported conversion %{spec}"
   let some d := parseDecimal value | throw s!"invalid decimal: '{value}'"
   return renderSeqFormat { fmt with kind } d.value d.scale d.negativeZero
+
+#guard (renderNumber [] 'u' "-1").toOption == some "18446744073709551615"
+#guard (renderNumber [] 'x' "18446744073709551616").toOption == some "0"
 
 end Lutils.Printf

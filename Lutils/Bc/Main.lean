@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Calculator
 import Lutils.Shared.Cli
 import Lutils.Shared.Decimal
 import Lutils.Shared.TextApplet
@@ -23,6 +24,19 @@ private def precedence : Char → Nat
   | '*' | '/' | '%' => 2
   | '^' => 3
   | _ => 0
+
+private def lowestPrecedence := precedence '+'
+private def unaryPrecedence := precedence '^' + 1
+private def maxNesting := 256
+
+-- Estimate growth before raising the unscaled coefficient to a power.
+-- The estimate uses floor(log₂ |base|), so it is not an exact bit count.
+private def maxEstimatedPowerBits := 1_000_000
+
+private def powerFits (base : Int) (n : Nat) : Bool :=
+  base.natAbs.log2 * n ≤ maxEstimatedPowerBits
+
+#guard powerFits 1024 100000 && !powerFits 2048 100000
 
 /-- Truncate once after multiplying or taking a power. Avoid constructing
 a huge divisor if all significant digits will be discarded. -/
@@ -49,7 +63,7 @@ def calculate (scale : Nat) (op : Char) (a b : Decimal) : Except String Decimal 
       else .ok { value := x.tmod y, scale := places }
   | '^' => do
     let n ← asInteger b
-    if n < 0 || n > 100000 || a.value.natAbs.log2 * n.toNat > 1000000 then
+    unless Calculator.validExponent n && powerFits a.value n.toNat do
       throw "exponent out of range"
     return truncateTo (a.value ^ n.toNat) (a.scale * n.toNat) (max scale a.scale)
   | _ => .error "unsupported operation"
@@ -75,11 +89,11 @@ private def parseExpr (state : State) (input : List Char) (minimum : Nat) :
   | budget + 1 => do
     let c :: tail := input.dropWhile isAsciiSpace | throw "expected an operand"
     let (first, rest) ← if c == '(' then do
-        let (value, more) ← parseExpr state tail 1 budget
+        let (value, more) ← parseExpr state tail lowestPrecedence budget
         let ')' :: after := more | throw "expected closing parenthesis"
         pure (value, after)
       else if c == '-' then do
-        let (value, more) ← parseExpr state tail 4 budget
+        let (value, more) ← parseExpr state tail unaryPrecedence budget
         pure ({ value with value := -value.value }, more)
       else if let 's' :: 'c' :: 'a' :: 'l' :: 'e' :: more := c :: tail then
         pure (integer state.scale, more)
@@ -126,7 +140,8 @@ def statement (state : State) (raw : String) : Except String Step := do
         pure (Target.assign key, rhs)
     | _ => throw "unsupported assignment"
   if expr.contains "--" then throw "unsupported decrement"
-  let (value, rest) ← parseExpr state expr.toList 1 257
+  -- The root consumes one level before the first nested expression.
+  let (value, rest) ← parseExpr state expr.toList lowestPrecedence (maxNesting + 1)
   unless rest.isEmpty do throw "unexpected token"
   match target with
   | .display => return .next state (some value)
@@ -171,14 +186,23 @@ def render (value : Decimal) (width : Nat) : String :=
   | 0 => text
   | extra + 1 => "\\\n".intercalate ((groups extra [] text.toList).map String.ofList)
 
+private def defaultColumns := 70
+private def continuationColumns := 2  -- backslash and newline
+
 def outputWidth (env : Option String) : Nat :=
-  let columns := (env.bind String.toNat?).getD 70
-  if columns == 0 then 0 else if columns < 3 then 68 else columns - 2
+  let columns := (env.bind String.toNat?).getD defaultColumns
+  if columns == 0 then 0
+  else (if columns ≤ continuationColumns then defaultColumns else columns) - continuationColumns
+
+#guard outputWidth none == 68 && outputWidth (some "0") == 0
+#guard outputWidth (some "2") == 68 && outputWidth (some "3") == 1
+
+private def mathScale := 20
 
 open scoped TextApplet in
 def parse (args : List String) : Except String (State × List String) := do
   let opts ← cli% args ["-q", "-l", "-ql", "-lq"]
-  let scale := if opts.flags.any (·.contains 'l') then 20 else 0
+  let scale := if opts.flags.any (·.contains 'l') then mathScale else 0
   return ({ scale }, opts.operands)
 
 private def result (state : State) (text : String) : Option String := do
@@ -187,6 +211,8 @@ private def result (state : State) (text : String) : Option String := do
 
 #guard result {} "2 + 3 * (5 - 1)" == some "14"
 #guard result {} "2^3^2" == some "512"
+#guard result {} "-2^2" == some "4"
+#guard (statement {} "1^100001").toOption.isNone
 #guard result {} "-11 % 3" == some "-2"
 #guard (statement { vars := [('x', integer 5)] } "x = x * 2").toOption.any fun
   | .next state none => result state "x" == some "10"
@@ -208,7 +234,7 @@ private def result (state : State) (text : String) : Option String := do
 
 end Bc
 
-private def bcUsage := "bc [-ql] [FILE]...\n  -l  Set the initial scale to 20. " ++
+private def bcUsage := s!"bc [-ql] [FILE]...\n  -l  Set the initial scale to {Bc.mathScale}. " ++
   "Math library functions are unavailable.\n" ++
   s!"Accepts integer literals, nonnegative integer powers and scale values from 0 to {maxDecimalScale}."
 

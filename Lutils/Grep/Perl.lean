@@ -1,8 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Regex.Syntax
+
 /- A byte-oriented Perl-style pattern subset. Alternation and repetition
 compile to relative branches. The interpreter uses an explicit stack so
 record length never determines the call-stack depth. -/
 namespace Lutils.GrepPerl
+
+open PosixRegex (captureLimit)
 
 private abbrev ByteTest := UInt8 → Bool
 
@@ -85,9 +89,8 @@ private structure Fragment where
   nullable : Bool := true
   deriving Inhabited
 
--- Only one-digit backreferences are supported. Keep both the number of
--- capture instructions and the state copied by each checkpoint bounded.
-private def captureLimit : Nat := 9
+private def maxPatternBytes : Nat := 4096
+private def maxGroupDepth : Nat := 32
 
 private def alternatives (branches : List Fragment) (last : Fragment) : Fragment :=
   branches.foldl (fun rhs lhs => {
@@ -118,7 +121,7 @@ private def lookaround (args : List Char) : Except String (Op × List Char) := d
   return (.look behind (sign == '=') bytes, tail.drop 1)
 
 /-- Capture numbers follow opening parentheses. Only descent into a nested
-group consumes one of the 32 available levels. -/
+group consumes a level of the depth budget. -/
 private def group (args : List Char) (ignoreCase : Bool) (depth initial : Nat) :
     Except String (Fragment × List Char × Nat) := do
   let mut groups := initial
@@ -147,7 +150,7 @@ private def group (args : List Char) (ignoreCase : Bool) (depth initial : Nat) :
         let index := groups
         if capture then groups := groups + 1 else rest := rest.drop 2
         let (body, more, total) ←
-          if _allowed : depth < 32 then group rest ignoreCase (depth + 1) groups
+          if _allowed : depth < maxGroupDepth then group rest ignoreCase (depth + 1) groups
           else .error "excessive -P group nesting"
         if capture && index < captureLimit then
           piece := { body with code := #[Op.capture index true] ++ body.code ++ #[Op.capture index false] }
@@ -184,11 +187,11 @@ private def group (args : List Char) (ignoreCase : Bool) (depth initial : Nat) :
     current := { code := current.code ++ piece.code, nullable := current.nullable && piece.nullable }
   if depth != 0 then throw "missing closing parenthesis in -P pattern"
   return (alternatives branches current, [], groups)
-termination_by 32 - depth
+termination_by maxGroupDepth - depth
 decreasing_by omega
 
 def compile (pattern : ByteArray) (ignoreCase : Bool) : Except String Program := do
-  if pattern.size > 4096 then throw "-P pattern exceeds 4096 bytes"
+  if pattern.size > maxPatternBytes then throw s!"-P pattern exceeds {maxPatternBytes} bytes"
   let chars := pattern.toList.map fun b => Char.ofNat b.toNat
   let (fragment, _, groups) ← group chars ignoreCase 0 0
   return ⟨fragment.code, min groups captureLimit, ignoreCase⟩
@@ -200,6 +203,9 @@ def compile (pattern : ByteArray) (ignoreCase : Bool) : Except String Program :=
   | .ok program, .error msg => program.groups == 9 && msg == "excessive -P group nesting"
   | _, _ => false
 #guard (compile (String.join (List.replicate 33 "(x)")).toUTF8 false).toOption.isSome
+#guard match compile (ByteArray.mk (Array.replicate 4097 0)) false with
+  | .error msg => msg == "-P pattern exceeds 4096 bytes"
+  | .ok _ => false
 
 private def matchesAt (bytes : ByteArray) (start count : Nat)
     (line : ByteArray) (pos : Nat) (ignoreCase : Bool) : Bool := Id.run do
@@ -221,6 +227,20 @@ private def wordBefore (bytes : ByteArray) (pos : Nat) : Bool :=
 private def wordAfter (bytes : ByteArray) (pos : Nat) : Bool :=
   pos < bytes.size && word bytes[pos]!
 
+-- All candidate starts on a line share the step budget. Each candidate
+-- gets a fresh backtracking stack, independently bounded in memory.
+private def baseSteps : Nat := 1_000_000
+private def stepsPerByte : Nat := 128
+private def maxCheckpoints : Nat := 65_536
+
+private def stepLimit (bytes : Nat) : Nat := baseSteps + bytes * stepsPerByte
+
+@[inline] private def exhausted (limit steps checkpoints : Nat) : Bool :=
+  steps > limit || checkpoints > maxCheckpoints
+
+#guard !exhausted (stepLimit 1) 1000128 65536
+#guard exhausted (stepLimit 1) 1000129 0 && exhausted (stepLimit 1) 0 65537
+
 /-- Leftmost-first matching. Failed alternatives restore their captures.
 Exhausting either limit is an error, never a silent mismatch. -/
 def search (program : Program) (line : ByteArray) (offset : Nat)
@@ -229,7 +249,7 @@ def search (program : Program) (line : ByteArray) (offset : Nat)
   let missing := line.size + 1
   let initial := Array.replicate program.groups (missing, missing)
   let mut steps := 0
-  let limit := 1000000 + line.size * 128
+  let limit := stepLimit line.size
   for start in [offset:line.size + 1] do
     if wholeLine && start > 0 then break
     if wholeWord && wordBefore line start then continue
@@ -238,7 +258,7 @@ def search (program : Program) (line : ByteArray) (offset : Nat)
     let mut pos := start
     let mut captures := initial
     repeat
-      if steps > limit || checkpoints.size > 65536 then throw "-P match limit exceeded"
+      if exhausted limit steps checkpoints.size then throw "-P match limit exceeded"
       steps := steps + 1
       let mut failed := false
       if let some op := program.code[pc]? then

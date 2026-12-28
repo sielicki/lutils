@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Batteries.Data.Except
+import Lutils.Shared.Calculator
 import Lutils.Shared.Cli
 import Lutils.Shared.TextApplet
 
@@ -30,7 +31,8 @@ def Binary.eval (op : Binary) (a b : Int) (stack : List Int) : Except String (Li
   | .divMod =>
     if b = 0 then .error "division by zero" else .ok (a.tmod b :: a.tdiv b :: stack)
   | .pow =>
-    if b < 0 || b > 100000 then .error "exponent out of range" else .ok ((a ^ b.toNat) :: stack)
+    if Calculator.validExponent b then .ok ((a ^ b.toNat) :: stack)
+    else .error "exponent out of range"
   | .swap => .ok (a :: b :: stack)
 
 /-- Adding older entries preserves both errors and every entry below the result. -/
@@ -99,6 +101,7 @@ def advance (initial : List Int) (input : List Char) : Except String Step := do
 #guard advance [5, 6] "?".toList = .error "unsupported operation '?'"
 #guard advance [] "1 0 /".toList = .error "division by zero"
 #guard advance [] "4 _1 ^".toList = .error "exponent out of range"
+#guard advance [] "1 100001 ^".toList = .error "exponent out of range"
 
 end Dc
 

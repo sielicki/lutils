@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Descriptor
 import Lutils.Shared.Posix
+import Lutils.Shared.ProcessId
 
 namespace Lutils.Posix
 
@@ -29,7 +30,7 @@ def signalByName (name : String) (sig : UInt32) : IO Nat := do
   for entry in ← System.FilePath.readDir "/proc" do
     let some pid := entry.fileName.toNat? | continue
     if pid == self.toNat || pid <= 1 then continue
-    if pid > 2147483647 then invalid "invalid PID"
+    if pid > ProcessId.maxValue then invalid "invalid PID"
     if ← signalNamed pid.toUInt32 sig target then count := count + 1
   return count
 

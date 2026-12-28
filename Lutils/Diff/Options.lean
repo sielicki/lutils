@@ -72,8 +72,9 @@ def parse (args : List String) : Except String (Options × String × String) := 
   let has := fun short long => opts.has short || opts.has long
   let mut unified := has "-u" "--unified"
   let mut context := has "-c" "--context"
-  let mut width := 3
-  let mut columns := 130
+  let defaults : Options := {}
+  let mut width := defaults.width
+  let mut columns := defaults.columns
   let mut custom := false
   let mut formats : Formats := {}
   let mut labels : List String := []
@@ -86,8 +87,7 @@ def parse (args : List String) : Except String (Options × String × String) := 
     | "-I" | "--ignore-matching-lines" =>
       ignored := (← PosixRegex.compile value false false) :: ignored
     | "-W" | "--width" =>
-      columns ← TextApplet.parseNatural value
-      if columns == 0 || columns > 1048576 then throw "width out of range"
+      columns ← TextApplet.parseDimension value
     | "--line-format" | "--old-line-format" | "--new-line-format" | "--unchanged-line-format" =>
       let fmt ← parseFormat value
       custom := true
@@ -162,5 +162,7 @@ def Options.ignores (opts : Options) (line : String) : Bool :=
     formatLine o.formats.new "x\n" 1 == "+x\n"
 #guard (parse ["-yn", "a", "b"]).toOption.isNone
 #guard (parse ["-Wbad", "-y", "a", "b"]).toOption.isNone
+#guard (parse ["-y", "a", "b"]).toOption.any fun (o, _, _) => o.columns == 130 && o.width == 3
+#guard (parse ["-W0", "-y", "a", "b"]).toOption.isNone
 
 end Lutils.Diff
