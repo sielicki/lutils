@@ -155,33 +155,74 @@ theorem rebind_due (l : Binding) (sent now : Nat) (prev xid : UInt32)
     tick (.requesting prev sent (.renew l)) now xid = beginRequest now xid (.rebind l) := by
   simp [tick, h]
 
-/-- Accept a lease only for the requested address. Discard a delayed ACK
-that would already have expired by receipt. First acquisition needs probing. -/
+/-- Discard a delayed ACK that would already have expired by receipt.
+First acquisition needs probing. -/
+def grant (a : Attempt) (now : Nat) (server : IPv4) (schedule : Schedule) : Option Transition :=
+  if schedule.phase now = .expired then none
+  else
+    let lease : Binding := ⟨a.address, server, schedule⟩
+    if a.previous.isSome then some (.bound lease, .install lease)
+    else some (.probing lease, .probe lease.ip)
+
+theorem grant_live (a : Attempt) (now : Nat) (server : IPv4) (schedule : Schedule)
+    (out : Transition) (ok : grant a now server schedule = some out) :
+    schedule.phase now ≠ .expired := by
+  intro expired
+  simp [grant, expired] at ok
+
+theorem initial_probe (a : Attempt) (now : Nat) (server : IPv4) (schedule : Schedule)
+    (initial : a.previous = none) (live : schedule.phase now ≠ .expired) :
+    grant a now server schedule =
+      some (.probing ⟨a.address, server, schedule⟩, .probe a.address) := by
+  simp [grant, initial, live]
+
+theorem extension_keeps_address (a : Attempt) (old : Binding) (now : Nat) (server : IPv4)
+    (schedule : Schedule) (extending : a.previous = some old) (live : schedule.phase now ≠ .expired) :
+    grant a now server schedule =
+      some (.bound ⟨old.ip, server, schedule⟩, .install ⟨old.ip, server, schedule⟩) := by
+  cases a <;> simp [Attempt.previous] at extending <;> subst old <;>
+    simp [grant, Attempt.previous, Attempt.address, live]
+
+/-- Require the requested yiaddr and either zero or the original ciaddr. -/
 def acknowledge (a : Attempt) (sent now : Nat) (server : IPv4) (m : Message) : Option Transition := do
   guard (m.packet.header.yiaddr == a.address)
+  guard (m.packet.header.ciaddr == .zero || a.previous.any (·.ip == m.packet.header.ciaddr))
   let duration ← m.params.duration
   let schedule ← Schedule.make sent duration m.params.t1 m.params.t2
-  guard (schedule.phase now != .expired)
-  let lease : Binding := ⟨a.address, server, schedule⟩
-  if a.previous.isSome then return (.bound lease, .install lease)
-  return (.probing lease, .probe lease.ip)
+  grant a now server schedule
 
 /-- First suitable offer wins. The outstanding transaction and identity
 are checked by receive before this state-specific dispatcher runs. -/
-def dispatch (s : State) (now : Nat) (m : Message) : Option Transition := do
-  let server ← m.params.server
-  match s with
-  | .selecting xid =>
-    guard (m.params.kind == .offer)
-    return beginRequest now xid (.select m.packet.header.yiaddr server)
-  | .requesting _ sent a =>
-    guard (sent ≤ now && a.accepts server)
-    if a.previous.isSome && (s.current now).isNone then return (.init, .stop)
-    match m.params.kind with
-    | .nak => return (.init, .stop)
-    | .ack => acknowledge a sent now server m
-    | _ => none
-  | _ => none
+def dispatch (s : State) (now : Nat) (m : Message) : Option Transition :=
+  match m.params.server, s with
+  | some server, .selecting xid =>
+    if m.params.kind = .offer then some (beginRequest now xid (.select m.packet.header.yiaddr server))
+    else none
+  | some server, .requesting _ sent a =>
+    if sent ≤ now ∧ a.accepts server = true then
+      if m.params.kind = .nak then some (.init, .stop)
+      else if a.previous.isSome && (s.current now).isNone then some (.init, .stop)
+      else if m.params.kind = .ack then acknowledge a sent now server m
+      else none
+    else none
+  | _, _ => none
+
+theorem select_offer (xid : UInt32) (now : Nat) (m : Message) (server : IPv4)
+    (offer : m.params.kind = .offer) (fromServer : m.params.server = some server) :
+    dispatch (.selecting xid) now m =
+      some (beginRequest now xid (.select m.packet.header.yiaddr server)) := by
+  simp [dispatch, offer, fromServer]
+
+theorem wrong_server (a : Attempt) (xid : UInt32) (sent now : Nat) (m : Message) (server : IPv4)
+    (fromServer : m.params.server = some server) (other : a.accepts server = false) :
+    dispatch (.requesting xid sent a) now m = none := by
+  simp [dispatch, fromServer, other]
+
+theorem nak_stops (a : Attempt) (xid : UInt32) (sent now : Nat) (m : Message) (server : IPv4)
+    (nak : m.params.kind = .nak) (fromServer : m.params.server = some server)
+    (accepted : a.accepts server = true) (later : sent ≤ now) :
+    dispatch (.requesting xid sent a) now m = some (.init, .stop) := by
+  simp [dispatch, nak, fromServer, accepted, later]
 
 /-- Strict RFC 6842 peer policy, including presence of the echoed client ID.
 Ignore the unused padding after the hardware address. -/
@@ -260,8 +301,8 @@ private def ip : IPv4 := ⟨192, 0, 2, 11⟩
 private def server : IPv4 := ⟨192, 0, 2, 1⟩
 private def other : IPv4 := ⟨192, 0, 2, 2⟩
 
-private def reply (kind : Kind) (xid : UInt32) (source : IPv4) : Option Message :=
-  Message.build { op := 2, xid, htype := 1, hlen := 6,
+private def reply (kind : Kind) (xid : UInt32) (source : IPv4) (ciaddr : IPv4 := .zero) : Option Message :=
+  Message.build { op := 2, xid, htype := 1, hlen := 6, ciaddr,
     yiaddr := if kind == .nak then .zero else ip,
     chaddr := ⟨[2, 0, 94, 10, 0, 1] ++ List.replicate 10 0, by decide⟩ }
     { kind, server := some source, clientId := client.id,
@@ -284,6 +325,7 @@ private def exchange : Option Unit := do
   guard (asking.receive client 120 nak = (.init, .stop))
   guard (asking.receive client 120 (← reply .nak 42 other) = (asking, .quiet))
   guard (asking.receive client 120 (← reply .ack 41 server) = (asking, .quiet))
+  guard (asking.receive client 120 (← reply .ack 42 server other) = (asking, .quiet))
   guard (asking.receive client 8100 ack = (asking, .quiet))
   let (probing, .probe _) := asking.input client 140 ack.encode | none
   guard (probing.current 140).isNone

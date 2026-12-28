@@ -62,6 +62,9 @@ open scoped Lutils
   Lutils.Dhcp.State.malformed, Lutils.Dhcp.State.wrong_xid, Lutils.Dhcp.State.wrong_client,
   Lutils.Dhcp.State.wrong_hardware, Lutils.Dhcp.State.bound_ignores, Lutils.Dhcp.State.conflict_wait,
   Lutils.Dhcp.State.waiting_quiet, Lutils.Dhcp.State.release_forgets
+#guard_proofs Lutils.Dhcp.State.grant_live, Lutils.Dhcp.State.initial_probe,
+  Lutils.Dhcp.State.extension_keeps_address, Lutils.Dhcp.State.select_offer,
+  Lutils.Dhcp.State.wrong_server, Lutils.Dhcp.State.nak_stops
 
 #guard_proofs Lutils.Chmod.parse_ok, Lutils.Chmod.report_changes_iff
 #guard_proofs Lutils.Getfacl.body_length
