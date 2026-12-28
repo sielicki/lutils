@@ -4,18 +4,13 @@ import Lutils.Shared.PermissionBits
 
 namespace Lutils.Mode
 
-private def setIdMask : Nat := 0o6000
-private def stickyBit : Nat := 0o1000
-private def readMask : Nat := 0o444
-private def writeMask : Nat := 0o222
+private def readMask : Nat := executeMask <<< readBit
+private def writeMask : Nat := executeMask <<< writeBit
 
 -- Each symbolic class also controls its corresponding special bit.
-private def userScope : Nat := 0o4700
-private def groupScope : Nat := 0o2070
-private def otherScope : Nat := 0o1007
-
-private def bitsPerClass : Nat := 3
-private def classMask : Nat := 0o7
+private def userScope : Nat := setuidMask ||| (classMask <<< userShift)
+private def groupScope : Nat := setgidMask ||| (classMask <<< groupShift)
+private def otherScope : Nat := stickyMask ||| classMask
 
 inductive Op where
   | add | remove | assign
@@ -34,8 +29,8 @@ inductive Permissions where
 
 private def permissions (chars : List Char) : Except String Permissions := do
   match chars with
-  | ['u'] => return .copy (2 * bitsPerClass)
-  | ['g'] => return .copy bitsPerClass
+  | ['u'] => return .copy userShift
+  | ['g'] => return .copy groupShift
   | ['o'] => return .copy 0
   | _ =>
     let mut bits := 0
@@ -46,7 +41,7 @@ private def permissions (chars : List Char) : Except String Permissions := do
       | 'w' => bits := bits ||| writeMask
       | 'x' => bits := bits ||| executeMask
       | 'X' => conditional := true
-      | 't' => bits := bits ||| stickyBit
+      | 't' => bits := bits ||| stickyMask
       | 's' => bits := bits ||| setIdMask
       | 'u' | 'g' | 'o' => throw "invalid permission copy"
       | _ => throw "invalid symbolic mode"
@@ -165,6 +160,7 @@ scoped macro "mode% " raw:str : term => do
 
 #guard (mode% "u+x,g=u,o-rwx").apply 0o644 0 false == 0o770
 #guard (mode% "u+w,u-s,g-s").apply 0o6555 0 false == 0o755
+#guard (mode% "u+s,g+s,o+t").apply 0o644 0 false == 0o7644
 #guard (mode% "u=rw+x-w").apply 0 0 false == 0o500
 #guard (mode% "+w").apply 0o444 0o022 false == 0o644
 #guard [false, true].map ((mode% "a+X").apply 0o644 0) == [0o644, 0o755]
