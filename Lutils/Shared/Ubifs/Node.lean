@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.RoundUp
 import Lutils.Shared.Ubifs.Leaf
 import Lutils.Shared.Ubifs.Volume
 
@@ -21,8 +22,9 @@ theorem Orphans.word_parts (o : Orphans) (fits : o.commit < lastCommitBit) :
     unfold lastCommitBit at fits <;> omega
 
 private def Orphans.check (o : Orphans) : Result Unit := do
+  -- Inode numbers occupy 64 bits on flash but must fit the simple key.
   if o.commit ≥ lastCommitBit || o.inums.isEmpty ||
-      o.inums.any (fun n => n == 0 || n > 0xffffffff) then throw .orphan
+      o.inums.any (fun n => n == 0 || n ≥ UInt32.size) then throw .orphan
 
 def Orphans.encode (o : Orphans) : Result ByteArray := do
   o.check
@@ -30,11 +32,15 @@ def Orphans.encode (o : Orphans) : Result ByteArray := do
   for n in o.inums do bytes := bytes ++ (← writeLE .u64 n)
   return bytes
 
+-- A commit word followed by at least one whole inode number.
+private def orphanWordBytes := Width.u64.bytes
+
 def Orphans.decode (b : ByteArray) : Result Orphans := do
-  if b.size < 16 || b.size % 8 != 0 then throw .length
+  if b.size < 2 * orphanWordBytes || b.size % orphanWordBytes != 0 then throw .length
   let word ← readLE b 0 .u64
   let mut inums := #[]
-  for p in [8:b.size:8] do inums := inums.push (← readLE b p .u64)
+  for p in [orphanWordBytes:b.size:orphanWordBytes] do
+    inums := inums.push (← readLE b p .u64)
   let o : Orphans := ⟨word % lastCommitBit, decide (lastCommitBit ≤ word), inums⟩
   o.check
   return o
@@ -72,22 +78,43 @@ def Payload.kind : Payload → Kind
   | .auth _ => .auth
   | .signature _ => .signature
 
+-- Payload offsets exclude the common frame header.
+private def fixedPayloadBytes (kind : Kind) : Nat := Layout.fixedSize kind - headerSize
+
+-- A truncation ends with two file sizes. Only the inode number precedes the gap.
+private def oldSizeOffset := fixedPayloadBytes .truncation - 2 * Width.u64.bytes
+private def newSizeOffset := oldSizeOffset + Width.u64.bytes
+private def truncReservedBytes := oldSizeOffset - Width.u32.bytes
+
+-- The journal head follows the address and precedes the reserved tail.
+private def referenceReservedOffset := Layout.addressBytes + Width.u32.bytes
+private def referenceReservedBytes := fixedPayloadBytes .reference - referenceReservedOffset
+
+-- A signature starts with the type and byte count, then a reserved area.
+private def pkcs7Type := 1
+private def signatureReservedOffset := 2 * Width.u32.bytes
+private def signatureDataOffset := fixedPayloadBytes .signature
+private def signatureReservedBytes := signatureDataOffset - signatureReservedOffset
+
 private def Payload.encode : Payload → Result ByteArray
   | .inode i => i.encode
   | .data d => d.encode
   | .entry e => e.encode
   | .truncation inum oldSize newSize =>
-    fields [writeLE .u32 inum, .ok (zeros 12), writeLE .u64 oldSize, writeLE .u64 newSize]
+    fields [writeLE .u32 inum, .ok (zeros truncReservedBytes), writeLE .u64 oldSize,
+      writeLE .u64 newSize]
   | .padding unused => writeLE .u32 unused
   | .superblock s => s.encode
   | .master m => m.encode
-  | .reference start head => fields [start.encode, writeLE .u32 head, .ok (zeros 28)]
+  | .reference start head =>
+    fields [start.encode, writeLE .u32 head, .ok (zeros referenceReservedBytes)]
   | .index x => x.encode
   | .commitStart commit => writeLE .u64 commit
   | .orphan o => o.encode
   | .auth hmac => .ok hmac
   | .signature sig =>
-    fields [writeLE .u32 1, writeLE .u32 sig.size, .ok (zeros 32), .ok sig]
+    fields [writeLE .u32 pkcs7Type, writeLE .u32 sig.size, .ok (zeros signatureReservedBytes),
+      .ok sig]
 
 private def Payload.decode (kind : Kind) (b : ByteArray) : Result Payload := do
   match kind with
@@ -95,22 +122,24 @@ private def Payload.decode (kind : Kind) (b : ByteArray) : Result Payload := do
   | .data => return .data (← DataBlock.decode b)
   | .dent | .xent => return .entry (← Entry.decode kind b)
   | .truncation =>
-    reserved b 4 12
-    return .truncation (← readLE b 0 .u32) (← readLE b 16 .u64) (← readLE b 24 .u64)
+    reserved b Width.u32.bytes truncReservedBytes
+    return .truncation (← readLE b 0 .u32) (← readLE b oldSizeOffset .u64)
+      (← readLE b newSizeOffset .u64)
   | .padding => return .padding (← readLE b 0 .u32)
   | .superblock => return .superblock (← Superblock.decode b)
   | .master => return .master (← Master.decode b)
   | .reference =>
-    reserved b 12 28
-    return .reference (← Address.readAt b 0) (← readLE b 8 .u32)
+    reserved b referenceReservedOffset referenceReservedBytes
+    return .reference (← Address.readAt b 0) (← readLE b Layout.addressBytes .u32)
   | .index => return .index (← Index.decode b)
   | .commitStart => return .commitStart (← readLE b 0 .u64)
   | .orphan => return .orphan (← Orphans.decode b)
   | .auth => return .auth b
   | .signature =>
-    if (← readLE b 0 .u32) != 1 || (← readLE b 4 .u32) + 40 != b.size then throw .signature
-    reserved b 8 32
-    return .signature (b.extract 40 b.size)
+    if (← readLE b 0 .u32) != pkcs7Type ||
+        (← readLE b Width.u32.bytes .u32) + signatureDataOffset != b.size then throw .signature
+    reserved b signatureReservedOffset signatureReservedBytes
+    return .signature (b.extract signatureDataOffset b.size)
 
 structure Node where
   sequence : Nat
@@ -118,14 +147,17 @@ structure Node where
   payload : Payload
   deriving BEq
 
+-- One data head plus the base and garbage collection heads.
+private def journalHeadCount := 3
+
 private def Node.check (node : Node) : Result Unit := do
   match node.payload with
   | .truncation inum oldSize newSize =>
     if inum == 0 || oldSize > maxFileSize || newSize ≥ oldSize then throw .truncation
   | .reference start head =>
-    if start.offset % 8 != 0 || head > 2 then throw .reference
+    if start.offset % Layout.nodeAlignment != 0 || head ≥ journalHeadCount then throw .reference
   | .padding unused =>
-    if (28 + unused) % 8 != 0 then throw .alignment
+    if (Layout.fixedSize .padding + unused) % Layout.nodeAlignment != 0 then throw .alignment
     if node.sequence != 0 || node.group != 0 then throw .reserved
   | _ => pure ()
 
@@ -146,11 +178,11 @@ def Node.decode (bytes : ByteArray) : Result Node := do
   if bytes.size != f.header.length then throw .length
   decodeFrame f
 
-def align8 (n : Nat) := (n + 7) / 8 * 8
+def align8 (n : Nat) := ceilDiv n Layout.nodeAlignment * Layout.nodeAlignment
 
 theorem align8_bounds (n : Nat) : n ≤ align8 n ∧ align8 n < n + 8 ∧ align8 n % 8 = 0 := by
-  unfold align8
-  omega
+  have bounds := ceilDiv_bounds n (d := 8) (by decide)
+  exact ⟨bounds.1, bounds.2, Nat.mul_mod_left (ceilDiv n 8) 8⟩
 
 /-- A complete node and a cursor ready for the next aligned read. -/
 structure Located (bytes : ByteArray) (pos : Nat) where
@@ -169,16 +201,19 @@ theorem Located.progress {bytes : ByteArray} {pos : Nat} (item : Located bytes p
   have := item.bounded
   omega
 
+private def Payload.nextOffset (payload : Payload) (pos len : Nat) : Nat :=
+  match payload with
+  | .padding unused => pos + len + unused
+  | _ => pos + align8 len
+
 /-- The input begins at the start of a logical eraseblock. A padding node
 skips its external pad length. Gaps after ordinary nodes have arbitrary contents. -/
 def Node.readAt (bytes : ByteArray) (pos : Nat) : Result (Located bytes pos) := do
   let f ← Frame.readAt bytes pos
   let n ← decodeFrame f
   let len := f.header.length
-  let stop := match n.payload with
-    | .padding unused => pos + len + unused
-    | _ => pos + align8 len
-  if h : 0 < len ∧ pos + len ≤ stop ∧ stop % 8 = 0 ∧ stop ≤ bytes.size then
+  let stop := n.payload.nextOffset pos len
+  if h : 0 < len ∧ pos + len ≤ stop ∧ stop % Layout.nodeAlignment = 0 ∧ stop ≤ bytes.size then
     return ⟨n, len, stop, h.1, h.2.1, h.2.2.1, h.2.2.2⟩
   throw .truncated
 
@@ -190,6 +225,9 @@ private def orphanBody := ByteArray.mk #[
 #guard Orphans.decode (orphanBody.set! 12 1) matches .error .orphan
 #guard Orphans.encode ⟨lastCommitBit, false, #[1]⟩ matches .error .orphan
 #guard Orphans.encode ⟨0, false, #[]⟩ matches .error .orphan
+
+#guard (Payload.encode (.signature "x".toUTF8)).toOption ==
+  some (ByteArray.mk #[1, 0, 0, 0, 1, 0, 0, 0] ++ zeros 32 ++ "x".toUTF8)
 
 private def roundTrip (p : Payload) (sequence : Nat := 7) : Bool :=
   let n : Node := ⟨sequence, 0, p⟩
