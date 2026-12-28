@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Bounded, pure expansion of tab characters. -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.Common
 import Lutils.Shared.TabColumns
 import Lutils.Shared.Locale
@@ -53,10 +54,22 @@ structure ExpandState where
   initial : Bool := true
   utf8 : TabUtf8 := {}
 
-private def expandAdvanceScalar (state : ExpandState) (byte : UInt8)
+private def ExpandState.advanceNonTab (state : ExpandState) (byte : UInt8)
     (unicode : Bool) : ExpandState :=
-  let next := (TabColumnState.advance ⟨state.column, state.utf8⟩ byte unicode)
-  { state with column := next.column, utf8 := next.utf8 }
+  let next := TabColumnState.advanceNonTab ⟨state.column, state.utf8⟩ byte unicode
+  let initial := byte == Ascii.Control.lf.byte || (state.initial && byte == ' '.toNat.toUInt8)
+  { column := next.column, utf8 := next.utf8, initial }
+
+/-- Return both the updated cursor and the space count covering the same cells. -/
+private def ExpandState.advanceTab (state : ExpandState) (stops : ExpandStops) : ExpandState × Nat :=
+  let column := state.utf8.finishColumn state.column
+  let next := stops.next column
+  ({ column := next, initial := state.initial }, next - column)
+
+private theorem ExpandState.advanceTab_exact (state : ExpandState) (stops : ExpandStops) :
+    state.utf8.finishColumn state.column + (state.advanceTab stops).2 =
+      (state.advanceTab stops).1.column :=
+  Nat.add_sub_of_le (Nat.le_of_lt (stops.next_gt _))
 
 /-- Expand one bounded chunk without decoding or changing its output bytes. -/
 def expandChunk (opts : ExpandOptions) (unicode : Bool)
@@ -65,31 +78,33 @@ def expandChunk (opts : ExpandOptions) (unicode : Bool)
   let mut output := ByteArray.empty
   for h : i in [:input.size] do
     let byte := input[i]'h.2.1
-    if byte == 10 then
-      output := output.push byte
-      current := { column := 0, initial := true }
-    else if byte == 9 then
-      let column := current.column + current.utf8.seen
-      let next := opts.stops.next column
+    if byte == Ascii.Control.ht.byte then
+      let (next, count) := current.advanceTab opts.stops
       if !opts.initialOnly || current.initial then
-        for _ in [:next - column] do output := output.push 32
+        for _ in [:count] do output := output.push ' '.toNat.toUInt8
       else output := output.push byte
-      current := { current with column := next, utf8 := {} }
+      current := next
     else
       output := output.push byte
-      if byte == 8 then
-        current := { column := current.column + current.utf8.seen - 1, initial := false }
-      else if byte == 0 then
-        current := { current with column := current.column + current.utf8.seen, initial := false, utf8 := {} }
-      else
-        current := expandAdvanceScalar current byte unicode
-        if byte != 32 then current := { current with initial := false }
+      current := current.advanceNonTab byte unicode
   return (current, output)
 
 /-- An empty chunk does not change the column or emit bytes. -/
 theorem expandChunk_empty (opts : ExpandOptions) (unicode : Bool)
     (state : ExpandState) : expandChunk opts unicode state ByteArray.empty =
       (state, ByteArray.empty) := by simp [expandChunk]
+
+-- A tab terminates an unfinished UTF-8 sequence even across two reads.
+#guard
+  let opts : ExpandOptions := { stops := .periodic ⟨4, by decide⟩ }
+  let (s, a) := expandChunk opts true {} ⟨#[0xf0, 0x9f]⟩
+  let (t, b) := expandChunk opts true s ⟨#[9]⟩
+  a ++ b == ⟨#[0xf0, 0x9f, 32, 32]⟩ && t.column == 4
+
+#guard
+  let opts : ExpandOptions := { initialOnly := true, stops := .periodic ⟨2, by decide⟩ }
+  let (_, out) := expandChunk opts true {} ⟨#[0xff, 9, 10, 9, 0, 9]⟩
+  out == ⟨#[0xff, 9, 10, 32, 32, 0, 9]⟩
 
 /-- `expand [OPTION]... [FILE]...`: pure chunk transformation over bounded I/O. -/
 def runExpand : Applet := fun prog args => do
