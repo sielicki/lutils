@@ -165,7 +165,7 @@ private def stopsCrossed (column target : Nat) : Nat :=
 private def padding (tabs : Bool) (column count : Nat) : String :=
   let target := column + count
   let stop := stopAtOrBefore target
-  if tabs && column + 1 < stop then
+  if tabs ∧ column + 1 < stop then
     String.ofList (List.replicate (stopsCrossed column target) '\t') ++
       TextApplet.spaces (target - stop)
   else TextApplet.spaces count
@@ -198,7 +198,7 @@ private theorem padding_exact (tabs : Bool) (column count : Nat) :
   simp only [padding]
   split
   next useTabs =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq, stopAtOrBefore, TabWidth.eight] at useTabs
+    have before : column + 1 < (column + count) / 8 * 8 := useTabs.2
     simp only [TextApplet.spaces, String.toList_append, String.toList_ofList,
       append, advance_spaces, stopsCrossed, stopAtOrBefore, TabWidth.eight]
     cases h : (column + count) / 8 - column / 8 with
