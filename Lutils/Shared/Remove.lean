@@ -31,7 +31,7 @@ def reportRemoved (verbose isDir : Bool) (path : FilePath) : IO Unit := do
 
 /-- Reject a swapped symlink before checking for a bind mount of the root. -/
 def checkRemovalDirectory (root dir : FileStat) : Except String Unit :=
-  if FileStat.typeBits dir.mode ≠ 0o040000 then .error "Not a directory"
+  if FileStat.typeBits dir.mode ≠ FileStat.directoryType then .error "Not a directory"
   else if (dir.device, dir.inode) = (root.device, root.inode) then
     .error "refusing to remove the root directory"
   else .ok ()
@@ -40,7 +40,7 @@ theorem checkRemovalDirectory_iff (root dir : FileStat) :
     checkRemovalDirectory root dir = .ok () ↔
       FileStat.typeBits dir.mode = 0o040000 ∧
       (dir.device, dir.inode) ≠ (root.device, root.inode) := by
-  unfold checkRemovalDirectory
+  unfold checkRemovalDirectory FileStat.directoryType
   split
   · simp_all
   · split <;> simp_all
