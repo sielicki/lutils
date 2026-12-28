@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Std.Async.DNS
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Tftp.Udp
 import Lutils.Shared.Cli
 import Lutils.Shared.TextApplet
@@ -15,6 +16,10 @@ structure Client where
   request : Request
   querySize : Bool
 
+private def checkRequestSize (r : Request) : Except String Request :=
+  if (Packet.request r).encode.size ≤ maxRequestBytes then .ok r
+  else .error s!"request exceeds {maxRequestBytes} bytes"
+
 open scoped TextApplet in
 def parseClient (args : List String) : Except String Client := do
   let opts ← cli% args ["-g", "-p", "-l" : required, "-r" : required,
@@ -22,12 +27,11 @@ def parseClient (args : List String) : Except String Client := do
   if opts.has "-g" == opts.has "-p" then throw "choose one of -g or -p"
   let direction := if opts.has "-g" then Direction.read else .write
   let (host, raw) ← match opts.operands with
-    | [host] => pure (host, "69")
+    | [host] => pure (host, toString servicePort)
     | [host, port] => pure (host, port)
     | _ => throw "expected HOST [PORT]"
   unless validField host do throw "invalid host"
-  let some port := raw.toNat? | throw "invalid port"
-  unless 0 < port && port ≤ 65535 do throw "port out of range"
+  let port ← parsePort raw (allowZero := false)
   let remote := opts.get "-r" (opts.get "-l" "")
   let path := opts.get "-l" ((remote.splitOn "/").getLast?.getD "")
   unless validField remote && !path.isEmpty do throw "expected a filename"
@@ -42,17 +46,14 @@ def parseClient (args : List String) : Except String Client := do
       let some n := text.toNat? | throw s!"invalid {key}"
       unless accepts direction key n n do throw s!"invalid {key}"
       options := options ++ [(key, toString n)]
-  let request : Request := ⟨direction, remote, mode, options⟩
-  if (Packet.request request).encode.size > 512 then throw "request exceeds 512 bytes"
-  return ⟨host, port.toUInt16, path, request, opts.has "--tsize"⟩
+  let request ← checkRequestSize ⟨direction, remote, mode, options⟩
+  return ⟨host, port, path, request, opts.has "--tsize"⟩
 
 def Client.makeRequest (c : Client) (length : Nat) : Except String Request := do
   let r := c.request
   unless c.querySize do return r
   let n := if r.direction == .read then 0 else length
-  let req := { r with options := r.options ++ [("tsize", toString n)] }
-  if (Packet.request req).encode.size > 512 then throw "request exceeds 512 bytes"
-  return req
+  checkRequestSize { r with options := r.options ++ [("tsize", toString n)] }
 
 private def first (r : Request) (packet : Packet) : Response Start :=
   match start r packet with
@@ -62,13 +63,15 @@ private def first (r : Request) (packet : Packet) : Response Start :=
     if config.size.getD 0 > capacity then .reject .full else .take (.receiving config b)
   | .sending config => .take (.sending config)
 
+private def readChunkBytes : USize := (32 * ByteUnits.bytesPerKiB).toUSize
+
 private def source (c : Client) : IO ByteArray := do
   if c.request.direction == .read then return ByteArray.empty
   if c.path == "-" then
     let stream ← IO.getStdin
-    readPayload c.request.mode (stream.read 32768)
+    readPayload c.request.mode (stream.read readChunkBytes)
   else
-    IO.FS.withFile c.path .read fun h => readPayload c.request.mode (h.read 32768)
+    IO.FS.withFile c.path .read fun h => readPayload c.request.mode (h.read readChunkBytes)
 
 private def storeFile (path : String) (bytes : ByteArray) : IO (Option Fault) := do
   try
@@ -89,6 +92,13 @@ def Client.run (c : Client) : IO Unit := do
     receiveFile socket peer req.mode config (.ack 0) initial (storeFile c.path)
   | _ => throw (IO.userError "invalid initial response")
 
+#guard (parseClient ["-g", "-rx", "host"]).toOption.map (·.port) == some 69
+-- A maximum-length bare request no longer fits after adding tsize.
+#guard
+  let name := String.ofList (List.replicate 503 'x')
+  match parseClient ["-g", "-r", name, "--tsize", "host"] with
+  | .error _ => false
+  | .ok c => (c.makeRequest 0).toOption.isNone
 #guard (parseClient ["-g", "-r", "boot/image", "host"]).toOption.map (·.path) == some "image"
 #guard (parseClient ["-p", "-lin", "-b8", "-t1", "host", "1069"]).toOption.map
     (·.request.options) == some [("blksize", "8"), ("timeout", "1")]

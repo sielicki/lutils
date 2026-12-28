@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.TimeUnits
 import Lutils.Shared.Tftp.Options
 import Lutils.Shared.Tftp.Netascii
 
@@ -105,7 +106,6 @@ theorem locked_peer_iff (host : Bool) (expected actual : UInt16) :
 theorem other_host_rejected (port : UInt16) (locked : Option UInt16) :
     samePeer false locked port = false := by simp [samePeer]
 
-private def millisPerSecond : Nat := 1000
 private def initialWaitMillis : Nat := 500
 private def maxBackoffDoublings : Nat := 3
 
@@ -113,7 +113,7 @@ private def maxBackoffDoublings : Nat := 3
 Otherwise use exponential backoff, capped at four seconds. -/
 def waitMillis (timeout : Option Seconds) (retry : Nat) : Nat :=
   match timeout with
-  | some n => millisPerSecond * n.val
+  | some n => TimeUnits.millisPerSecond * n.val
   | none => initialWaitMillis * 2 ^ min retry maxBackoffDoublings
 
 theorem wait_bounded (timeout : Option Seconds) (retry : Nat) :
@@ -122,12 +122,28 @@ theorem wait_bounded (timeout : Option Seconds) (retry : Nat) :
   | some n =>
     have bounds := n.property
     simp only [minTimeoutSeconds, maxTimeoutSeconds] at bounds
-    simp only [waitMillis, millisPerSecond]
+    simp only [waitMillis, TimeUnits.millisPerSecond]
     omega
   | none =>
     simp only [waitMillis, initialWaitMillis, maxBackoffDoublings]
     have : min retry 3 = 0 ∨ min retry 3 = 1 ∨ min retry 3 = 2 ∨ min retry 3 = 3 := by omega
     rcases this with h | h | h | h <;> rw [h] <;> decide
+
+private def maxDallyMillis : Nat := 2500
+
+/-- Allow two initial waits for a replay of the final DATA packet, subject
+to a short cap even if the peer negotiated a long timeout. -/
+def dallyMillis (timeout : Option Seconds) : Nat :=
+  min maxDallyMillis (2 * waitMillis timeout 0)
+
+theorem dally_bounded (timeout : Option Seconds) :
+    1000 ≤ dallyMillis timeout ∧ dallyMillis timeout ≤ 2500 := by
+  have lower := (wait_bounded timeout 0).1
+  unfold dallyMillis maxDallyMillis
+  omega
+
+#guard dallyMillis none == 1000
+#guard dallyMillis (seconds 1) == 2000 && dallyMillis (seconds 255) == 2500
 
 /-- A server may ignore all options and immediately use 512-byte blocks. -/
 inductive Start where

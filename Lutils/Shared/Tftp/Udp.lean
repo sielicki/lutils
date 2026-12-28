@@ -8,6 +8,24 @@ open Std.Net
 open Std.Async (Selectable Selector)
 open Std.Async.UDP (Socket)
 
+/-- RFC 1350 assigns the initial request port. Transfer sockets use their own ports. -/
+def servicePort : UInt16 := 69
+
+/-- Reserve a full UDP datagram so a long packet cannot appear valid after truncation. -/
+def datagramCapacity : UInt64 := UInt16.size.toUInt64
+
+/-- Port zero is useful only when asking the OS to assign a local port. -/
+def parsePort (raw : String) (allowZero : Bool) : Except String UInt16 := do
+  let some n := raw.toNat? | throw "invalid port"
+  unless (allowZero || n != 0) && n < UInt16.size do throw "port out of range"
+  return n.toUInt16
+
+#guard (parsePort "65535" false).toOption == some 65535
+#guard (parsePort "65536" true).toOption.isNone
+#guard (parsePort "0" false).toOption.isNone && (parsePort "0" true).toOption == some 0
+
+private def maxAttempts : Nat := 5
+
 def address (port : UInt16) : IPAddr → SocketAddress
   | .v4 ip => .v4 ⟨ip, port⟩
   | .v6 ip => .v6 ⟨ip, port⟩
@@ -27,7 +45,7 @@ private def untilDeadline (s : Socket) (deadline : Nat) :
   if deadline ≤ now then return none
   let alarm ← (Selector.sleep (.ofNat (deadline - now))).block
   let event := Selectable.one (α := Option (ByteArray × Option SocketAddress)) #[
-    .case (s.recvSelector 65536) (fun msg => pure (some msg)),
+    .case (s.recvSelector datagramCapacity) (fun msg => pure (some msg)),
     .case alarm (fun _ => pure none)]
   let some (bytes, some peer) ← event.block | return none
   return some (bytes, peer)
@@ -37,7 +55,7 @@ a new port. Thereafter the port is fixed for both directions. -/
 def exchange {α : Type} (s : Socket) (peer : SocketAddress) (out : Packet)
     (timeout : Option Seconds) (inspect : Packet → Response α) (locked := true) :
     IO (SocketAddress × α) := do
-  for retry in [:5] do
+  for retry in [:maxAttempts] do
     send s peer out
     let deadline := (← IO.monoMsNow) + waitMillis timeout retry
     repeat
@@ -79,7 +97,7 @@ def sendFile (s : Socket) (peer : SocketAddress) (config : Settings) (source : B
 Never repeat the filesystem operation. -/
 private def dally (s : Socket) (peer : SocketAddress) (block : Word) (payload : ByteArray)
     (timeout : Option Seconds) : IO Unit := do
-  let deadline := (← IO.monoMsNow) + min 2500 (2 * waitMillis timeout 0)
+  let deadline := (← IO.monoMsNow) + dallyMillis timeout
   repeat
     let some (bytes, source) ← untilDeadline s deadline | break
     if source != peer then

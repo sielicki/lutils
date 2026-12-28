@@ -1,10 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Tftp.Transfer
 
 namespace Lutils.Tftp
 
 /-- Bound memory per transfer. The limit counts wire bytes, including CR escapes. -/
-def capacity : Nat := 64 * 1024 * 1024
+def capacity : Nat := 64 * ByteUnits.bytesPerMiB
 
 /-- A length in an OACK is a commitment. The final block must end exactly
 there. A full last block may still need an empty terminator. -/
