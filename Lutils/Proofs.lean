@@ -21,6 +21,7 @@ import Lutils.Shared.Dhcp.Message
 import Lutils.Shared.Dhcp.Options
 import Lutils.Shared.Dhcp.Packet
 import Lutils.Shared.Dhcp.Wire
+import Lutils.Shared.Octal
 import Lutils.Shared.Mode
 import Lutils.Shared.Posix
 import Lutils.Shared.ProofGuard
@@ -103,6 +104,8 @@ open scoped Lutils
 #guard_proofs Lutils.Ubifs.Volume.readAt_bounds
 #guard_proofs Lutils.Tar.permissions_bit, Lutils.Tar.permissions_bound
 #guard_proofs Lutils.Unzip.Member.contents_valid
+#guard_proofs Lutils.Octal.parse_bounded_iff, Lutils.Octal.escapeByte_consumed
+#guard_proofs Lutils.UuFormat.digit_roundtrip, Lutils.UuFormat.sextets_roundtrip
 #guard_proofs Lutils.Uudecode.decodeGroups_size
 #guard_proofs Lutils.wcNewlineCount_eq_count, Lutils.wcSpace_exact, Lutils.wcSpace_unicode, Lutils.WcCounts.total_column
 #guard_proofs Lutils.Xxd.includeName_chars
