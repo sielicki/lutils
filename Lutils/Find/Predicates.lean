@@ -5,11 +5,13 @@ import Lutils.Shared.Glob
 import Lutils.Shared.LocalTime
 import Lutils.Shared.Path
 import Lutils.Shared.Regex
+import Lutils.Shared.TimeUnits
 import Lutils.Shared.UnixTime
 
 namespace Lutils.Find
 
 open System (FilePath)
+open TimeUnits
 
 structure Entry where
   root : String
@@ -201,7 +203,8 @@ private def wallSeconds (t : LocalTime) : Option Int := do
     if hd : 1 ≤ t.day ∧ t.day ≤ 31 then
       let date ← Std.Time.PlainDate.ofYearMonthDay? (.ofInt t.year)
         (.ofNat t.month hm) (.ofNat t.day hd)
-      return date.toEpochDay.toInt * 86400 + t.hour * 3600 + t.minute * 60 + t.second
+      return date.toEpochDay.toInt * secondsPerDay +
+        t.hour * secondsPerHour + t.minute * secondsPerMinute + t.second
     else none
   else none
 
@@ -211,24 +214,26 @@ private def cutoffNanos (raw : String) : IO Int := do
   let some (.fixed wall) := (UnixTime.parse (raw ++ " UTC")).toOption
     | return (← UnixTime.resolve raw).toNanos
   let mut instant := wall.seconds
-  for _ in [:3] do
+  let maxZoneAttempts := 3
+  for _ in [:maxZoneAttempts] do
     let some localSec := wallSeconds (← LocalTime.ofSeconds instant.toInt64)
       | throw (IO.userError "invalid local date")
-    if localSec == wall.seconds then return instant * 1000000000 + wall.nanos.val
+    if localSec == wall.seconds then return instant * nanosPerSecond + wall.nanos.val
     instant := instant + (wall.seconds - localSec)
   throw (IO.userError "nonexistent local time")
 
 private def modifiedNanos (mtime : IO.FS.SystemTime) : Int :=
-  mtime.sec * 1000000000 + mtime.nsec.toNat
+  mtime.sec * nanosPerSecond + mtime.nsec.toNat
 
 /-- Converting to nanoseconds preserves the strict ordering of normalized
 timestamps, including times before the Unix epoch. -/
 private theorem newerThan_iff (stamp : UnixTime) (t : IO.FS.SystemTime)
-    (valid : t.nsec.toNat < 1000000000) :
+    (valid : t.nsec.toNat < nanosPerSecond) :
     stamp.toNanos < modifiedNanos t ↔
       stamp.seconds < t.sec ∨ stamp.seconds = t.sec ∧ stamp.nanos.val < t.nsec.toNat := by
   unfold modifiedNanos UnixTime.toNanos
   have bound := stamp.nanos.isLt
+  unfold nanosPerSecond at valid bound ⊢
   omega
 
 #guard modifiedNanos ⟨1, 1⟩ == 1000000001
