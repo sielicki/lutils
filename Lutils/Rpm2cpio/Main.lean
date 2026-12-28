@@ -5,6 +5,9 @@ import Lutils.Shared.TextApplet
 
 namespace Lutils
 
+private def cpioMagicBytes : Nat := 6
+private def cpioSignatures : List String := ["070701", "070702", "070707", "07070X"]
+
 private def Rpm.cpioPayload (data : ByteArray) (name : String) : Except String ByteArray := do
   let header ← Rpm.parse data name
   let payload := data.extract header.stop data.size
@@ -12,8 +15,8 @@ private def Rpm.cpioPayload (data : ByteArray) (name : String) : Except String B
   if codec == .raw then throw "unsupported RPM payload compression"
   let archive ← codec.decode payload
   -- Do not pass an undecoded stream or an unrelated payload to cpio.
-  let magic := archive.extract 0 6
-  unless ["070701", "070702", "070707", "07070X"].any (fun tag => tag.toUTF8 == magic) do
+  let magic := archive.extract 0 cpioMagicBytes
+  unless cpioSignatures.any (fun tag => tag.toUTF8 == magic) do
     throw "expected a cpio payload"
   return archive
 

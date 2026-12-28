@@ -1,12 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Tar.Create
+import Lutils.Tar.Format
 import Lutils.Tar.Member
 import Std.Data.HashMap
 
 namespace Lutils
 
-private def tarText (header : ByteArray) (start width : Nat) : Except String String := do
-  let bytes := (header.extract start (start + width)).toList.takeWhile (· != 0)
+private def tarText (header : ByteArray) (field : Tar.HeaderField) : Except String String := do
+  let bytes := (header.extract field.offset field.stop).toList.takeWhile (· != 0)
   let some value := String.fromUTF8? (ByteArray.mk bytes.toArray)
     | throw "invalid UTF-8 tar header"
   return value
@@ -17,15 +18,16 @@ private def tarOctal (raw : String) : Except String Nat := do
   if digits.isEmpty then throw "empty numeric field"
   for c in digits.toList do
     if c < '0' || c > '7' then throw "invalid octal tar field"
-    n := n * 8 + (c.toNat - 48)
+    n := n * 8 + (c.toNat - '0'.toNat)
   return n
 
 private def checkTarHeader (header : ByteArray) : Except String Unit := do
-  let expected ← tarOctal (← tarText header 148 8)
+  let field := Tar.HeaderField.checksum
+  let expected ← tarOctal (← tarText header field)
   let mut sum := 0
   for h : i in [:header.size] do
     let byte := header[i]'h.2.1
-    sum := sum + (if i >= 148 && i < 156 then 32 else byte.toNat)
+    sum := sum + (if i >= field.offset && i < field.stop then ' '.toNat else byte.toNat)
   unless expected == sum do throw "invalid tar checksum"
 
 /-- Read lists relative to the invocation directory, before applying -C. -/
@@ -68,9 +70,9 @@ private def tarDisplayName (name : String) : String := Id.run do
       else out := out.push c
   return out
 
-private def checkedTarText (header : ByteArray) (start width : Nat) : Except String String := do
-  let name ← tarText header start width
-  if (header.extract (start + name.utf8ByteSize) (start + width)).toList.any (· != 0) then
+private def checkedTarText (header : ByteArray) (field : Tar.HeaderField) : Except String String := do
+  let name ← tarText header field
+  if (header.extract (field.offset + name.utf8ByteSize) field.stop).toList.any (· != 0) then
     throw "nonzero data after tar name"
   return name
 
@@ -78,20 +80,26 @@ private structure TarOverrides where
   name : Option String := none
   target : Option String := none
 
+private def paxLengthScanLimit : Nat := 24
+
 /-- PAX lengths count bytes, including the length prefix and newline. -/
 private def tarPax (data : ByteArray) : Except String TarOverrides := do
   let mut overrides : TarOverrides := {}
   let mut pos := 0
   while pos < data.size do
-    let digits := ((data.extract pos (pos + 24)).toList.takeWhile (· != 32)).toArray
+    let raw := data.extract pos (pos + paxLengthScanLimit)
+    let digits := (raw.toList.takeWhile (· != ' '.toNat.toUInt8)).toArray
     let some size := (String.fromUTF8? (ByteArray.mk digits)).bind String.toNat?
       | throw "invalid PAX length"
-    if size ≤ digits.size + 2 || pos + size > data.size || data[pos + size - 1]? != some 10 then
+    if size ≤ digits.size + 2 || pos + size > data.size ||
+        data[pos + size - 1]? != some '\n'.toNat.toUInt8 then
       throw "truncated PAX entry"
     let some record := String.fromUTF8? (data.extract (pos + digits.size + 1) (pos + size - 1))
       | throw "invalid UTF-8 PAX entry"
-    if record.startsWith "path=" then overrides := {overrides with name := some (record.drop 5).copy}
-    if record.startsWith "linkpath=" then overrides := {overrides with target := some (record.drop 9).copy}
+    if record.startsWith "path=" then
+      overrides := {overrides with name := some (record.drop "path=".length).copy}
+    if record.startsWith "linkpath=" then
+      overrides := {overrides with target := some (record.drop "linkpath=".length).copy}
     if record.startsWith "GNU.sparse." || record.startsWith "size=" then
       throw "unsupported PAX layout"
     pos := pos + size
@@ -99,14 +107,14 @@ private def tarPax (data : ByteArray) : Except String TarOverrides := do
 
 /-- Skip the header and round the payload up to whole blocks. -/
 private def nextTarOffset (offset length : Nat) : Nat :=
-  offset + 512 + ((length + 511) / 512) * 512
+  offset + Tar.blockSize + ((length + (Tar.blockSize - 1)) / Tar.blockSize) * Tar.blockSize
 
 /-- Padding never hides payload bytes or consumes an extra block. -/
 private theorem nextTarOffset_bounds (offset length : Nat) :
-    offset + 512 + length ≤ nextTarOffset offset length ∧
-    nextTarOffset offset length < offset + 512 + length + 512 ∧
-    nextTarOffset offset length % 512 = offset % 512 := by
-  unfold nextTarOffset
+    offset + Tar.blockSize + length ≤ nextTarOffset offset length ∧
+    nextTarOffset offset length < offset + Tar.blockSize + length + Tar.blockSize ∧
+    nextTarOffset offset length % Tar.blockSize = offset % Tar.blockSize := by
+  unfold nextTarOffset Tar.blockSize
   omega
 
 private structure TarEntry where
@@ -122,35 +130,39 @@ private structure TarEntry where
 Store the payload range so listing never needs to copy a member's contents. -/
 private def nextTarEntry (data : ByteArray) (offset : Nat) (overrides : TarOverrides) :
     Except String (Option TarEntry) :=
-  if h : offset + 512 ≤ data.size then do
-    let start := offset + 512
+  if h : offset + Tar.blockSize ≤ data.size then do
+    let start := offset + Tar.blockSize
     let header := data.extract offset start
     if header.toList.all (· == 0) then return none
     checkTarHeader header
-    let length ← tarOctal (← tarText header 124 12)
-    let tag := data[offset + 156]'(by omega)
+    let length ← tarOctal (← tarText header .size)
+    let tag := data[offset + Tar.typeFlagOffset]'(by
+      have : Tar.typeFlagOffset < Tar.blockSize := by decide
+      omega)
     let next := nextTarOffset offset length
     if next > data.size then throw "truncated tar member"
-    if tag == 120 || tag == 103 then
+    if tag == Tar.Tag.pax || tag == Tar.Tag.globalPax then
       let pax ← tarPax (data.extract start (start + length))
-      nextTarEntry data next (if tag == 120 then pax else overrides)
-    else if tag == 76 || tag == 75 then
-      let value ← checkedTarText data start length
-      let updated := if tag == 76 then {overrides with name := some value}
+      nextTarEntry data next (if tag == Tar.Tag.pax then pax else overrides)
+    else if tag == Tar.Tag.gnuLongName || tag == Tar.Tag.gnuLongLink then
+      let value ← checkedTarText data ⟨start, length⟩
+      let updated := if tag == Tar.Tag.gnuLongName then {overrides with name := some value}
         else {overrides with target := some value}
       nextTarEntry data next updated
     else
-      let leaf ← checkedTarText header 0 100
-      let parent ← if (← tarText header 257 6) == "ustar" then checkedTarText header 345 155
+      let leaf ← checkedTarText header .name
+      let parent ← if (← tarText header .magic) == "ustar" then checkedTarText header .namePrefix
         else pure ""
       let name := overrides.name.getD (if parent.isEmpty then leaf else parent ++ "/" ++ leaf)
-      unless [0, 48, 49, 50, 53].contains tag do throw "unsupported tar member type"
+      unless [Tar.Tag.legacyFile, Tar.Tag.file, Tar.Tag.hardLink, Tar.Tag.symlink,
+          Tar.Tag.directory].contains tag do throw "unsupported tar member type"
       return some ⟨header, name, overrides.target, tag, start, length, next⟩
   else .error "truncated tar header"
 termination_by data.size - offset
 decreasing_by
   all_goals
-    have := nextTarOffset_bounds offset length
+    have bounds := nextTarOffset_bounds offset length
+    have : 0 < Tar.blockSize := by decide
     omega
 
 private inductive TarExtraction where
@@ -177,20 +189,20 @@ private def Tar.Options.destination (opts : Tar.Options) (raw : String) :
 private def TarEntry.extraction (entry : TarEntry) (opts : Tar.Options) (mask : Nat) :
     Except String (Option TarExtraction) := do
   let some path ← opts.destination entry.name |
-    if entry.tag == 53 || opts.strip != 0 then return none
+    if entry.tag == Tar.Tag.directory || opts.strip != 0 then return none
     throw "empty member name"
-  if entry.tag != 53 && opts.top.any (·.parts == path.parts) then
+  if entry.tag != Tar.Tag.directory && opts.top.any (·.parts == path.parts) then
     throw "cannot replace the top-level directory"
-  if entry.tag == 49 || entry.tag == 50 then
-    let value := entry.target.getD (← checkedTarText entry.header 157 100)
-    return some (.link path value (entry.tag == 49))
-  let mode ← tarOctal (← tarText entry.header 100 8)
+  if entry.tag == Tar.Tag.hardLink || entry.tag == Tar.Tag.symlink then
+    let value := entry.target.getD (← checkedTarText entry.header .linkName)
+    return some (.link path value (entry.tag == Tar.Tag.hardLink))
+  let mode ← tarOctal (← tarText entry.header .mode)
   let stamp : Option UInt64 ← if opts.touch then pure none
     else do
-      let seconds ← tarOctal (← tarText entry.header 136 12)
+      let seconds ← tarOctal (← tarText entry.header .mtime)
       pure (some seconds.toUInt64)
   let attrs := Tar.metadata mode mask stamp
-  if entry.tag == 53 then return some (.directory path attrs)
+  if entry.tag == Tar.Tag.directory then return some (.directory path attrs)
   return some (.file path attrs)
 
 private def TarEntry.contents (entry : TarEntry) (data : ByteArray) : ByteArray :=
@@ -211,7 +223,8 @@ private def TarEntry.contents (entry : TarEntry) (data : ByteArray) : ByteArray 
       (entry.extraction {} 0).toOption.isNone
   | _, _ => false
 
-private def tarRegularFile (tag : UInt8) : Bool := tag == 0 || tag == 48
+private def tarRegularFile (tag : UInt8) : Bool :=
+  tag == Tar.Tag.legacyFile || tag == Tar.Tag.file
 
 private def tarExactFile (tag : UInt8) (name operand : String) : Bool :=
   tarRegularFile tag && (name == operand || name == "./" ++ operand)

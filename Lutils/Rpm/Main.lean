@@ -5,6 +5,9 @@ import Lutils.Shared.TextApplet
 namespace Lutils
 namespace Rpm
 
+private def configFileBit : Nat := 0
+private def docFileBit : Nat := 1
+
 private inductive Query where
   | name
   | files (flagBit : Option Nat)
@@ -16,28 +19,36 @@ private def parseQuery (args : List String) : Except String (Query × List Strin
   match mode with
   | "-qp" => return (.name, files)
   | "-qpl" => return (.files none, files)
-  | "-qpc" => return (.files (some 0), files)
-  | "-qpd" => return (.files (some 1), files)
+  | "-qpc" => return (.files (some configFileBit), files)
+  | "-qpd" => return (.files (some docFileBit), files)
   | _ => throw "expected package query"
 
 #guard parseQuery ["-qpd", "a", "b"] = .ok (.files (some 1), ["a", "b"])
 #guard parseQuery ["-qp"] = .error "expected package query"
 #guard parseQuery ["-i", "file"] = .error "expected package query"
 
+private def nameTag : Nat := 1000
+private def versionTag : Nat := 1001
+private def releaseTag : Nat := 1002
+private def fileFlagsTag : Nat := 1037
+private def dirIndexesTag : Nat := 1116
+private def baseNamesTag : Nat := 1117
+private def dirNamesTag : Nat := 1118
+
 private def Header.packageName (h : Header) : Except String String := do
-  let name ← h.stringTag 1000
-  let version ← h.stringTag 1001
-  let release ← h.stringTag 1002
+  let name ← h.stringTag nameTag
+  let version ← h.stringTag versionTag
+  let release ← h.stringTag releaseTag
   return s!"{name}-{version}-{release}"
 
 /-- Validate the whole file table before printing. Keep directory strings shared
 until each line is written, even when many files use the same directory. -/
 private def Header.fileList (h : Header) (flagBit : Option Nat) :
     Except String (Array (String × String)) := do
-  let files ← h.strings 1117
-  let dirs ← h.strings 1118
-  let indices ← h.numbers 1116
-  let flags ← h.numbers 1037
+  let files ← h.strings baseNamesTag
+  let dirs ← h.strings dirNamesTag
+  let indices ← h.numbers dirIndexesTag
+  let flags ← h.numbers fileFlagsTag
   unless indices.size == files.size && flags.size == files.size do
     throw "inconsistent RPM file tables"
   let mut rows := #[]
