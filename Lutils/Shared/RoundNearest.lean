@@ -24,4 +24,17 @@ theorem roundNearest_le (n limit : Nat) {d : Nat} (positive : 0 < d) (h : n ≤ 
 #guard [14, 15, 16].map (roundNearest · 10) == [1, 2, 2]
 #guard [7, 8].map (roundNearest · 5) == [1, 2]
 
+/-- Round an exact ratio to the nearest integer. On a tie, choose the even
+neighbor, as required by general numeric sorting and procps size display. -/
+def roundHalfEven (n d : Nat) : Nat :=
+  let q := n / d
+  let twiceRest := 2 * (n % d)
+  if twiceRest > d ∨ (twiceRest = d ∧ q % 2 = 1) then q + 1 else q
+
+theorem roundHalfEven_half (q : Nat) : roundHalfEven (2 * q + 1) 2 = q + q % 2 := by
+  dsimp only [roundHalfEven]
+  split <;> omega
+
+#guard [4, 5, 6, 7, 8].map (roundHalfEven · 2) == [2, 2, 3, 4, 4]
+
 end Lutils

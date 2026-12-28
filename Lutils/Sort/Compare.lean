@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Numeric comparisons on raw sort keys. -/
 import Lutils.Shared.Ascii
+import Lutils.Shared.RoundNearest
 import Lutils.Shared.VersionOrder
 
 namespace Lutils.SortOrder
@@ -16,46 +17,69 @@ private def splitSign : List UInt8 → Bool × List UInt8
 private def digitValue (d : UInt8) : Nat :=
   if Ascii.isDigit d then d.toNat - '0'.toNat else 10 + (d.toNat - 'A'.toNat)
 
+-- A hexadecimal digit advances the binary exponent by four. Decimal
+-- exponents already count digits in the input radix.
+private def bitsPerHexDigit : Nat := 4
+private def exponentStep (hex : Bool) : Nat := if hex then bitsPerHexDigit else 1
+
+-- Leave room for the entire extended-precision range after cancellation.
+private def exponentHeadroom : Nat := 20_000
+
 /-- An incomplete exponent leaves the preceding number unchanged. Cap the
 exponent beyond any possible cancellation with this key's decimal point. -/
-private def readExponent (bytes : List UInt8) (limit : Nat) : Int :=
+private def readExponent (bytes : List UInt8) (keySize : Nat) : Int :=
+  let limit := bitsPerHexDigit * keySize + exponentHeadroom
   let (negative, rest) := splitSign bytes
   let n := (rest.takeWhile Ascii.isDigit).foldl (fun n d => min limit (10 * n + digitValue d)) 0
   if negative then -Int.ofNat n else Int.ofNat n
 
-private def infinity : Nat := 32767 * 2^63
+-- x86 extended precision counts the explicit integer bit in the significand.
+private def significandBits : Nat := 64
+private def fractionBits := significandBits - 1
+private def exponentBits : Nat := 15
+private def exponentBias : Int := Int.ofNat (2 ^ (exponentBits - 1) - 1)
+private def minNormalExponent : Int := 1 - exponentBias
+private def halfSubnormalExponent : Int := minNormalExponent - significandBits
+private def overflowPoint : Int := exponentBias + 1 + bitsPerHexDigit
+private def infinity : Nat := (2 ^ exponentBits - 1) <<< fractionBits
+
+/-- Compare the ratio to the candidate power of two without dividing. -/
+private def binaryExponent (num den : Nat) : Int :=
+  let approx := Int.ofNat num.log2 - Int.ofNat den.log2
+  if (num <<< (-approx).toNat) < (den <<< approx.toNat) then approx - 1 else approx
 
 /-- Order-preserving magnitude for the 64-bit significand and 15-bit biased
 exponent of x86 extended precision. Round once, including subnormals.
 The high bit of a normal significand contributes one to the exponent. -/
 private def roundedMagnitude (num den : Nat) : Nat :=
-  let approx := Int.ofNat num.log2 - Int.ofNat den.log2
-  let below := (num <<< (-approx).toNat) < (den <<< approx.toNat)
-  let exponent := max (-16382) (if below then approx - 1 else approx)
-  let shift := 63 - exponent
-  let n := num <<< shift.toNat
-  let d := den <<< (-shift).toNat
-  let q := n / d
-  let r := 2 * (n % d)
-  let rounded := if r > d || (r == d && q % 2 == 1) then q + 1 else q
-  min infinity ((exponent + 16382).toNat * 2^63 + rounded)
+  let exponent := max minNormalExponent (binaryExponent num den)
+  let shift := Int.ofNat fractionBits - exponent
+  let rounded := roundHalfEven (num <<< shift.toNat) (den <<< (-shift).toNat)
+  let exponentField := (exponent - minNormalExponent).toNat <<< fractionBits
+  min infinity (exponentField + rounded)
 
-/-- The first discarded nonzero digit distinguishes exact ties. Even the
-smallest binary rounding midpoint has at most 16446 decimal places. -/
-private def magnitude (hex : Bool) (digits : List UInt8) (point : Int) : Nat := Id.run do
-  if digits.isEmpty || point < -16446 then return 0
-  if point > 16388 then return infinity
-  let limit := if hex then 24 else 17000
+-- Keep enough digits to distinguish binary rounding midpoints, including
+-- half the smallest subnormal, which needs 16446 decimal places.
+private def hexDigitLimit : Nat := 24
+private def decimalDigitLimit : Nat := 17_000
+
+/-- Preserve a discarded nonzero tail as one extra digit to break exact ties. -/
+private def significantDigits (hex : Bool) (digits : List UInt8) : Nat × Nat :=
+  let limit := if hex then hexDigitLimit else decimalDigitLimit
   let kept := digits.take limit
   let base := if hex then 16 else 10
-  let mut n := kept.foldl (fun n d => n * base + digitValue d) 0
-  let mut places := kept.length
-  if (digits.drop limit).any (· != '0'.toNat.toUInt8) then
-    n := n * base + 1
-    places := places + 1
-  let power := point - Int.ofNat (places * (if hex then 4 else 1))
-  let radix := if hex then 2 else 10
-  return roundedMagnitude (n * radix ^ power.toNat) (radix ^ (-power).toNat)
+  let n := kept.foldl (fun n d => n * base + digitValue d) 0
+  if (digits.drop limit).any (· != '0'.toNat.toUInt8) then (n * base + 1, kept.length + 1)
+  else (n, kept.length)
+
+private def magnitude (hex : Bool) (digits : List UInt8) (point : Int) : Nat :=
+  if digits.isEmpty || point < halfSubnormalExponent then 0
+  else if point > overflowPoint then infinity
+  else
+    let (n, places) := significantDigits hex digits
+    let power := point - Int.ofNat (places * exponentStep hex)
+    let radix := if hex then 2 else 10
+    roundedMagnitude (n * radix ^ power.toNat) (radix ^ (-power).toNat)
 
 /-- General numeric order starts with failed conversions, then signed NaNs,
 then the extended real numbers. Only the initial numeric prefix is used. -/
@@ -80,10 +104,10 @@ private def generalKey (key : ByteArray) : GeneralKey := Id.run do
   if whole.isEmpty && frac.isEmpty && !hex then return .invalid
   let exponentMarker := if hex then 'P' else 'E'
   let exp := if tail.head? == some exponentMarker.toNat.toUInt8 then
-      readExponent tail.tail (4 * key.size + 20000)
+      readExponent tail.tail key.size
     else 0
   let digits := (whole ++ frac).dropWhile (· == '0'.toNat.toUInt8)
-  let point := (Int.ofNat digits.length - Int.ofNat frac.length) * (if hex then 4 else 1) + exp
+  let point := (Int.ofNat digits.length - Int.ofNat frac.length) * exponentStep hex + exp
   return .number (sign * Int.ofNat (magnitude hex digits point))
 
 def general (a b : ByteArray) : Ordering :=
@@ -99,5 +123,10 @@ def general (a b : ByteArray) : Ordering :=
 #guard general "NaN".toUTF8 "-Infinity".toUTF8 == .lt
 #guard general "18446744073709551616".toUTF8 "18446744073709551617".toUTF8 == .eq
 #guard general "18446744073709551616".toUTF8 "18446744073709551618".toUTF8 == .lt
+#guard general "18446744073709551619".toUTF8 "18446744073709551620".toUTF8 == .eq
+#guard general "0x1p-16446".toUTF8 "0".toUTF8 == .eq
+#guard general "0x3p-16446".toUTF8 "0x1p-16444".toUTF8 == .eq
+#guard general "0x1p16383".toUTF8 "inf".toUTF8 == .lt
+#guard general "0x1p16384".toUTF8 "inf".toUTF8 == .eq
 
 end Lutils.SortOrder

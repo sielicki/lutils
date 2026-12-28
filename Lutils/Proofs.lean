@@ -47,6 +47,7 @@ import Lutils.Tftpd.Access
 import Lutils.Unzip.Main
 import Lutils.Shared.Ubifs.Scan
 import Lutils.Shared.RoundNearest
+import Lutils.Shared.SideBySide
 import Lutils.Shared.Sysstat
 import Lutils.Usleep.Main
 import Lutils.Uudecode.Main
@@ -142,6 +143,7 @@ open scoped Lutils
 #guard_proofs Lutils.Uudecode.decodeGroups_size
 #guard_proofs Lutils.wcNewlineCount_eq_count, Lutils.wcSpace_exact, Lutils.wcSpace_unicode, Lutils.WcCounts.total_column
 #guard_proofs Lutils.Xxd.includeName_chars
+#guard_proofs Lutils.roundHalfEven_half, Lutils.SideBySide.layout_tab_aligned
 #guard_proofs Lutils.roundNearest_bounds, Lutils.roundNearest_le
 #guard_proofs Lutils.Sysstat.hundredths_error, Lutils.Sysstat.hundredths_le, Lutils.Usleep.sleepMillis_bounds
 #guard_proofs Lutils.Xxd.first_row_error
