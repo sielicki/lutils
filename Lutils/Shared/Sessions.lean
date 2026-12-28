@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Common
 import Lutils.Shared.LocalTime
 
@@ -18,30 +19,43 @@ structure Layout where
 @[extern "lu_utmp_layout"] private opaque layoutFields : IO (Array Nat)
 
 private def layout : IO Layout := do
-  let [size, le, k, kn, p, pn, u, un, l, ln, h, hn, s, sn] := (← layoutFields).toList
+  let [size, littleEndian, kind, kindBytes, pid, pidBytes, user, userBytes,
+       line, lineBytes, host, hostBytes, seconds, secondsBytes] := (← layoutFields).toList
     | throw (IO.userError "invalid utmpx layout")
   if size == 0 then throw (IO.userError "empty utmpx record")
-  return ⟨size, le == 1, (k, kn), (p, pn), (u, un), (l, ln), (h, hn), (s, sn)⟩
+  return ⟨size, littleEndian == 1, (kind, kindBytes), (pid, pidBytes), (user, userBytes),
+    (line, lineBytes), (host, hostBytes), (seconds, secondsBytes)⟩
 
 private def field (row : ByteArray) (part : Nat × Nat) : ByteArray :=
-  row.extract part.1 (part.1 + part.2)
+  let (offset, width) := part
+  row.extract offset (offset + width)
 
 private def numeric (abi : Layout) (row : ByteArray) (part : Nat × Nat) : Nat :=
   let bytes := (field row part).toList
   let digits := if abi.littleEndian then bytes.reverse else bytes
-  digits.foldl (fun n b => n * 256 + b.toNat) 0
+  digits.foldl (fun n b => n * UInt8.size + b.toNat) 0
 
 private def timestamp (abi : Layout) (row : ByteArray) : Int64 :=
   let raw : Int := numeric abi row abi.seconds
-  let modulus : Int := 2 ^ (8 * abi.seconds.2)
-  (if raw < modulus / 2 then raw else raw - modulus).toInt64
+  let (_, secondsBytes) := abi.seconds
+  let modulus : Int := ↑(UInt8.size ^ secondsBytes)
+  let signBit := modulus / 2
+  (if raw < signBit then raw else raw - modulus).toInt64
 
 private def label (row : ByteArray) (part : Nat × Nat) : String :=
-  let bytes := (field row part).toList.takeWhile (· != 0)
-  decodeLossy ⟨(bytes.map fun b => if b < 32 && b != 9 then 63 else b).toArray⟩
+  let bytes := (field row part).toList.takeWhile (· != Ascii.Control.nul.byte)
+  -- Only C0 controls other than tab are replaced. Keep DEL and UTF-8 bytes.
+  decodeLossy ⟨(bytes.map fun b =>
+    if b < ' '.toNat.toUInt8 && b != Ascii.Control.ht.byte then '?'.toNat.toUInt8 else b).toArray⟩
+
+#guard label ⟨#[9, 31, 127, 195, 169, 0, 65]⟩ (0, 7) == "\t?\x7fé"
+
+-- native/accounts.cpp checks RUN_LVL and USER_PROCESS against the host headers.
+private def runlevelType : Nat := 1
+private def userProcessType : Nat := 7
 
 def runlevel? (abi : Layout) (row : ByteArray) : Option UInt32 :=
-  if row.size = abi.size ∧ numeric abi row abi.kind = 1 then
+  if row.size = abi.size ∧ numeric abi row abi.kind = runlevelType then
     some (numeric abi row abi.pid).toUInt32
   else none
 
@@ -52,7 +66,7 @@ structure Login where
   seconds : Int64
 
 def login? (abi : Layout) (row : ByteArray) : Option Login := do
-  guard (row.size == abi.size && numeric abi row abi.kind == 7)
+  guard (row.size == abi.size && numeric abi row abi.kind == userProcessType)
   let user := label row abi.user
   guard (!user.isEmpty)
   return ⟨user, label row abi.line, label row abi.host, timestamp abi row⟩

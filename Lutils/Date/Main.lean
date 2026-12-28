@@ -122,14 +122,13 @@ theorem midnight_bounds (seconds : Int) :
 #guard midnight (-1) == -86400 && midnight 86399 == 0 && midnight 86400 == 86400
 
 private def display (format : String) (stamp : UnixTime) : IO Unit := do
-  let nanos := padLeft 9 '0' (toString stamp.nanos.val)
-  IO.println (← IO.ofExcept (formatDate stamp.seconds nanos format))
+  IO.println (← IO.ofExcept (formatTimestamp stamp.seconds stamp.nanos format))
 
 private def displayText (prog format raw : String) : IO UInt32 := do
   let text := raw.trimAscii.copy
   if text.isEmpty then
     let now ← UnixTime.Source.now.resolve
-    IO.println (← IO.ofExcept (formatDate (midnight now.seconds) "000000000" format))
+    IO.println (← IO.ofExcept (formatTimestamp (midnight now.seconds) 0 format))
     return exitOk
   match parse text with
   | .ok source =>

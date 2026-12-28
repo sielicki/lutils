@@ -4,7 +4,8 @@ import Lutils.Shared.TextArgs
 
 namespace Lutils.Tload
 
-abbrev Delay := { n : Nat // 0 < n ∧ n ≤ 4294967295 }
+def maxAlarmSeconds : Nat := UInt32.size - 1
+abbrev Delay := { n : Nat // 0 < n ∧ n ≤ maxAlarmSeconds }
 
 private def defaultScale : Decimal := { value := 1, scale := 0 }
 
@@ -56,7 +57,11 @@ theorem readDigits_iff (limit n result : Nat) (digits : List Char) (bound : n �
           exact (tooBig (Nat.le_trans (seed_le_fold cs _) le)).elim
     next invalid => simp [invalid]
 
--- procps checks signed long overflow before validating the unsigned alarm interval.
+/-- The magnitude of the most negative signed long exceeds the positive
+limit by one. Check this before validating the unsigned alarm interval. -/
+private def magnitudeLimit (negative : Bool) : Nat :=
+  if negative then Int64.minValue.toInt.natAbs else Int64.maxValue.toInt.toNat
+
 def parseDelay (raw : String) : Except String Delay := do
   let failure := s!"failed to parse argument: '{raw}'"
   let (negative, digits) := match raw.toList.dropWhile isAsciiSpace with
@@ -64,14 +69,13 @@ def parseDelay (raw : String) : Except String Delay := do
     | '+' :: rest => (false, rest)
     | rest => (false, rest)
   if digits.isEmpty then throw failure
-  let limit := if negative then 9223372036854775808 else 9223372036854775807
-  let seconds ← match readDigits limit 0 digits with
+  let seconds ← match readDigits (magnitudeLimit negative) 0 digits with
     | .ok n => pure n
     | .error .invalid => throw failure
     | .error .overflow => throw (failure ++ ": Numerical result out of range")
   if negative then throw "delay must be positive integer"
   if pos : 0 < seconds then
-    if fits : seconds ≤ 4294967295 then return ⟨seconds, pos, fits⟩
+    if fits : seconds ≤ maxAlarmSeconds then return ⟨seconds, pos, fits⟩
     throw "too large delay value"
   throw "delay must be positive integer"
 
@@ -89,9 +93,18 @@ def parse (args : List String) : Except String Options := do
   unless opts.operands.isEmpty do throw "invalid arguments (see --help)"
   return { scale, delay }
 
-def barWidth (load scale : Decimal) : Fin 71 :=
-  let width := load.value.toNat * scale.value.toNat / 10 ^ (load.scale + scale.scale)
-  ⟨min width 70, by omega⟩
+private def averagingMinutes := [1, 5, 15]
+def maxBarColumns : Nat := 70
+
+/-- Retain both decimal scales until after multiplication. Only complete
+columns of the product are drawn. -/
+private def scaledColumns (load scale : Decimal) : Nat :=
+  let product := load.value.toNat * scale.value.toNat
+  let places := load.scale + scale.scale
+  product / 10 ^ places
+
+def barWidth (load scale : Decimal) : Fin (maxBarColumns + 1) :=
+  ⟨min (scaledColumns load scale) maxBarColumns, Nat.lt_succ_of_le (Nat.min_le_right _ _)⟩
 
 /-- A bar reaches column n exactly when the unrounded product reaches it and it fits. -/
 theorem barWidth_iff (load scale : Decimal) (n : Nat) :
@@ -100,7 +113,7 @@ theorem barWidth_iff (load scale : Decimal) (n : Nat) :
   have h : load.value.toNat * scale.value.toNat / 10 ^ (load.scale + scale.scale) < n ↔
       load.value.toNat * scale.value.toNat < n * 10 ^ (load.scale + scale.scale) :=
     Nat.div_lt_iff_lt_mul (Nat.pow_pos (by decide))
-  dsimp [barWidth]
+  dsimp [barWidth, maxBarColumns, scaledColumns]
   omega
 
 private def row (scale : Decimal) (minutes : Nat) (avg : String) : Except String String := do
@@ -109,10 +122,13 @@ private def row (scale : Decimal) (minutes : Nat) (avg : String) : Except String
   return s!"{minutes}m {avg} {bar}"
 
 def snapshot (scale : Decimal) (loads : List String) : List (Except String String) :=
-  [1, 5, 15].zipWith (row scale) loads
+  averagingMinutes.zipWith (row scale) loads
 
 #guard ((parse ["-d10", "--delay= +1"]).toOption.bind (·.delay)).map Subtype.val == some 1
 #guard ((parseDelay "4294967295").toOption.map Subtype.val) == some 4294967295
+#guard match parseDelay "4294967296" with
+  | .error msg => msg == "too large delay value"
+  | .ok _ => false
 #guard (parse ["-d0", "-d1"]).toOption.isNone
 #guard (parseDelay "2 ").toOption.isNone
 #guard match parseDelay "-9223372036854775808" with
@@ -126,5 +142,9 @@ def snapshot (scale : Decimal) (loads : List String) : List (Except String Strin
 #guard (snapshot { value := 25, scale := 1 } ["1.2", "0.39", "bad"]).map Except.toOption ==
   [some "1m 1.2 ###", some "5m 0.39 ", none]
 #guard (barWidth { value := 999, scale := 0 } defaultScale).val == 70
+#guard (snapshot defaultScale ["0", "0", "0", "0"]).map Except.toOption ==
+  [some "1m 0 ", some "5m 0 ", some "15m 0 "]
+#guard (barWidth { value := 2799, scale := 2 } { value := 25, scale := 1 }).val == 69
+#guard (barWidth { value := 2800, scale := 2 } { value := 25, scale := 1 }).val == 70
 
 end Lutils.Tload

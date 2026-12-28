@@ -17,6 +17,9 @@ import Lutils.Shared.LineEndings
 import Lutils.Shared.TabColumns
 import Lutils.Strings.Stream
 import Lutils.Unexpand.Main
+import Lutils.Shared.DateFormat
+import Lutils.Shared.LinuxLoad
+import Lutils.Time.Main
 import Lutils.Install.Main
 import Lutils.Join.Main
 import Lutils.Mkfifo.Main
@@ -103,6 +106,8 @@ open scoped Lutils
 #guard_proofs Lutils.LineEndings.convert_append, Lutils.LineEndings.convert_twice
 #guard_proofs Lutils.TabColumnState.advance_ascii, Lutils.TabColumnState.advance_le, Lutils.unexpandFinish_noPending
 #guard_proofs Lutils.grepClass_span, Lutils.GrepAtom.literal_accepts_self
+#guard_proofs Lutils.Time.secondParts_exact, Lutils.Time.clockParts_exact
+#guard_proofs Lutils.Linux.elapsedParts_exact, Lutils.formatNanos_length
 #guard_proofs Lutils.Install.permissions_override
 #guard_proofs Lutils.Install.comparable_regular
 #guard_proofs Lutils.Compression.Bzip2Format.msbShift_involutive
