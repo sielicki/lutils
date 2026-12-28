@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.DateFormat
 import Lutils.Shared.TimeUnits
 
@@ -65,7 +66,7 @@ private def readTsLine (input : IO.FS.Stream) : IO ByteArray := do
     let chunk ← input.read 1
     let some byte := chunk[0]? | break
     line := line.push byte
-    if byte == 10 then break
+    if byte == Ascii.Control.lf.byte then break
   return line
 
 /-- Prefix lines with UTC, time since startup, or time since the previous line. -/
