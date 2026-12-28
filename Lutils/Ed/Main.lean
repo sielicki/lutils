@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Cli
 import Lutils.Shared.TextApplet
 
@@ -16,7 +17,7 @@ def splitLines (bytes : ByteArray) : Array ByteArray := Id.run do
   let mut lines := #[]
   let mut start := 0
   for h : i in [:bytes.size] do
-    if bytes[i] == 10 then
+    if bytes[i] == Ascii.Control.lf.byte then
       lines := lines.push (bytes.extract start (i + 1))
       start := i + 1
   if start < bytes.size then lines := lines.push (bytes.extract start bytes.size)
@@ -52,6 +53,10 @@ inductive Command where
   | edit (op : Edit)
   deriving DecidableEq
 
+/-- Convert a one-based line address to a buffer index. Inserting into an
+empty buffer also uses index zero, even though the current address is zero. -/
+private def lineIndex (addr : Nat) : Nat := addr - 1
+
 /-- Resolve addresses before reading any replacement text. Edits use zero-based
 half-open intervals, so append and insert replace an empty interval. -/
 def parse (line : String) (current total : Nat) : Except String Command := do
@@ -72,7 +77,7 @@ def parse (line : String) (current total : Nat) : Except String Command := do
   let emptyInsert := verb == "i" && addr.isEmpty && total == 0
   if first == 0 && verb != "a" && !emptyInsert then throw "invalid address"
   if first != stop && (verb == "a" || verb == "i") then throw "expected one address"
-  let before := if verb == "a" then first else first - 1
+  let before := if verb == "a" then first else lineIndex first
   let after := if verb == "d" || verb == "c" then stop else before
   return .edit { before, after, first, needsInput := verb != "d" }
 
@@ -119,7 +124,7 @@ private def edInput (input : IO.FS.Stream) : IO (Array ByteArray) := do
   repeat
     let some byte := (← input.read 1)[0]? | throw (IO.userError "unterminated input")
     line := line.push byte
-    if byte == 10 then
+    if byte == Ascii.Control.lf.byte then
       if line == ".\n".toUTF8 then break
       added := added.push line
       line := ByteArray.empty
@@ -144,7 +149,7 @@ def runEd : Applet := TextApplet.run "ed [-s] [FILE]" fun args => do
     | .quit => break
     | .number n => IO.println n
     | .print first last =>
-      for row in buffer.lines.toSubarray (first - 1) last do stdout.write row
+      for row in buffer.lines.toSubarray (Ed.lineIndex first) last do stdout.write row
       buffer := { buffer with current := last }
     | .edit op =>
       let added ← if op.needsInput then edInput input else pure #[]

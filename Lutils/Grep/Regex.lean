@@ -41,15 +41,15 @@ private def grepRange (first last : UInt8) : List UInt8 :=
 
 private def grepClassBytes : List UInt8 → List UInt8
   | a :: dash :: b :: rest =>
-    if dash == 45 then grepRange a b ++ grepClassBytes rest
+    if dash == '-'.toNat.toUInt8 then grepRange a b ++ grepClassBytes rest
     else a :: grepClassBytes (dash :: b :: rest)
   | bytes => bytes
 
 /-- Scanning a character class partitions the input without losing bytes. -/
 theorem grepClass_span (bytes : List UInt8) :
-    let parts := bytes.span (· != 93)
+    let parts := bytes.span (· != ']'.toNat.toUInt8)
     parts.1 ++ parts.2 = bytes := by
-  let p := fun b : UInt8 => b != 93
+  let p := fun b : UInt8 => b != ']'.toNat.toUInt8
   have loop (xs acc : List UInt8) :
       (List.span.loop p xs acc).1 ++ (List.span.loop p xs acc).2 = acc.reverse ++ xs := by
     induction xs generalizing acc with
@@ -59,11 +59,12 @@ theorem grepClass_span (bytes : List UInt8) :
   simpa [List.span, p] using loop bytes []
 
 /-- A successful class consumes at least its closing bracket. -/
-private def grepBracket (bytes : List UInt8) :
+private def grepBracket (bytes : List UInt8) (glob : Bool := false) :
     Except String (GrepAtom × {tail : List UInt8 // tail.length < bytes.length}) :=
-  let inverted := bytes.head? == some 94
+  let inverted := bytes.head? == some '^'.toNat.toUInt8 ||
+    (glob && bytes.head? == some '!'.toNat.toUInt8)
   let body := if inverted then bytes.drop 1 else bytes
-  match h : body.span (· != 93) with
+  match h : body.span (· != ']'.toNat.toUInt8) with
   | (_, []) => .error "Unmatched ["
   | (members, _ :: rest) =>
     have shorter : rest.length < bytes.length := by
@@ -76,51 +77,56 @@ private def grepBracket (bytes : List UInt8) :
 
 private def setRepeat (reversed : List GrepPiece) (repetition : GrepRepeat) : List GrepPiece :=
   match reversed with
-  | [] => [⟨.literal 42, .once⟩]
+  | [] => [⟨.literal '*'.toNat.toUInt8, .once⟩]
   | piece :: tail => { piece with repetition } :: tail
+
+/-- These operators are escaped in BRE and unescaped in ERE. A byte
+outside this set stays literal, including arbitrary non-UTF-8 bytes. -/
+private def grepOperator (reversed : List GrepPiece) (byte : UInt8) :
+    Except String (List GrepPiece) :=
+  match Char.ofNat byte.toNat with
+  | '+' => .ok (setRepeat reversed .some)
+  | '?' => .ok (setRepeat reversed .optional)
+  | '(' | ')' | '|' | '{' => .error "unsupported regular expression construct"
+  | _ => .ok (⟨.literal byte, .once⟩ :: reversed)
+
+private def grepEscape (extended : Bool) (reversed : List GrepPiece) (byte : UInt8) :
+    Except String (List GrepPiece) :=
+  -- Backreferences are unsupported in both modes. An escaped zero is literal.
+  let c := Char.ofNat byte.toNat
+  if '1' ≤ c && c ≤ '9' then .error "unsupported regular expression construct"
+  else if extended then .ok (⟨.literal byte, .once⟩ :: reversed)
+  else grepOperator reversed byte
 
 /-- Parse the supported single-branch BRE/ERE operators into a typed program. -/
 def grepCompileRegex (extended : Bool) (pattern : ByteArray) : Except String GrepRegex := do
   let bytes := pattern.toList
-  let (startAnchor, bytes) := match bytes with
-    | 94 :: rest => (true, rest)
-    | rest => (false, rest)
-  let (endAnchor, bytes) :=
-    if bytes.getLast? == some 36 then (true, bytes.dropLast) else (false, bytes)
+  let startAnchor := bytes.head? == some '^'.toNat.toUInt8
+  let bytes := if startAnchor then bytes.drop 1 else bytes
+  let endAnchor := bytes.getLast? == some '$'.toNat.toUInt8
+  let bytes := if endAnchor then bytes.dropLast else bytes
   let pieces ← go [] bytes
   return { startAnchor := startAnchor, endAnchor := endAnchor, pieces := pieces.reverse }
 where
   go (reversed : List GrepPiece) : List UInt8 → Except String (List GrepPiece)
     | [] => .ok reversed
-    | 92 :: escaped :: rest =>
-      if !extended && (escaped == 43 || escaped == 63) then
-        go (setRepeat reversed (if escaped == 43 then .some else .optional)) rest
-      else if (!extended && (escaped == 40 || escaped == 41 || escaped == 124 ||
-          escaped == 123 || (49 ≤ escaped.toNat && escaped.toNat ≤ 57))) ||
-          (extended && 49 ≤ escaped.toNat && escaped.toNat ≤ 57) then
-        .error "unsupported regular expression construct"
-      else go (⟨.literal escaped, .once⟩ :: reversed) rest
-    | [92] => go (⟨.literal 92, .once⟩ :: reversed) []
-    | 91 :: rest =>
-      match grepBracket rest with
-      | .error msg => .error msg
-      | .ok (atom, ⟨tail, _⟩) => go (⟨atom, .once⟩ :: reversed) tail
-    | 46 :: rest => go (⟨.any, .once⟩ :: reversed) rest
-    | 42 :: rest => go (setRepeat reversed .many) rest
-    | 43 :: rest =>
-      if extended then go (setRepeat reversed .some) rest
-      else go (⟨.literal 43, .once⟩ :: reversed) rest
-    | 63 :: rest =>
-      if extended then go (setRepeat reversed .optional) rest
-      else go (⟨.literal 63, .once⟩ :: reversed) rest
     | byte :: rest =>
-      if extended && (byte == 40 || byte == 41 || byte == 124 || byte == 123) then
-        .error "unsupported regular expression construct"
-      else if extended && byte == 94 then
-        go (⟨.begin, .once⟩ :: reversed) rest
-      else if extended && byte == 36 then
-        go (⟨.finish, .once⟩ :: reversed) rest
-      else go (⟨.literal byte, .once⟩ :: reversed) rest
+      match Char.ofNat byte.toNat with
+      | '\\' =>
+        match rest with
+        | [] => .ok (⟨.literal byte, .once⟩ :: reversed)
+        | escaped :: tail => do go (← grepEscape extended reversed escaped) tail
+      | '[' =>
+        match grepBracket rest with
+        | .error msg => .error msg
+        | .ok (atom, ⟨tail, _⟩) => go (⟨atom, .once⟩ :: reversed) tail
+      | '.' => go (⟨.any, .once⟩ :: reversed) rest
+      | '*' => go (setRepeat reversed .many) rest
+      | c =>
+        if !extended then go (⟨.literal byte, .once⟩ :: reversed) rest
+        else if c == '^' then go (⟨.begin, .once⟩ :: reversed) rest
+        else if c == '$' then go (⟨.finish, .once⟩ :: reversed) rest
+        else do go (← grepOperator reversed byte) rest
   termination_by bytes => bytes.length
   decreasing_by all_goals simp <;> omega
 
@@ -129,30 +135,24 @@ chosen for matching input records. -/
 def grepCompileGlobBytes (pattern : ByteArray) : GrepRegex := Id.run do
   let mut pieces : List GrepPiece := []
   let mut rest := pattern.toList
-  while !rest.isEmpty do
-    match rest with
-    | 42 :: tail =>
+  repeat
+    let byte :: tail := rest | break
+    rest := tail
+    match Char.ofNat byte.toNat, tail with
+    | '*', _ =>
       pieces := ⟨.any, .many⟩ :: pieces
-      rest := tail.dropWhile (· == 42)
-    | 63 :: tail =>
-      pieces := ⟨.any, .once⟩ :: pieces
-      rest := tail
-    | 92 :: escaped :: tail =>
+      rest := tail.dropWhile (· == byte)
+    | '?', _ => pieces := ⟨.any, .once⟩ :: pieces
+    | '\\', escaped :: more =>
       pieces := ⟨.literal escaped, .once⟩ :: pieces
-      rest := tail
-    | 91 :: tail =>
-      let cls := if tail.head? == some 33 then 94 :: tail.drop 1 else tail
-      match grepBracket cls with
+      rest := more
+    | '[', _ =>
+      match grepBracket tail (glob := true) with
       | .ok (atom, more) =>
         pieces := ⟨atom, .once⟩ :: pieces
         rest := more.val
-      | .error _ =>
-        pieces := ⟨.literal 91, .once⟩ :: pieces
-        rest := tail
-    | b :: tail =>
-      pieces := ⟨.literal b, .once⟩ :: pieces
-      rest := tail
-    | [] => break
+      | .error _ => pieces := ⟨.literal byte, .once⟩ :: pieces
+    | _, _ => pieces := ⟨.literal byte, .once⟩ :: pieces
   return { startAnchor := true, endAnchor := true, pieces := pieces.reverse }
 
 def grepCompileGlob (pattern : String) : GrepRegex :=
@@ -223,7 +223,28 @@ def GrepRegex.findPositive (regex : GrepRegex) (line : ByteArray)
 #guard match grepCompileRegex true "[a-z][^".toUTF8 with
   | .error msg => msg == "Unmatched ["
   | .ok _ => false
+#guard match grepCompileRegex false "^a+?\\0$".toUTF8 with
+  | .ok regex => regex.matches "a+?0".toUTF8 && !regex.matches "a0".toUTF8
+  | .error _ => false
+#guard match grepCompileRegex true "^a\\+\\?b?$".toUTF8 with
+  | .ok regex => regex.matches "a+?".toUTF8 && regex.matches "a+?b".toUTF8
+  | .error _ => false
+#guard match grepCompileRegex false "\\(".toUTF8, grepCompileRegex true "(".toUTF8 with
+  | .error a, .error b => a == "unsupported regular expression construct" && a == b
+  | _, _ => false
+#guard match grepCompileRegex false "\\1".toUTF8, grepCompileRegex true "\\9".toUTF8 with
+  | .error a, .error b => a == "unsupported regular expression construct" && a == b
+  | _, _ => false
+#guard match grepCompileRegex true "^[!a]$".toUTF8 with
+  | .ok regex => regex.matches "!".toUTF8 && !regex.matches "b".toUTF8
+  | .error _ => false
+#guard match grepCompileRegex true (ByteArray.mk #[0xff, 0]) with
+  | .ok regex => regex.matches (ByteArray.mk #[0xff, 0]) && !regex.matches (ByteArray.mk #[0xfe, 0])
+  | .error _ => false
 #guard (grepCompileGlob "[!a]x").matches "bx".toUTF8
+#guard (grepCompileGlob "[!a").matches "[!a".toUTF8
+#guard (grepCompileGlob "**?\\*\\").matches "abc*\\".toUTF8
+#guard (grepCompileGlobBytes (ByteArray.mk #[0xff])).matches (ByteArray.mk #[0xff])
 
 theorem grepMatchPieces_empty (line : ByteArray) (offset : Nat) :
     grepMatchPieces [] line offset false = true := by

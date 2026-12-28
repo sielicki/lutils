@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.ByteFold
 import Lutils.Shared.Common
 import Lutils.Shared.TextArgs
@@ -13,8 +14,9 @@ structure Options where
 
 def parseOptions (args : List String) : Except String Options := do
   let opts ← TextApplet.parseArgs args ["-a", "-f", "-o"] ["-n", "-t"]
-  let minimum ← TextApplet.parseNatural (opts.get "-n" "4")
-  if minimum == 0 || minimum > 2147483647 then throw "length out of range"
+  let defaults : Options := {}
+  let minimum := (← (opts.options.lookup "-n").mapM TextApplet.parseNatural).getD defaults.minimum
+  if minimum == 0 || minimum > Int32.maxValue.toInt.toNat then throw "length out of range"
   let base ← match opts.get "-t" (if opts.has "-o" then "o" else "") with
     | "o" => pure 8
     | "x" => pure 16
@@ -35,18 +37,32 @@ def Valid (minimum : Nat) (s : State) : Prop :=
 theorem initial_valid (minimum : Nat) : Valid minimum {} := by
   simp [Valid]
 
+private def offsetWidth : Nat := 7
+
 private def header (base start : Nat) (out label : ByteArray) : ByteArray :=
   let out := out ++ label
   if base == 0 then out
   else
     let pos := String.ofList (Nat.toDigits base start)
-    (out ++ (padLeft 7 ' ' pos.toLower).toUTF8).push 32
+    (out ++ (padLeft offsetWidth ' ' pos.toLower).toUTF8).push ' '.toNat.toUInt8
+
+/-- A horizontal tab can occur inside a string. Other controls end the run. -/
+@[inline] def isRunByte (byte : UInt8) : Bool :=
+  Ascii.isPrintable byte || byte == Ascii.Control.ht.byte
+
+theorem isRunByte_control (c : Ascii.Control) : isRunByte c.byte = true ↔ c = .ht := by
+  simp only [isRunByte, Ascii.control_not_printable, Bool.false_or, beq_iff_eq]
+  exact ⟨Ascii.Control.byte_injective, congrArg Ascii.Control.byte⟩
+
+/-- EOF and an explicit separator terminate a qualifying run the same way. -/
+@[inline] private def finishRun (opts : Options) (s : State) (out : ByteArray) : ByteArray :=
+  if s.length ≥ opts.minimum then out.push Ascii.Control.lf.byte else out
 
 @[inline] private def emit (opts : Options) (label : ByteArray) (acc : State × ByteArray)
     (byte : UInt8) : State × ByteArray :=
   let s := acc.1
   let next := s.offset + 1
-  if (32 ≤ byte && byte < 127) || byte == 9 then
+  if isRunByte byte then
     let count := s.length + 1
     if count < opts.minimum then
       (⟨next, count, s.pending.push byte⟩, acc.2)
@@ -56,7 +72,7 @@ private def header (base start : Nat) (out label : ByteArray) : ByteArray :=
         else acc.2
       (⟨next, count, ByteArray.empty⟩, out.push byte)
   else
-    (⟨next, 0, ByteArray.empty⟩, if s.length ≥ opts.minimum then acc.2.push 10 else acc.2)
+    (⟨next, 0, ByteArray.empty⟩, finishRun opts s acc.2)
 
 private theorem emit_valid (opts : Options) (label : ByteArray) (acc : State × ByteArray)
     (byte : UInt8) (ok : Valid opts.minimum acc.1) :
@@ -107,9 +123,11 @@ def transducer (opts : Options) (path : String) : ByteStreamTransducer State Uni
   let label := if opts.showFile then (name ++ ": ").toUTF8 else ByteArray.empty
   { initial := {}
     step := step opts label
-    finish := fun s => (if s.length ≥ opts.minimum then "\n".toUTF8 else ByteArray.empty, ()) }
+    finish := fun s => (finishRun opts s ByteArray.empty, ()) }
 
+#guard (parseOptions []).toOption.map (·.minimum) == some 4
 #guard (parseOptions ["-n0"]).toOption.isNone
+#guard (parseOptions ["-n2147483647"]).toOption.map (·.minimum) == some 2147483647
 #guard (parseOptions ["-n2147483648"]).toOption.isNone
 #guard (parseOptions ["-t", "z"]).toOption.isNone
 #guard ((parseOptions ["-o", "-tx", "-n1"]).toOption.map (fun o => (o.minimum, o.base))) ==
@@ -121,5 +139,7 @@ def transducer (opts : Options) (path : String) : ByteStreamTransducer State Uni
         a.isEmpty && b == "{standard input}:       1 A\tBC".toUTF8 &&
           (runs.finish t).1 == "\n".toUTF8)
 #guard (step {} ByteArray.empty {} (ByteArray.mk #[97, 98, 0, 99, 100])).2.isEmpty
+#guard (step { minimum := 1 } ByteArray.empty {}
+  (ByteArray.mk #[8, 9, 10, 31, 32, 126, 127, 128, 255])).2 == "\t\n ~\n".toUTF8
 
 end Lutils.Strings

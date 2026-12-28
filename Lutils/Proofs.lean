@@ -11,6 +11,11 @@ import Lutils.Getsebool.Query
 import Lutils.Hexdump.Format
 import Lutils.Shared.Ascii
 import Lutils.Shared.Caret
+import Lutils.Grep.Regex
+import Lutils.Shared.LineEndings
+import Lutils.Shared.TabColumns
+import Lutils.Strings.Stream
+import Lutils.Unexpand.Main
 import Lutils.Install.Main
 import Lutils.Join.Main
 import Lutils.Mkfifo.Main
@@ -91,6 +96,10 @@ open scoped Lutils
 #guard_proofs Lutils.Ascii.Control.ofByte_byte, Lutils.Ascii.Control.byte_injective, Lutils.Ascii.control_not_printable
 #guard_proofs Lutils.Caret.key_printable, Lutils.Caret.key_involutive, Lutils.Caret.append_bounds
 #guard_proofs Lutils.Hexdump.signedWord_bounds
+#guard_proofs Lutils.Strings.isRunByte_control, Lutils.Strings.step_valid, Lutils.Strings.pending_lt
+#guard_proofs Lutils.LineEndings.convert_append, Lutils.LineEndings.convert_twice
+#guard_proofs Lutils.TabColumnState.advance_ascii, Lutils.TabColumnState.advance_le, Lutils.unexpandFinish_noPending
+#guard_proofs Lutils.grepClass_span, Lutils.GrepAtom.literal_accepts_self
 #guard_proofs Lutils.Install.permissions_override
 #guard_proofs Lutils.Install.comparable_regular
 #guard_proofs Lutils.Compression.Bzip2Format.msbShift_involutive

@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- Pure streaming conversion of spaces to tabs. -/
+import Lutils.Shared.Ascii
 import Lutils.Shared.Common
 import Lutils.Shared.TabStops
 import Lutils.Shared.TabColumns
@@ -63,78 +64,111 @@ structure UnexpandState where
   utf8 : TabUtf8 := {}
   converted : Bool := false
 
+private def spaceByte : UInt8 := ' '.toNat.toUInt8
+
 private def appendSpaces (output : ByteArray) (count : Nat) : ByteArray := Id.run do
   let mut result := output
-  for _ in [:count] do result := result.push 32
+  for _ in [:count] do result := result.push spaceByte
   return result
+
+namespace UnexpandState
+
+/-- The cursor already includes spaces waiting for a conversion decision. -/
+private def runStart (s : UnexpandState) : Nat := s.column - s.pending
+
+private def endsAtStop (s : UnexpandState) (stops : ExpandStops) : Bool :=
+  s.column == stops.next s.runStart
+
+private def addSpace (s : UnexpandState) : UnexpandState :=
+  { s with column := s.column + 1, pending := s.pending + 1 }
+
+private theorem addSpace_preserves_start (s : UnexpandState) :
+    s.addSpace.runStart = s.runStart :=
+  Nat.add_sub_add_right s.column 1 s.pending
+
+/-- A lone space at a stop can still become a tab if the blank run continues.
+After the last listed stop, every space must be emitted literally. -/
+private def onSpace (s : UnexpandState) (stops : ExpandStops) (out : ByteArray) :
+    UnexpandState × ByteArray :=
+  let s := { s with column := s.utf8.finishColumn s.column, utf8 := {} }
+  if !stops.hasNext s.column then
+    ({ s with column := s.column + 1, pending := 0, converted := false },
+     (appendSpaces out s.pending).push spaceByte)
+  else
+    let (s, out) :=
+      if s.pending > 0 && s.endsAtStop stops then
+        ({ s with pending := 0, converted := true }, out.push Ascii.Control.ht.byte)
+      else (s, out)
+    let next := s.addSpace
+    if next.endsAtStop stops && (next.pending > 1 || s.column == 0) then
+      ({ next with pending := 0, converted := true }, out.push Ascii.Control.ht.byte)
+    else (next, out)
+
+/-- An existing tab absorbs pending spaces inside its interval. Preserve
+a single space that reached the final explicit stop before the tab. -/
+private def onTab (s : UnexpandState) (stops : ExpandStops) (convert : Bool)
+    (out : ByteArray) : UnexpandState × ByteArray :=
+  let out :=
+    if !convert || !stops.hasNext s.runStart then appendSpaces out s.pending
+    else if s.pending > 0 && s.endsAtStop stops then
+      if stops.hasNext s.column then out.push Ascii.Control.ht.byte
+      else if s.pending == 1 then out.push spaceByte
+      else out
+    else out
+  let next := stops.next (s.utf8.finishColumn s.column)
+  ({ column := next, leading := s.leading, converted := true }, out.push Ascii.Control.ht.byte)
+
+/-- Flush before a nonblank byte or at EOF using the same final-stop rule. -/
+private def flush (s : UnexpandState) (stops : ExpandStops) (out : ByteArray) : ByteArray :=
+  if s.pending == 1 && s.converted && s.endsAtStop stops && stops.hasNext s.column then
+    out.push Ascii.Control.ht.byte
+  else appendSpaces out s.pending
+
+private def step (s : UnexpandState) (opts : UnexpandOptions) (unicode : Bool)
+    (out : ByteArray) (byte : UInt8) : UnexpandState × ByteArray :=
+  let convert := opts.scope == .all || s.leading
+  if byte == spaceByte && convert then s.onSpace opts.stops out
+  else if byte == Ascii.Control.ht.byte then s.onTab opts.stops convert out
+  else
+    let next := TabColumnState.advanceNonTab ⟨s.column, s.utf8⟩ byte unicode
+    let leading := byte == Ascii.Control.lf.byte
+    ({ column := next.column, utf8 := next.utf8, leading }, (s.flush opts.stops out).push byte)
+
+end UnexpandState
 
 /-- A chunk transformation with pending space state independent of the chunk size. -/
 def unexpandChunk (opts : UnexpandOptions) (unicode : Bool) (state : UnexpandState)
-    (input : ByteArray) : UnexpandState × ByteArray := Id.run do
-  let mut current := state
-  let mut output := ByteArray.empty
-  for h : i in [:input.size] do
-    let byte := input[i]'h.2.1
-    let convert := opts.scope == .all || current.leading
-    if byte == 32 && convert then
-      current := { current with column := current.column + current.utf8.seen, utf8 := {} }
-      if !opts.stops.hasNext current.column then
-        output := (appendSpaces output current.pending).push 32
-        current := { current with column := current.column + 1, pending := 0, converted := false }
-      else
-        let next := opts.stops.next (current.column - current.pending)
-        if current.pending > 0 && current.column == next then
-          output := output.push 9
-          current := { current with pending := 0, converted := true }
-        let count := current.pending + 1
-        let next := opts.stops.next (current.column - current.pending)
-        if current.column + 1 == next && (count > 1 || current.column == 0) then
-          output := output.push 9
-          current := { current with column := current.column + 1, pending := 0, converted := true }
-        else current := { current with column := current.column + 1, pending := count }
-    else if byte == 9 then
-      if !convert || !opts.stops.hasNext (current.column - current.pending) ||
-          (current.pending == 1 && current.column == opts.stops.next (current.column - current.pending) &&
-            !opts.stops.hasNext current.column) then
-        output := appendSpaces output current.pending
-      else if current.pending > 0 && current.column == opts.stops.next (current.column - current.pending) &&
-          opts.stops.hasNext current.column then
-        output := output.push 9
-      output := output.push byte
-      current := { current with column := opts.stops.next (current.column + current.utf8.seen), pending := 0, utf8 := {}, converted := true }
-    else
-      if current.pending == 1 && current.converted &&
-          current.column == opts.stops.next (current.column - current.pending) &&
-          opts.stops.hasNext current.column then
-        output := output.push 9
-      else output := appendSpaces output current.pending
-      output := output.push byte
-      if byte == 10 then current := {}
-      else if byte == 8 then
-        current := { column := current.column + current.utf8.seen - 1, leading := false }
-      else if byte == 0 then
-        current := { current with column := current.column + current.utf8.seen, pending := 0, leading := false, utf8 := {}, converted := false }
-      else
-        let next := (TabColumnState.advance ⟨current.column, current.utf8⟩ byte unicode)
-        current := { column := next.column, leading := false, utf8 := next.utf8 }
-  return (current, output)
+    (input : ByteArray) : UnexpandState × ByteArray :=
+  input.foldl (β := UnexpandState × ByteArray)
+    (fun acc byte => acc.1.step opts unicode acc.2 byte) (state, ByteArray.empty)
 
 theorem unexpandChunk_empty (opts : UnexpandOptions) (unicode : Bool)
     (state : UnexpandState) :
-    unexpandChunk opts unicode state ByteArray.empty = (state, ByteArray.empty) := by
-  simp [unexpandChunk]
+    unexpandChunk opts unicode state ByteArray.empty = (state, ByteArray.empty) := rfl
 
 /-- Flush a final partial blank run using the same tab-stop rule as a line end. -/
 def unexpandFinish (opts : UnexpandOptions) (state : UnexpandState) : ByteArray :=
-  if state.pending == 1 && state.converted &&
-      state.column == opts.stops.next (state.column - state.pending) &&
-      opts.stops.hasNext state.column then
-    ByteArray.empty.push 9
-  else appendSpaces ByteArray.empty state.pending
+  state.flush opts.stops ByteArray.empty
 
 theorem unexpandFinish_noPending (opts : UnexpandOptions) (state : UnexpandState)
     (h : state.pending = 0) : unexpandFinish opts state = ByteArray.empty := by
-  simp [unexpandFinish, h, appendSpaces]
+  simp [unexpandFinish, UnexpandState.flush, h, appendSpaces]
+
+-- A high byte is data. A pending single space before a tab is preserved
+-- at the last listed stop, but becomes a tab when further stops exist.
+#guard
+  let finite : UnexpandOptions := { stops := .listed #[⟨1, by decide⟩, ⟨2, by decide⟩] none, scope := .all }
+  let periodic : UnexpandOptions := { stops := .periodic ⟨2, by decide⟩, scope := .all }
+  let check := fun opts =>
+    let (s, a) := unexpandChunk opts true {} ⟨#[0xff, 32]⟩
+    let (_, b) := unexpandChunk opts true s ⟨#[9]⟩
+    a ++ b
+  check finite == ⟨#[0xff, 32, 9]⟩ && check periodic == ⟨#[0xff, 9, 9]⟩
+
+#guard
+  let opts : UnexpandOptions := { stops := .periodic ⟨2, by decide⟩ }
+  let (s, out) := unexpandChunk opts true {} ⟨#[8, 32, 32, 10, 32, 32, 32]⟩
+  out ++ unexpandFinish opts s == ⟨#[8, 32, 32, 10, 9, 32]⟩
 
 def runUnexpand : Applet := fun prog args => do
   if let some code ← handleMetaFlags prog "unexpand [OPTION]... [FILE]..." args then
