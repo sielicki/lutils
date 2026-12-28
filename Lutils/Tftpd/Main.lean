@@ -127,12 +127,11 @@ def parseServer (args : List String) : Except String Server := do
   unless opts.has "--listen" do
     if opts.has "--once" || !opts.options.isEmpty then throw "expected --listen"
     return ⟨root, policy, none, true⟩
-  let some port := (opts.get "-p" "69").toNat? | throw "invalid port"
-  unless port ≤ 65535 do throw "port out of range"
+  let port ← parsePort (opts.get "-p" (toString servicePort)) (allowZero := true)
   let host := opts.get "-a" "127.0.0.1"
   let some ip := (IPv4Addr.ofString host).map IPAddr.v4 <|> (IPv6Addr.ofString host).map IPAddr.v6
     | throw "expected a numeric listen address"
-  return ⟨root, policy, some (address port.toUInt16 ip), opts.has "--once"⟩
+  return ⟨root, policy, some (address port ip), opts.has "--once"⟩
 
 def Server.run (server : Server) : IO Unit := do
   Descriptor.withFd (← CopyFile.openDirectory server.root) fun root => do
@@ -149,7 +148,7 @@ def Server.run (server : Server) : IO Unit := do
         err.putStrLn s!"tftpd: listening on port {(← listener.getSockName).port}"
         err.flush
       repeat
-        let (data, some peer) ← (listener.recv 65536).block | continue
+        let (data, some peer) ← (listener.recv datagramCapacity).block | continue
         try
           serve root server.policy (some endpoint.ipAddr) data peer
         catch e =>

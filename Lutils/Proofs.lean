@@ -143,7 +143,7 @@ open scoped Lutils
 #guard_proofs Lutils.Tftp.old_ack_no_progress
 #guard_proofs Lutils.Tftp.locked_peer_iff
 #guard_proofs Lutils.Tftp.other_host_rejected
-#guard_proofs Lutils.Tftp.wait_bounded
+#guard_proofs Lutils.Tftp.wait_bounded, Lutils.Tftp.dally_bounded
 #guard_proofs Lutils.Tftp.read_fallback
 #guard_proofs Lutils.Tftp.write_fallback
 #guard_proofs Lutils.Tftp.final_size
