@@ -17,29 +17,50 @@ namespace Unzip
 
 private def badData := "invalid ZIP data"
 
--- ZIP method 14 puts a version and a property length before the five LZMA
+@[match_pattern] private def Method.stored := 0
+@[match_pattern] private def Method.deflate := 8
+@[match_pattern] private def Method.bzip2 := 12
+@[match_pattern] private def Method.lzma := 14
+@[match_pattern] private def Method.legacyZstd := 20
+@[match_pattern] private def Method.zstd := 93
+@[match_pattern] private def Method.xz := 95
+
+-- Encryption, strong encryption and masked local header values.
+private def encryptionFlags := 0x2041
+private def lzmaEndMarkerFlag := 0x0002
+private def lzmaLengthOffset := 2
+private def lzmaPropertiesOffset := 4
+private def lzmaPropertiesBytes := 5
+private def lzmaHeaderBytes := lzmaPropertiesOffset + lzmaPropertiesBytes
+private def lzmaSizeBytes := 8
+private def lzmaUnknownSize := 0xffffffffffffffff
+
+-- ZIP puts a version and a property length before the five LZMA
 -- properties. LZMA-alone puts the size after them. An unknown size makes the
 -- decoder require the end marker advertised by ZIP general-purpose bit 1.
 private def zipLzma (entry : Member) (payload : ByteArray) : Except String ByteArray := do
-  if payload.size < 9 || payload[2]? != some 5 || payload[3]? != some 0 then throw badData
-  let size := if entry.flags &&& 2 == 0 then entry.size else 0xffffffffffffffff
-  let mut header := payload.extract 4 9
-  for i in [:8] do header := header.push (size >>> (8 * i)).toUInt8
-  Compression.lzmaDecode (payload.copySlice 9 header header.size (payload.size - 9) false)
+  if payload.size < lzmaHeaderBytes ||
+      payload[lzmaLengthOffset]? != some lzmaPropertiesBytes.toUInt8 ||
+      payload[lzmaLengthOffset + 1]? != some 0 then throw badData
+  let size := if entry.flags &&& lzmaEndMarkerFlag == 0 then entry.size else lzmaUnknownSize
+  let mut header := payload.extract lzmaPropertiesOffset lzmaHeaderBytes
+  for i in [:lzmaSizeBytes] do header := header.push (size >>> (bitsPerByte * i)).toUInt8
+  Compression.lzmaDecode
+    (payload.copySlice lzmaHeaderBytes header header.size (payload.size - lzmaHeaderBytes) false)
 
 -- Each decoder sees exactly this member's payload, excluding any descriptor.
 private def unpack (entry : Member) (payload : ByteArray) : Except String ByteArray := do
-  if entry.flags &&& 0x2041 != 0 || payload.size != entry.compressed then throw badData
+  if entry.flags &&& encryptionFlags != 0 || payload.size != entry.compressed then throw badData
   match entry.method with
-  | 0 => return payload
-  | 8 =>
+  | Method.stored => return payload
+  | Method.deflate =>
     let (bytes, stop) ← Compression.inflate payload 0
     if stop != payload.size then throw badData
     return bytes
-  | 12 => Compression.bzip2Decode payload
-  | 14 => zipLzma entry payload
-  | 20 | 93 => Compression.zstdDecode payload
-  | 95 => Compression.xzDecode payload
+  | Method.bzip2 => Compression.bzip2Decode payload
+  | Method.lzma => zipLzma entry payload
+  | Method.legacyZstd | Method.zstd => Compression.zstdDecode payload
+  | Method.xz => Compression.xzDecode payload
   | _ => throw badData
 
 def Member.contents (entry : Member) (data : ByteArray) (start : Nat) : Except String ByteArray :=
@@ -98,6 +119,9 @@ private def extract (data : ByteArray) (plan : Plan) (quiet : Bool) : IO Unit :=
   for dir in plan.directories.reverse do
     if created.contains dir.name then discard <| Tar.install dir.path (.finishDirectory (attrs dir))
 
+private def summaryGapWidth := 21
+private def hideSummaryLevel := 2
+
 private def listEntries (entries : Array (Member × Nat)) (count : Nat) (summary : Bool) : IO Unit := do
   if summary then
     IO.println "  Length      Date    Time    Name"
@@ -107,9 +131,9 @@ private def listEntries (entries : Array (Member × Nat)) (count : Nat) (summary
     IO.println entry.listing
     total := total + entry.size
   if summary then
-    let gap := TextApplet.spaces 21
+    let gap := TextApplet.spaces summaryGapWidth
     IO.println (" --------" ++ gap ++ "-------")
-    IO.println (padLeft 9 ' ' (toString total) ++ gap ++ s!"{count} files")
+    IO.println (padLeft lengthColumnWidth ' ' (toString total) ++ gap ++ s!"{count} files")
 
 end Unzip
 
@@ -122,7 +146,7 @@ def runUnzip : Applet := TextApplet.run "unzip [-l | -p | -t] [-q] ARCHIVE [MEMB
   if opts.quiet == 0 && (opts.action == .listing || opts.action == .extract) then
     IO.println s!"Archive:  {Unzip.printable opts.archive}"
   match opts.action with
-  | .listing => Unzip.listEntries selected entries.size (opts.quiet < 2)
+  | .listing => Unzip.listEntries selected entries.size (opts.quiet < Unzip.hideSummaryLevel)
   | .extract => Unzip.extract data (← IO.ofExcept (Unzip.targets selected)) (opts.quiet != 0)
   | .stdout | .test =>
     for (entry, start) in selected do
