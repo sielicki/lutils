@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Compression.History
+import Lutils.Shared.RoundUp
 /- Raw DEFLATE streams (RFC 1951). The enclosing format owns the trailer. -/
 
 namespace Lutils.Compression
@@ -18,6 +19,36 @@ def maxLengthCode : Nat := 285
 def minMatchLength : Nat := 3
 def maxMatchLength : Nat := 258
 def maxMatchDistance : Nat := 32768
+
+/-- Length codes start at 257 with four symbols per group. Distance
+codes start at zero with two. Each index here is relative to that start. -/
+structure MatchCodes where
+  minimum : Nat
+  groupBits : Nat
+
+def lengthCodes : MatchCodes := ⟨minMatchLength, 2⟩
+def distanceCodes : MatchCodes := ⟨1, 1⟩
+
+def MatchCodes.groupSize (codes : MatchCodes) : Nat := 2 ^ codes.groupBits
+
+/-- The first two groups encode consecutive values directly. Each later
+group doubles the span per symbol, requiring one more bit of offset. -/
+@[inline] def MatchCodes.extraBits (codes : MatchCodes) (index : Nat) : Nat :=
+  index / codes.groupSize - 1
+
+/-- Remove the group bias from the symbol index before scaling by its
+span. An offset of zero selects this first value of the interval. -/
+@[inline] def MatchCodes.base (codes : MatchCodes) (index : Nat) : Nat :=
+  let extra := codes.extraBits index
+  codes.minimum + ((index - codes.groupSize * extra) <<< extra)
+
+/-- Both stored blocks and the trailer start at the first whole byte
+after the preceding bits. A byte-aligned boundary needs no padding. -/
+def byteAfterBits (pos : Nat) : Nat := ceilDiv pos 8
+
+theorem byteAfterBits_bounds (pos : Nat) :
+    pos ≤ byteAfterBits pos * 8 ∧ byteAfterBits pos * 8 < pos + 8 :=
+  ceilDiv_bounds pos (by decide : 0 < 8)
 
 -- RFC 1951 §3.2.6 fixed literal and length alphabet.
 def firstNineBitLiteral : Nat := 144
@@ -139,21 +170,28 @@ private def dynamicTrees (data : ByteArray) : Decoder (Tree × Tree) := do
   let dist ← liftM (buildTree (lengths.extract literals lengths.size))
   return (lit, dist)
 
--- In each group, the number of extra bits increases by one and the
--- interval for each symbol doubles.
+@[inline] private def matchValue (data : ByteArray) (codes : MatchCodes)
+    (index : Nat) : Decoder Nat := do
+  let extra := codes.extraBits index
+  let offset ← if extra == 0 then pure 0 else bits data extra
+  return codes.base index + offset
+
 private def matchLength (data : ByteArray) (code : Nat) : Decoder Nat := do
   if code > maxLengthCode then throw "reserved DEFLATE length"
   if code == maxLengthCode then return maxMatchLength
-  let i := code - firstLengthCode
-  if i < 8 then return i + minMatchLength
-  let extra := i / 4 - 1
-  return minMatchLength + ((4 + i % 4) <<< extra) + (← bits data extra)
+  matchValue data lengthCodes (code - firstLengthCode)
 
 private def matchDistance (data : ByteArray) (code : Nat) : Decoder Nat := do
   if code > maxDistanceCode then throw "reserved DEFLATE distance"
-  if code < 4 then return code + 1
-  let extra := code / 2 - 1
-  return 1 + ((2 + code % 2) <<< extra) + (← bits data extra)
+  matchValue data distanceCodes code
+
+-- RFC 1951 §3.2.5 transitions from direct values to one and two extra bits.
+#guard ((matchLength .empty 264).run 0).toOption == some (10, 0)
+#guard ((matchLength ⟨#[1]⟩ 265).run 0).toOption == some (12, 1)
+#guard ((matchLength ⟨#[3]⟩ 269).run 0).toOption == some (22, 2)
+#guard ((matchDistance .empty 3).run 0).toOption == some (4, 0)
+#guard ((matchDistance ⟨#[1]⟩ 4).run 0).toOption == some (6, 1)
+#guard ((matchDistance ⟨#[3]⟩ 6).run 0).toOption == some (12, 2)
 
 -- Check the last valid codes, their extra bit counts and the first reserved codes.
 #guard ((matchLength .empty 285).run 0).toOption == some (258, 0)
@@ -180,7 +218,7 @@ private def compressed (data out : ByteArray) (trees : Tree × Tree) : Decoder B
   throw "missing DEFLATE end code"
 
 private def stored (data out : ByteArray) : Decoder ByteArray := do
-  let aligned := ((← get) + 7) / 8
+  let aligned := byteAfterBits (← get)
   set (8 * aligned)
   let len ← bits data (8 * storedLengthBytes)
   let complement ← bits data (8 * storedLengthBytes)
@@ -210,7 +248,7 @@ end Inflate
 and the first byte after the final block, leaving any trailer for the caller. -/
 def inflate (data : ByteArray) (start : Nat) : Except String (ByteArray × Nat) := do
   let (out, pos) ← (Inflate.blocks data).run (start * 8)
-  return (out, (pos + 7) / 8)
+  return (out, Deflate.byteAfterBits pos)
 
 -- A nonzero offset, fixed-code literals, and an unconsumed trailer byte.
 #guard (inflate (ByteArray.mk #[0xff, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 7, 0, 0xff]) 1).toOption ==
