@@ -109,6 +109,7 @@ theorem findMatch_sound (src : ByteArray) (i j : Nat) (ref : Match)
     split at h
     next long =>
       cases h
+      unfold minMatchLength at long
       have ⟨_, bound, same⟩ := equalRun_sound src j i (src.size - i) 0
       dsimp only
       refine ⟨by omega, near.2, long, by omega, ?_⟩
