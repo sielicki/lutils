@@ -13,12 +13,14 @@ Kept minimal: control characters become `?`. -/
 def displayName (tty : Bool) (name : String) : String :=
   if !tty then name
   else String.ofList (name.toList.map fun c =>
-    if c.toNat < 32 && c != '\t' then '?' else c)
+    if c < ' ' && c != '\t' then '?' else c)
+
+private def columnGap : Nat := 2
 
 /-- Bound the number of columns by the number of names. More columns cannot
 display anything and otherwise make a very wide `COLUMNS` value costly. -/
 def columnCount (entryCount maxLen width : Nat) : Nat :=
-  min entryCount (max 1 (width / (maxLen + 2)))
+  min entryCount (max 1 (width / (maxLen + columnGap)))
 
 theorem columnCount_le_entries (entryCount maxLen width : Nat) :
     columnCount entryCount maxLen width ≤ entryCount := by
@@ -44,7 +46,7 @@ def formatColumns (names : List String) (width : Nat) : String := Id.run do
   if names.isEmpty then
     return ""
   let maxLen := names.foldl (fun m s => max m s.length) 0
-  let colWidth := maxLen + 2
+  let colWidth := maxLen + columnGap
   let entryCount := names.length
   let cols := columnCount entryCount maxLen width
   if cols <= 1 then
@@ -68,11 +70,12 @@ def formatColumns (names : List String) (width : Nat) : String := Id.run do
 def classifySuffix (style : LsIndicator) (mode : Nat) : String :=
   let special := style == .classify || style == .fileType
   match FileStat.typeBits mode with
-  | 0o100000 => if style = .classify ∧ mode &&& 0o111 ≠ 0 then "*" else ""
-  | 0o040000 => if style == .none then "" else "/"
-  | 0o120000 => if special then "@" else ""
-  | 0o010000 => if special then "|" else ""
-  | 0o140000 => if special then "=" else ""
+  | FileStat.regularType =>
+    if style = .classify ∧ mode &&& Lutils.Mode.executeMask ≠ 0 then "*" else ""
+  | FileStat.directoryType => if style == .none then "" else "/"
+  | FileStat.symlinkType => if special then "@" else ""
+  | FileStat.fifoType => if special then "|" else ""
+  | FileStat.socketType => if special then "=" else ""
   | _ => ""
 
 theorem classifySuffix_regular (style : LsIndicator) (mode : Nat)
@@ -102,10 +105,12 @@ def LsEntry.isDir (e : LsEntry) : Bool :=
 private def extensionKey (name : String) : String :=
   if name.contains '.' then "." ++ ((name.splitOn ".").getLast?.getD "") else ""
 
+private def nanosPerSecond : Int := 1_000_000_000
+
 private def sortKey (sortBy : LsSort) (entry : LsEntry) : Int :=
   match sortBy, entry.stat with
   | .size, some st => st.info.size
-  | .time, some st => st.info.modified * 1000000000 + st.modifiedNs
+  | .time, some st => st.info.modified * nanosPerSecond + st.modifiedNs
   | _, _ => 0
 
 /-- Compare the original bytes before adding indicators. A version tie, such as
@@ -162,9 +167,11 @@ def LsEntry.display (e : LsEntry) (opts : LsOpts) (tty : Bool) : String :=
 namespace Ls
 
 /-- Gregorian half-year cutoff used by GNU ls for recent timestamps. -/
+private def halfYearSeconds : Int := 15_778_476
+
 def stamp (t : LocalTime) (age : Int) : String :=
   let date := ((Calendar.monthName t.month).take 3).copy ++ " " ++ padLeft 2 ' ' (toString t.day)
-  if age >= 0 && age < 15778476 then
+  if age >= 0 && age < halfYearSeconds then
     date ++ " " ++ padLeft 2 '0' (toString t.hour) ++ ":" ++ padLeft 2 '0' (toString t.minute)
   else date ++ "  " ++ toString t.year
 

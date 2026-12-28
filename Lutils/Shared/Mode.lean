@@ -1,7 +1,21 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.PermissionBits
 /- Numeric and symbolic file permissions shared by chmod and install. -/
 
 namespace Lutils.Mode
+
+private def setIdMask : Nat := 0o6000
+private def stickyBit : Nat := 0o1000
+private def readMask : Nat := 0o444
+private def writeMask : Nat := 0o222
+
+-- Each symbolic class also controls its corresponding special bit.
+private def userScope : Nat := 0o4700
+private def groupScope : Nat := 0o2070
+private def otherScope : Nat := 0o1007
+
+private def bitsPerClass : Nat := 3
+private def classMask : Nat := 0o7
 
 inductive Op where
   | add | remove | assign
@@ -20,28 +34,29 @@ inductive Permissions where
 
 private def permissions (chars : List Char) : Except String Permissions := do
   match chars with
-  | ['u'] => return .copy 6
-  | ['g'] => return .copy 3
+  | ['u'] => return .copy (2 * bitsPerClass)
+  | ['g'] => return .copy bitsPerClass
   | ['o'] => return .copy 0
   | _ =>
     let mut bits := 0
     let mut conditional := false
     for c in chars do
       match c with
-      | 'r' => bits := bits ||| 0o444
-      | 'w' => bits := bits ||| 0o222
-      | 'x' => bits := bits ||| 0o111
+      | 'r' => bits := bits ||| readMask
+      | 'w' => bits := bits ||| writeMask
+      | 'x' => bits := bits ||| executeMask
       | 'X' => conditional := true
-      | 't' => bits := bits ||| 0o1000
-      | 's' => bits := bits ||| 0o6000
+      | 't' => bits := bits ||| stickyBit
+      | 's' => bits := bits ||| setIdMask
       | 'u' | 'g' | 'o' => throw "invalid permission copy"
       | _ => throw "invalid symbolic mode"
     return .literal bits conditional
 
 private def Permissions.bits (mode : Nat) (dir : Bool) : Permissions → Nat
-  | .copy shift => ((mode >>> shift) &&& 7) * 0o111
+  -- The execute mask has a 1 in each class, so multiplication repeats the rwx triplet.
+  | .copy shift => ((mode >>> shift) &&& classMask) * executeMask
   | .literal bits conditional =>
-    if conditional && (dir || mode &&& 0o111 != 0) then bits ||| 0o111 else bits
+    if conditional && (dir || mode &&& executeMask != 0) then bits ||| executeMask else bits
 
 structure Action where
   op : Op
@@ -51,18 +66,18 @@ structure Action where
 
 def Action.apply (a : Action) (mode mask : Nat) (dir : Bool) : Nat :=
   let requested := a.perms.bits mode dir
-  let scope := if a.useMask then a.scope &&& (0o7777 ^^^ mask) else a.scope
+  let scope := if a.useMask then a.scope &&& (permissionMask ^^^ mask) else a.scope
   let bits := requested &&& scope
   match a.op with
   | .add => mode ||| bits
-  | .remove => mode &&& (0o7777 ^^^ bits)
+  | .remove => mode &&& (permissionMask ^^^ bits)
   | .assign =>
-    let keep := if dir && requested &&& 0o6000 == 0 then 0o6000 else 0
-    (mode &&& ((0o7777 ^^^ a.scope) ||| keep)) ||| bits
+    let keep := if dir && requested &&& setIdMask == 0 then setIdMask else 0
+    (mode &&& ((permissionMask ^^^ a.scope) ||| keep)) ||| bits
 
 /-- A symbolic action cannot change a permission bit outside its class. -/
 theorem Action.outside_scope (a : Action) (mode mask : Nat) (dir : Bool) (i : Nat)
-    (valid : (0o7777 : Nat).testBit i = true) (outside : a.scope.testBit i = false) :
+    (valid : permissionMask.testBit i = true) (outside : a.scope.testBit i = false) :
     (a.apply mode mask dir).testBit i = mode.testBit i := by
   unfold Action.apply
   cases a.op <;> cases a.useMask <;> simp [valid, outside]
@@ -70,16 +85,16 @@ theorem Action.outside_scope (a : Action) (mode mask : Nat) (dir : Bool) (i : Na
 /-- Omitted classes respect the umask when adding permissions. -/
 theorem Action.masked_add (a : Action) (mode mask : Nat) (dir : Bool) (i : Nat)
     (add : a.op = .add) (omitted : a.useMask = true)
-    (valid : (0o7777 : Nat).testBit i = true) (blocked : mask.testBit i = true) :
+    (valid : permissionMask.testBit i = true) (blocked : mask.testBit i = true) :
     (a.apply mode mask dir).testBit i = mode.testBit i := by
   simp [Action.apply, add, omitted, valid, blocked]
 
 private def parseClause (acc : Array Action) (clause : String) : Except String (Array Action) := do
   let (who, rest) := clause.toList.span (fun c => "ugoa".contains c)
-  let mut scope := if who.isEmpty || who.contains 'a' then 0o7777 else 0
-  if who.contains 'u' then scope := scope ||| 0o4700
-  if who.contains 'g' then scope := scope ||| 0o2070
-  if who.contains 'o' then scope := scope ||| 0o1007
+  let mut scope := if who.isEmpty || who.contains 'a' then permissionMask else 0
+  if who.contains 'u' then scope := scope ||| userScope
+  if who.contains 'g' then scope := scope ||| groupScope
+  if who.contains 'o' then scope := scope ||| otherScope
   let first :: tail := rest | throw "expected mode action"
   let some op := op? first | throw "invalid mode action"
   let mut current := op
@@ -97,6 +112,9 @@ inductive Spec where
   | numeric (bits : Nat) (preserveIds : Bool)
   | symbolic (actions : Array Action)
 
+-- A fifth octal digit lets a numeric mode clear a directory's set-ID bits.
+private def maxDigitsPreservingIds : Nat := 4
+
 def parse (raw : String) : Except String Spec := do
   if raw.isEmpty then throw "empty mode"
   if raw.toList.all Char.isDigit then
@@ -104,18 +122,18 @@ def parse (raw : String) : Except String Spec := do
     for digit in raw.toList do
       if digit > '7' then throw "invalid octal mode"
       bits := bits * 8 + (digit.toNat - '0'.toNat)
-      if bits > 0o7777 then throw "mode out of range"
-    return .numeric bits (raw.length <= 4)
+      if bits > permissionMask then throw "mode out of range"
+    return .numeric bits (raw.length <= maxDigitsPreservingIds)
   return .symbolic (← (raw.splitOn ",").foldlM parseClause #[])
 
 def Spec.apply (spec : Spec) (old mask : Nat) (dir : Bool) : Nat :=
   match spec with
-  | .numeric bits preserveIds => if dir && preserveIds then bits ||| (old &&& 0o6000) else bits
+  | .numeric bits preserveIds => if dir && preserveIds then bits ||| (old &&& setIdMask) else bits
   | .symbolic actions => actions.foldl (fun mode a => a.apply mode mask dir) old
 
 /-- A sequence of symbolic actions preserves every bit outside all its scopes. -/
 theorem Spec.outside_scope (actions : Array Action) (old mask : Nat) (dir : Bool) (i : Nat)
-    (valid : (0o7777 : Nat).testBit i = true) (outside : ∀ a ∈ actions, a.scope.testBit i = false) :
+    (valid : permissionMask.testBit i = true) (outside : ∀ a ∈ actions, a.scope.testBit i = false) :
     ((Spec.symbolic actions).apply old mask dir).testBit i = old.testBit i := by
   rw [Spec.apply, ← Array.foldl_toList]
   have h : ∀ a ∈ actions.toList, a.scope.testBit i = false := by simpa using outside

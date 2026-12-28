@@ -10,6 +10,8 @@ inductive Part where
   | permissions (alternate zero : Bool) (width : Nat)
   deriving BEq
 
+private def maxFieldWidth : Nat := 1024
+
 /-- Parse once for all operands. Only a real %N requests a link target. -/
 def parseFormat (fmt : String) : Except String (Array Part) := do
   let mut parts : Array Part := #[]
@@ -28,7 +30,7 @@ def parseFormat (fmt : String) : Except String (Array Part) := do
     if c.isDigit then
       if width == 0 && c == '0' then zero := true
       width := width * 10 + (c.toNat - '0'.toNat)
-      if width > 1024 then throw "field width out of range"
+      if width > maxFieldWidth then throw "field width out of range"
       continue
     if !text.isEmpty then
       parts := parts.push (.literal text)
@@ -76,24 +78,26 @@ theorem octal_width (bits width : Nat) (alternate zero : Bool) :
 #guard octal 0o4755 false true 3 == "4755"
 
 private def fileType (st : FileStat) : String :=
-  match FileStat.kind st.mode with
-  | 'd' => "directory"
-  | 'l' => "symbolic link"
-  | 'c' => "character special file"
-  | 'b' => "block special file"
-  | 'p' => "fifo"
-  | 's' => "socket"
-  | _ =>
-    if FileStat.typeBits st.mode != 0o100000 then "special file"
-    else if st.size == 0 then "regular empty file" else "regular file"
+  match FileStat.typeBits st.mode with
+  | FileStat.directoryType => "directory"
+  | FileStat.symlinkType => "symbolic link"
+  | FileStat.charDeviceType => "character special file"
+  | FileStat.blockDeviceType => "block special file"
+  | FileStat.fifoType => "fifo"
+  | FileStat.socketType => "socket"
+  | FileStat.regularType => if st.size == 0 then "regular empty file" else "regular file"
+  | _ => "special file"
 
 private def hex (value : Nat) : String := (String.ofList (Nat.toDigits 16 value)).toLower
+
+private def asciiDelete : Char := '\x7f'
+private def lastC1Control : Char := '\x9f'
 
 /-- The default shell-escape style leaves ordinary pathnames bare. -/
 private def quotePath (path : String) (unicode : Bool) : String :=
   let special := path.isEmpty || path.startsWith "#" || path.startsWith "~" ||
     path == "{" || path == "}" || path.toList.any fun c =>
-      c.toNat <= 32 || (c.toNat >= 127 && (!unicode || c.toNat < 160)) ||
+      c <= ' ' || (c >= asciiDelete && (!unicode || c <= lastC1Control)) ||
         "!\"$&'()*;<=>?[\\^`|".contains c
   if special then shellQuotePath path unicode else path
 
@@ -118,7 +122,7 @@ def render (parts : Array Part) (name : String) (snapshot : FileStat.Snapshot)
       | .field c => match c with
         | 'A' => pure (Find.modeText st.mode)
         | 'b' => pure (toString st.blocks)
-        | 'B' => pure "512"
+        | 'B' => pure (toString FileStat.bytesPerBlock)
         | 'd' => pure (toString st.device)
         | 'D' => pure (hex st.device)
         | 'f' => pure (hex st.mode)

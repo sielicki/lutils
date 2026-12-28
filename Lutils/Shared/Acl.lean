@@ -96,9 +96,13 @@ def displayEntries (path : String) (isDefault numeric : Bool)
 def text (path : String) (short isDefault : Bool) : IO String :=
   render short <$> displayEntries path isDefault false
 
+private def setuidBit : Nat := 11
+private def setgidBit : Nat := 10
+private def stickyBit : Nat := 9
+
 private def flags (mode : Nat) : String :=
-  String.ofList [if mode.testBit 11 then 's' else '-', if mode.testBit 10 then 's' else '-',
-    if mode.testBit 9 then 't' else '-']
+  String.ofList [if mode.testBit setuidBit then 's' else '-',
+    if mode.testBit setgidBit then 's' else '-', if mode.testBit stickyBit then 't' else '-']
 
 #guard flags 0o4755 == "s--"
 #guard flags 0o3777 == "-st"

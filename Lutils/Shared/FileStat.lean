@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.PermissionBits
 namespace Lutils
 
 /-- Common metadata from stat, lstat or fstat.
@@ -30,18 +31,32 @@ structure FileStat.Snapshot where
 def FileStat.read (path : String) (follow : Bool) : IO FileStat :=
   FileStat.Snapshot.info <$> FileStat.snapshot path follow
 
-def FileStat.permissions (st : FileStat) : Nat := st.mode &&& 0o7777
+/-- The unit of st_blocks, also reported by stat %B. -/
+def FileStat.bytesPerBlock : Nat := 512
 
-def FileStat.typeBits (mode : Nat) : Nat := mode &&& 0o170000
+def FileStat.typeMask : Nat := 0o170000
+
+-- File type codes in the st_mode field, masked by S_IFMT.
+@[match_pattern] def FileStat.fifoType : Nat := 0o010000
+@[match_pattern] def FileStat.charDeviceType : Nat := 0o020000
+@[match_pattern] def FileStat.directoryType : Nat := 0o040000
+@[match_pattern] def FileStat.blockDeviceType : Nat := 0o060000
+@[match_pattern] def FileStat.regularType : Nat := 0o100000
+@[match_pattern] def FileStat.symlinkType : Nat := 0o120000
+@[match_pattern] def FileStat.socketType : Nat := 0o140000
+
+def FileStat.permissions (st : FileStat) : Nat := st.mode &&& Mode.permissionMask
+
+def FileStat.typeBits (mode : Nat) : Nat := mode &&& FileStat.typeMask
 
 def FileStat.kind (mode : Nat) : Char :=
   match FileStat.typeBits mode with
-  | 0o040000 => 'd'
-  | 0o120000 => 'l'
-  | 0o010000 => 'p'
-  | 0o020000 => 'c'
-  | 0o060000 => 'b'
-  | 0o140000 => 's'
+  | FileStat.directoryType => 'd'
+  | FileStat.symlinkType => 'l'
+  | FileStat.fifoType => 'p'
+  | FileStat.charDeviceType => 'c'
+  | FileStat.blockDeviceType => 'b'
+  | FileStat.socketType => 's'
   | _ => '-'
 
 end Lutils

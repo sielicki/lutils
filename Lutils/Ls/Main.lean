@@ -120,9 +120,11 @@ private partial def listDir (prog : String) (opts : LsOpts) (tty : Bool) (width 
     reportFileError prog path.toString e
     return exitFail
 
+private def defaultTerminalWidth : Nat := 80
+
 private def listPaths (prog : String) (opts : LsOpts) (tty : Bool) : IO UInt32 := do
   let files := if opts.files.isEmpty then ["."] else opts.files
-  let width := ((← IO.getEnv "COLUMNS").bind String.toNat?).getD 80
+  let width := ((← IO.getEnv "COLUMNS").bind String.toNat?).getD defaultTerminalWidth
   let paths := files.map fun name => (name, System.FilePath.mk name)
   let (entries, code) ← collect prog opts true paths
   let (dirs, others) := entries.partition fun e => !opts.directory && e.isDir

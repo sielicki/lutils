@@ -39,15 +39,16 @@ def runStat : Applet := fun prog args => do
       followLinks := true
     else if parseOptions && (arg.startsWith "--printf=" || arg.startsWith "--format=") then
       printfMode := arg.startsWith "--printf="
-      fmt := (arg.drop 9).copy
+      fmt := (arg.drop (if printfMode then "--printf=" else "--format=").length).copy
     else if parseOptions && ["-c", "-Lc", "--format", "--printf"].contains arg then
       printfMode := arg == "--printf"
       if arg == "-Lc" then followLinks := true
       needFormat := true
     else if parseOptions && (arg.startsWith "-c" || arg.startsWith "-Lc") then
       printfMode := false
-      if arg.startsWith "-Lc" then followLinks := true
-      fmt := (arg.drop (if arg.startsWith "-Lc" then 3 else 2)).copy
+      let dereference := arg.startsWith "-Lc"
+      if dereference then followLinks := true
+      fmt := (arg.drop (if dereference then "-Lc" else "-c").length).copy
     else if parseOptions && arg.startsWith "-" then
       reportError prog s!"unsupported option '{arg}'"
       return exitFail
@@ -69,7 +70,7 @@ def runStat : Applet := fun prog args => do
       let snapshot ← FileStat.snapshot file followLinks
       let parts ← IO.ofExcept parsed
       let mut target := none
-      if quoted && FileStat.kind snapshot.info.mode == 'l' then
+      if quoted && FileStat.typeBits snapshot.info.mode == FileStat.symlinkType then
         let some link := String.fromUTF8? (← Filesystem.readLinkBytes file)
           | throw (IO.userError "expected UTF-8 link target")
         target := some link
