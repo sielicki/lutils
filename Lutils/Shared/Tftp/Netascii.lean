@@ -3,9 +3,15 @@ import Lutils.Shared.Tftp.Wire
 
 namespace Lutils.Tftp
 
+private def lineFeed : UInt8 := '\n'.toNat.toUInt8
+private def carriageReturn : UInt8 := '\r'.toNat.toUInt8
+private def nul : UInt8 := 0
+
 /-- Unix text uses LF for a newline. A bare carriage return needs a NUL. -/
 def netByte (b : UInt8) : List UInt8 :=
-  if b = 10 then [13, 10] else if b = 13 then [13, 0] else [b]
+  if b = lineFeed then [carriageReturn, lineFeed]
+  else if b = carriageReturn then [carriageReturn, nul]
+  else [b]
 
 /-- A pending CR can cross a DATA boundary. The accumulator is reversed
 so long packets take linear time and constant call stack. -/
@@ -14,10 +20,10 @@ def localBytes (pending : Bool) (acc : List UInt8) :
   | [] => some (pending, acc)
   | b :: rest =>
     if pending then
-      if b = 10 then localBytes false (10 :: acc) rest
-      else if b = 0 then localBytes false (13 :: acc) rest
+      if b = lineFeed then localBytes false (lineFeed :: acc) rest
+      else if b = nul then localBytes false (carriageReturn :: acc) rest
       else none
-    else if b = 13 then localBytes true acc rest
+    else if b = carriageReturn then localBytes true acc rest
     else localBytes false (b :: acc) rest
 
 theorem netascii_roundtrip (xs acc : List UInt8) :
@@ -25,12 +31,12 @@ theorem netascii_roundtrip (xs acc : List UInt8) :
   induction xs generalizing acc with
   | nil => rfl
   | cons b rest ih =>
-    by_cases lf : b = 10
+    by_cases lf : b = lineFeed
     · subst b
       simp [List.flatMap_cons, netByte, localBytes, ih]
-    by_cases cr : b = 13
+    by_cases cr : b = carriageReturn
     · subst b
-      simp [List.flatMap_cons, netByte, localBytes, ih]
+      simp [List.flatMap_cons, netByte, localBytes, ih, lf, show nul ≠ lineFeed by decide]
     simp [List.flatMap_cons, netByte, localBytes, lf, cr, ih]
 
 /-- Decoding a concatenation has the same result as carrying the CR

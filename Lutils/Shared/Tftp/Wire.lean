@@ -3,8 +3,15 @@
 The option layer decides which extensions to accept. -/
 namespace Lutils.Tftp
 
-abbrev Word := Fin 65536
+abbrev Word := Fin UInt16.size
 abbrev Fields := List (String × String)
+
+/-- RFC 2347 limits the whole request, including its two-byte opcode. -/
+def maxRequestBytes : Nat := 512
+private def opcodeBytes : Nat := 2
+
+/-- RFC 2348 limits the DATA payload, excluding the opcode and block number. -/
+def maxBlockBytes : Nat := 65464
 
 inductive Direction where
   | read
@@ -64,11 +71,11 @@ def Fault.message : Fault → String
 
 def Fault.packet (f : Fault) : Packet := .error f.code f.message
 
-def high (w : Word) : UInt8 := UInt8.ofNat (w.val / 256)
+def high (w : Word) : UInt8 := UInt8.ofNat (w.val / UInt8.size)
 def low (w : Word) : UInt8 := UInt8.ofNat w.val
 
 def word (hi lo : UInt8) : Word :=
-  ⟨hi.toNat * 256 + lo.toNat, by
+  ⟨hi.toNat * UInt8.size + lo.toNat, by
     have := UInt8.toNat_lt hi
     have := UInt8.toNat_lt lo
     omega⟩
@@ -83,7 +90,7 @@ theorem fault_code_injective (x y : Fault) : x.code = y.code ↔ x = y := by
   cases x <;> cases y <;> decide
 
 def validField (s : String) : Bool :=
-  !s.isEmpty && s.toList.all fun c => 32 ≤ c.toNat && c.toNat < 127
+  !s.isEmpty && s.toList.all fun c => ' ' ≤ c && c ≤ '~'
 
 private def field (s : String) : List UInt8 := s.toUTF8.data.toList ++ [0]
 
@@ -101,7 +108,8 @@ def Packet.encodeList : Packet → List UInt8
 def Packet.encode (p : Packet) : ByteArray := ⟨p.encodeList.toArray⟩
 
 private def fields (bytes : List UInt8) : Except Fault (List String) := do
-  unless bytes.length ≤ 510 do throw .illegal
+  -- Apply the same field budget to requests, OACK and ERROR text.
+  unless bytes.length ≤ maxRequestBytes - opcodeBytes do throw .illegal
   let some text := String.fromUTF8? ⟨bytes.toArray⟩ | throw .illegal
   let "" :: rev := (text.splitOn "\x00").reverse | throw .illegal
   return rev.reverse
@@ -132,7 +140,7 @@ def decodeList : List UInt8 → Except Fault Packet
   | 0 :: 1 :: xs => request .read xs
   | 0 :: 2 :: xs => request .write xs
   | 0 :: 3 :: a :: b :: xs =>
-    if xs.length ≤ 65464 then .ok (.data (word a b) ⟨xs.toArray⟩) else .error .illegal
+    if xs.length ≤ maxBlockBytes then .ok (.data (word a b) ⟨xs.toArray⟩) else .error .illegal
   | [0, 4, a, b] => .ok (.ack (word a b))
   | 0 :: 5 :: a :: b :: xs => do
     let [msg] ← fields xs | throw .illegal
@@ -151,12 +159,19 @@ theorem decode_encode_ack (n : Word) : decode (Packet.ack n).encode = .ok (.ack 
 
 theorem decode_encode_data (n : Word) (bytes : ByteArray) (h : bytes.size ≤ 65464) :
     decode (Packet.data n bytes).encode = .ok (.data n bytes) := by
-  simp [decode, Packet.encode, Packet.encodeList, decodeList, word_roundtrip, h]
+  simp [decode, Packet.encode, Packet.encodeList, decodeList, word_roundtrip, maxBlockBytes, h]
 
 theorem ack_exact_length (n : Word) (extra : UInt8) (more : List UInt8) :
     decodeList ((Packet.ack n).encodeList ++ extra :: more) = .error .illegal := by
   simp [Packet.encodeList, decodeList]
 
+#guard validField " ~" && !validField "\x1f" && !validField "\x7f"
+-- The opcode, "octet" and two NULs add nine bytes to the filename.
+#guard
+  let requestFits := fun n =>
+    let name := String.ofList (List.replicate n 'x')
+    (decode (Packet.request ⟨.read, name, .octet, []⟩).encode).toOption.isSome
+  requestFits 503 && !requestFits 504
 #guard (Packet.ack 0x1234).encode == ByteArray.mk #[0, 4, 18, 52]
 #guard (decodeList [0, 4, 0]).toOption.isNone
 #guard (decodeList [0, 9]).toOption.isNone
