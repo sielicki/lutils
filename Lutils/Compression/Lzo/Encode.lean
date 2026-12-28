@@ -96,6 +96,7 @@ theorem findMatch_sound (src : ByteArray) (i j : Nat) (ref : Match)
   unfold findMatch at h
   split at h
   next near =>
+    dsimp only at h
     split at h
     next long =>
       cases h
