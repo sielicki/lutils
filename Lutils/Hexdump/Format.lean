@@ -10,9 +10,12 @@ structure Display where
   row : Nat → ByteArray → String
   endWidth : Nat := 0
 
+private def canonicalOffsetWidth : Nat := 8
+private def decimalWordWidth : Nat := 5
+
 def builtin (style : Dump.Style) (layout : Dump.Layout := .hexdump) : Display :=
-  let width := if style == .canonical then 8 else 7
-  { size := 16
+  let width := if style == .canonical then canonicalOffsetWidth else Dump.defaultOffsetWidth
+  { size := Dump.bytesPerRow
     row := fun atByte data =>
       Dump.offset (.hex width) atByte ++ Dump.formatRow style layout data ++ "\n"
     endWidth := width }
@@ -34,13 +37,15 @@ private structure Field where
   before : String := ""
   after : String := ""
 
+private def bitsPerByte : Nat := 8
+
 /-- Partial words are zero-extended. A wholly absent word is space-filled
 by the caller instead. -/
 private def word (data : ByteArray) (start count : Nat) : Nat := Id.run do
   let mut value := 0
   for i in [:count] do
     if h : start + i < data.size then
-      value := value + (data[start + i].toNat <<< (8 * i))
+      value := value + (data[start + i].toNat <<< (bitsPerByte * i))
   return value
 
 private def Field.cell (f : Field) (atByte : Nat) (data : ByteArray) (i : Nat) : String := Id.run do
@@ -52,9 +57,9 @@ private def Field.cell (f : Field) (atByte : Nat) (data : ByteArray) (i : Nat) :
     | .unsigned base => Dump.digits base 0 n
     | .upperHex => (Dump.digits .hex 0 n).toUpper
     | .signed =>
-      let modulus := 256 ^ f.bytes
+      let modulus := UInt8.size ^ f.bytes
       if 2 * n < modulus then toString n else "-" ++ toString (modulus - n)
-    | .printable => if 32 ≤ n && n < 127 then String.singleton (Char.ofNat n) else "."
+    | .printable => String.singleton (Dump.printableChar n)
   if f.zero && raw.startsWith "-" then
     return "-" ++ padLeft (f.width - 1) '0' (raw.drop 1).copy
   return padLeft f.width (if f.zero then '0' else ' ') raw
@@ -73,11 +78,13 @@ private def render (fields : List Field) (atByte : Nat) (data : ByteArray) : Str
   return text
 
 def decimal : Display :=
-  let field : Field := { conversion := .unsigned .decimal, reps := 8, bytes := 2,
-                         width := 5, zero := true, before := "   " }
-  { size := 16
-    row := fun atByte data => Dump.offset (.hex 7) atByte ++ render [field] atByte data ++ "\n"
-    endWidth := 7 }
+  let field : Field :=
+    { conversion := .unsigned .decimal, reps := Dump.bytesPerRow / Dump.bytesPerWord
+      bytes := Dump.bytesPerWord, width := decimalWordWidth, zero := true, before := "   " }
+  { size := Dump.bytesPerRow
+    row := fun atByte data =>
+      Dump.offset (.hex Dump.defaultOffsetWidth) atByte ++ render [field] atByte data ++ "\n"
+    endWidth := Dump.defaultOffsetWidth }
 
 private def escapes (text : String) : String := Id.run do
   let mut escaped := false
@@ -93,11 +100,17 @@ private def escapes (text : String) : String := Id.run do
     else result := result.push c
   return result
 
+private def defaultIntegerBytes : Nat := 4
+private def maxFormatCount : Nat := 1024 * 1024
+private def maxRowBytes : Nat := 1024 * 1024
+-- Reserve room for unpadded values, including 22-digit octal integers.
+private def minFieldBudgetBytes : Nat := 24
+
 private def count (s : String) (fallback : Nat) : Except String Nat := do
   let text := s.trimAscii.copy
   if text.isEmpty then return fallback
   let n ← TextApplet.parseNatural text
-  if n == 0 || n > 1048576 then throw "format count out of range"
+  if n == 0 || n > maxFormatCount then throw "format count out of range"
   return n
 
 private def field (header body : String) : Except String Field := do
@@ -113,11 +126,11 @@ private def field (header body : String) : Except String Field := do
   let (digits, rest) := spec.toList.span Char.isDigit
   let width ← count (String.ofList digits) 0
   let parsed : Conversion × Nat × List Char ← match rest with
-    | 'x' :: cs => pure (.unsigned .hex, 4, cs)
-    | 'X' :: cs => pure (.upperHex, 4, cs)
-    | 'u' :: cs => pure (.unsigned .decimal, 4, cs)
-    | 'o' :: cs => pure (.unsigned .octal, 4, cs)
-    | 'd' :: cs | 'i' :: cs => pure (.signed, 4, cs)
+    | 'x' :: cs => pure (.unsigned .hex, defaultIntegerBytes, cs)
+    | 'X' :: cs => pure (.upperHex, defaultIntegerBytes, cs)
+    | 'u' :: cs => pure (.unsigned .decimal, defaultIntegerBytes, cs)
+    | 'o' :: cs => pure (.unsigned .octal, defaultIntegerBytes, cs)
+    | 'd' :: cs | 'i' :: cs => pure (.signed, defaultIntegerBytes, cs)
     | '_' :: 'p' :: cs => pure (.printable, 1, cs)
     | '_' :: 'a' :: 'x' :: cs => pure (.offset .hex, 0, cs)
     | '_' :: 'a' :: 'd' :: cs => pure (.offset .decimal, 0, cs)
@@ -125,7 +138,7 @@ private def field (header body : String) : Except String Field := do
     | _ => throw "unsupported hexdump conversion"
   let (conversion, defaultSize, tail) := parsed
   let size := if bytes == 0 then defaultSize else bytes
-  if defaultSize == 4 then
+  if defaultSize == defaultIntegerBytes then
     unless [1, 2, 4, 8].contains size do throw "invalid integer byte count"
   else if size != defaultSize then throw "invalid byte count"
   return { conversion, reps, bytes := size, width, zero := digits.head? == some '0',
@@ -144,8 +157,8 @@ def custom (format : String) : Except String Display := do
   if size == 0 then throw "format consumes no bytes"
   -- Bound expansion across all units before allocating any padding.
   let budget : Nat := fields.foldl (fun n f =>
-    n + f.reps * (f.before.utf8ByteSize + max 24 f.width + f.after.utf8ByteSize)) 0
-  if budget > 1048576 then throw "format row too wide"
+    n + f.reps * (f.before.utf8ByteSize + max minFieldBudgetBytes f.width + f.after.utf8ByteSize)) 0
+  if budget > maxRowBytes then throw "format row too wide"
   return { size, row := render fields }
 
 #guard (custom "1/1 \"%02x\"").toOption.any fun d => d.size == 1 && d.row 0 "a".toUTF8 == "61"

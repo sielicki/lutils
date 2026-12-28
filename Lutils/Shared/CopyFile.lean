@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Common
 import Lutils.Shared.Descriptor
 import Lutils.Shared.FileStat
 import Lutils.Shared.PipeReader
@@ -65,7 +66,8 @@ def openDirectory (path : String) (follow : Bool := false) : IO UInt32 :=
 @[extern "lu_cp_clone"] opaque tryClone (input output : UInt32) : IO Bool
 @[extern "lu_cp_mode"] opaque setMode (fd mode : UInt32) : IO Unit
 
-def readChunk (fd : UInt32) : IO ByteArray := Descriptor.readOnce fd 65536
+def readChunk (fd : UInt32) : IO ByteArray :=
+  Descriptor.readOnce fd ByteChunkSize.sixtyFourKiB.value.toUInt32
 
 /-- Only symbolic links use a pathname. Both operations leave the referent untouched. -/
 abbrev Target := UInt32 ⊕ String

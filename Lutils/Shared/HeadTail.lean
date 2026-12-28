@@ -275,7 +275,7 @@ private def streamHead (input : IO.FS.Stream) (regular : Bool) (count : Nat)
     (delimiter : Option UInt8) : IO Unit := do
   let output ← IO.getStdout
   let mut remaining := count
-  let chunkSize := 64 * 1024
+  let chunkSize := ByteChunkSize.sixtyFourKiB.value.toNat
   while remaining > 0 do
     let size := if regular && delimiter.isSome then chunkSize else min chunkSize remaining
     let data ← input.read size.toUSize

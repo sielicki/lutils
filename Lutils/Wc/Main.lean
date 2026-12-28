@@ -4,6 +4,7 @@ import Lutils.Shared.Common
 import Lutils.Shared.DelimitedReader
 import Lutils.Shared.Locale
 import Lutils.Shared.PathQuote
+import Lutils.Shared.TabStops
 import Lutils.Wc.ZeroWidth
 
 namespace Lutils
@@ -49,9 +50,17 @@ def wcShortColumn? : Char → Option WcColumn
   | 'L' => some .maxLine
   | _ => none
 
+private def wcTab : UInt8 := 9
+private def wcLineFeed : UInt8 := 10
+private def wcFormFeed : UInt8 := 12
+private def wcCarriageReturn : UInt8 := 13
+private def wcSpaceByte : UInt8 := 32
+private def wcDelete : UInt8 := 0x7f
+private def wcNoBreakSpace : UInt8 := 0xa0
+
 /-- Count newlines directly over bytes, without building a list or decoding text. -/
 private def wcNewlineStep (count : Nat) (byte : UInt8) : Nat :=
-  if byte == 10 then count + 1 else count
+  if byte == wcLineFeed then count + 1 else count
 
 def wcNewlineCount (data : ByteArray) : Nat :=
   data.data.foldl wcNewlineStep 0
@@ -63,8 +72,8 @@ private theorem wcCountFold (bytes : List UInt8) (start : Nat) :
   | nil => simp
   | cons byte rest ih =>
       by_cases h : byte = 10
-      · simp [wcNewlineStep, h, ih]; omega
-      · simp [wcNewlineStep, h, ih]
+      · simp [wcNewlineStep, wcLineFeed, h, ih]; omega
+      · simp [wcNewlineStep, wcLineFeed, h, ih]
 
 /-- The allocation-free fold counts exactly the newlines in the backing array. -/
 theorem wcNewlineCount_eq_count (data : ByteArray) :
@@ -119,13 +128,15 @@ structure WcScanState where
 
 /-- GNU's extra word separators are disabled when POSIXLY_CORRECT is set. -/
 @[inline] private def wcSpace (byte : UInt8) (gnuSpaces : Bool) : Bool :=
-  byte == 32 || (gnuSpaces && byte == 160) || (byte >= 9 && byte <= 13)
+  byte == wcSpaceByte || (gnuSpaces && byte == wcNoBreakSpace) ||
+    (byte >= wcTab && byte <= wcCarriageReturn)
 
 theorem wcSpace_exact (byte : UInt8) (gnuSpaces : Bool := true) :
     wcSpace byte gnuSpaces = (byte == 32 || (gnuSpaces && byte == 160) ||
       byte == 9 || byte == 10 || byte == 11 || byte == 12 || byte == 13) := by
   apply Bool.eq_iff_iff.mpr
-  simp only [wcSpace, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+  simp only [wcSpace, wcSpaceByte, wcNoBreakSpace, wcTab, wcCarriageReturn,
+    Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
     beq_iff_eq, ge_iff_le, UInt8.le_iff_toNat_le, ← UInt8.toNat_inj, UInt8.toNat_ofNat]
   cases gnuSpaces <;> simp <;> constructor <;> intro h <;> omega
 
@@ -139,7 +150,7 @@ def wcScanChunk (mode : WcScanMode) (state : WcScanState)
   | .bytes => pure ()
   | .lines =>
     for byte in input do
-      if byte == 10 then lines := lines + 1
+      if byte == wcLineFeed then lines := lines + 1
   | .words =>
     for byte in input do
       if wcSpace byte gnuSpaces then inWord := false
@@ -148,7 +159,7 @@ def wcScanChunk (mode : WcScanMode) (state : WcScanState)
         inWord := true
   | .linesAndWords =>
     for byte in input do
-      if byte == 10 then lines := lines + 1
+      if byte == wcLineFeed then lines := lines + 1
       if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
@@ -185,39 +196,67 @@ structure WcUtf8Decoder where
   value : Nat := 0
   minimum : Nat := 0
 
-private def WcUtf8Decoder.start (byte : UInt8) : WcUtf8Decoder × Option Nat :=
+private def wcAsciiLimit : Nat := 0x80
+private def wcContinuationLimit : Nat := 0xc0
+
+namespace WcUtf8Decoder
+
+-- C0 and C1 would encode overlong sequences. F5 and above exceed U+10FFFF.
+private def firstTwoByteLead : Nat := 0xc2
+private def firstThreeByteLead : Nat := 0xe0
+private def firstFourByteLead : Nat := 0xf0
+private def lastFourByteLead : Nat := 0xf4
+
+-- A lead contributes five, four or three payload bits. Each continuation adds six.
+private def twoByteLeadModulus : Nat := 32
+private def threeByteLeadModulus : Nat := 16
+private def fourByteLeadModulus : Nat := 8
+private def continuationRadix : Nat := 64
+
+private def minThreeByteScalar : Nat := 0x800
+private def minFourByteScalar : Nat := 0x10000
+private def firstSurrogate : Nat := 0xd800
+private def lastSurrogate : Nat := 0xdfff
+private def maxScalar : Nat := 0x10ffff
+
+private def start (byte : UInt8) : WcUtf8Decoder × Option Nat :=
   let b := byte.toNat
-  if b < 128 then ({}, some b)
-  else if b >= 194 && b <= 223 then ({ remaining := 1, value := b % 32, minimum := 128 }, none)
-  else if b >= 224 && b <= 239 then ({ remaining := 2, value := b % 16, minimum := 2048 }, none)
-  else if b >= 240 && b <= 244 then ({ remaining := 3, value := b % 8, minimum := 65536 }, none)
+  if b < wcAsciiLimit then ({}, some b)
+  else if b >= firstTwoByteLead && b < firstThreeByteLead then
+    ({ remaining := 1, value := b % twoByteLeadModulus, minimum := wcAsciiLimit }, none)
+  else if b >= firstThreeByteLead && b < firstFourByteLead then
+    ({ remaining := 2, value := b % threeByteLeadModulus, minimum := minThreeByteScalar }, none)
+  else if b >= firstFourByteLead && b <= lastFourByteLead then
+    ({ remaining := 3, value := b % fourByteLeadModulus, minimum := minFourByteScalar }, none)
   else ({}, none)
 
 /-- A malformed sequence is discarded; its first non-continuation byte is
 processed as the start of the next sequence. -/
-private def WcUtf8Decoder.feed (decoder : WcUtf8Decoder) (byte : UInt8) :
+private def feed (decoder : WcUtf8Decoder) (byte : UInt8) :
     WcUtf8Decoder × Option Nat :=
-  if decoder.remaining == 0 then WcUtf8Decoder.start byte
-  else if byte.toNat < 128 || byte.toNat >= 192 then WcUtf8Decoder.start byte
+  if decoder.remaining == 0 then start byte
+  else if byte.toNat < wcAsciiLimit || byte.toNat >= wcContinuationLimit then start byte
   else
-    let value := decoder.value * 64 + byte.toNat % 64
+    let value := decoder.value * continuationRadix + byte.toNat % continuationRadix
     if decoder.remaining > 1 then
       ({ decoder with remaining := decoder.remaining - 1, value := value }, none)
-    else if value >= decoder.minimum && value <= 0x10ffff &&
-        !(value >= 0xd800 && value <= 0xdfff) then
+    else if value >= decoder.minimum && value <= maxScalar &&
+        !(value >= firstSurrogate && value <= lastSurrogate) then
       ({}, some value)
     else ({}, none)
 
+end WcUtf8Decoder
+
 private theorem wcUtf8Ascii (byte : UInt8) (h : byte.toNat < 128) :
     (WcUtf8Decoder.start byte).2 = some byte.toNat := by
-  simp [WcUtf8Decoder.start, h]
+  simp [WcUtf8Decoder.start, wcAsciiLimit, h]
 
 /-- UTF-8 locale whitespace plus GNU's optional nonbreaking separators. -/
 @[inline] private def wcUnicodeSpace (c : Nat) (gnuSpaces : Bool) : Bool :=
-  c == 32 || (c >= 9 && c <= 13) || c == 0x1680 ||
+  c == wcSpaceByte.toNat || (c >= wcTab.toNat && c <= wcCarriageReturn.toNat) || c == 0x1680 ||
   (c >= 0x2000 && c <= 0x200a && c != 0x2007) ||
   c == 0x2028 || c == 0x2029 || c == 0x205f || c == 0x3000 ||
-  (gnuSpaces && (c == 0xa0 || c == 0x2007 || c == 0x202f || c == 0x2060))
+  (gnuSpaces && (c == wcNoBreakSpace.toNat || c == 0x2007 || c == 0x202f || c == 0x2060))
 
 /-- Classifying a single byte as its own code point agrees with the Unicode
 classifier over the entire byte range, including optional GNU nonbreaking space. -/
@@ -225,7 +264,8 @@ theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
     wcSpace byte gnuSpaces = wcUnicodeSpace byte.toNat gnuSpaces := by
   have bound := UInt8.toNat_lt byte
   apply Bool.eq_iff_iff.mpr
-  simp only [wcSpace, wcUnicodeSpace, Bool.or_eq_true, Bool.and_eq_true,
+  simp only [wcSpace, wcUnicodeSpace, wcSpaceByte, wcNoBreakSpace, wcTab, wcCarriageReturn,
+    Bool.or_eq_true, Bool.and_eq_true,
     decide_eq_true_eq, beq_iff_eq, bne_iff_ne, ge_iff_le, UInt8.le_iff_toNat_le,
     ← UInt8.toNat_inj, UInt8.toNat_ofNat]
   cases gnuSpaces <;> simp <;> constructor <;> intro h <;> omega
@@ -236,8 +276,8 @@ theorem wcSpace_unicode (byte : UInt8) (gnuSpaces : Bool) :
 
 /-- Terminal cell width for printable Unicode scalar values. -/
 private def wcUnicodeWidth (c : Nat) : Nat :=
-  if c < 32 || (c >= 0x7f && c < 0xa0) then 0
-  else if c < 0x7f then 1
+  if c < wcSpaceByte.toNat || (c >= wcDelete.toNat && c < wcNoBreakSpace.toNat) then 0
+  else if c < wcDelete.toNat then 1
   else if wcZeroCellCategory c then 0
   else if c >= 0x1100 && (
       c <= 0x115f || c == 0x2329 || c == 0x232a ||
@@ -283,7 +323,7 @@ structure WcUnicodeWordState where
 
 def wcUnicodeWordChunk (mode : WcScanMode) (state : WcUnicodeWordState)
     (input : ByteArray) (gnuSpaces : Bool := true) : WcUnicodeWordState := Id.run do
-  if input.data.all (fun byte => byte.toNat < 128) then
+  if input.data.all (fun byte => byte.toNat < wcAsciiLimit) then
     let pendingWord := state.decoder.remaining > 0 && !state.inWord
     let scanned := wcScanChunk mode
       { lines := state.lines, words := state.words + if pendingWord then 1 else 0,
@@ -295,19 +335,19 @@ def wcUnicodeWordChunk (mode : WcScanMode) (state : WcUnicodeWordState)
   let mut inWord := state.inWord
   let mut decoder := state.decoder
   for byte in input do
-    if byte.toNat < 128 then
+    if byte.toNat < wcAsciiLimit then
       if decoder.remaining > 0 then
         if !inWord then
           words := words + 1
           inWord := true
         decoder := {}
-      if byte == 10 then lines := lines + 1
+      if byte == wcLineFeed then lines := lines + 1
       if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
         inWord := true
     else
-      if decoder.remaining > 0 && byte.toNat >= 192 && !inWord then
+      if decoder.remaining > 0 && byte.toNat >= wcContinuationLimit && !inWord then
         words := words + 1
         inWord := true
       let (next, scalar) := decoder.feed byte
@@ -344,12 +384,12 @@ structure WcUnicodeCharState where
 /-- ASCII chunks contribute one character per byte without decoding. -/
 def wcUnicodeCharChunk (state : WcUnicodeCharState)
     (input : ByteArray) : WcUnicodeCharState := Id.run do
-  if input.data.all (fun byte => byte.toNat < 128) then
+  if input.data.all (fun byte => byte.toNat < wcAsciiLimit) then
     return { chars := state.chars + input.size, bytes := state.bytes + input.size }
   let mut chars := state.chars
   let mut decoder := state.decoder
   for byte in input do
-    if byte.toNat < 128 then
+    if byte.toNat < wcAsciiLimit then
       chars := chars + 1
       decoder := {}
     else
@@ -371,6 +411,14 @@ structure WcWidthState where
   maximum : Nat := 0
   decoder : WcUtf8Decoder := {}
 
+@[inline] private def wcResetsColumn (byte : UInt8) : Bool :=
+  byte == wcLineFeed || byte == wcCarriageReturn || byte == wcFormFeed
+
+@[inline] private def wcAdvanceColumn (column : Nat) (byte : UInt8) : Nat :=
+  if byte == wcTab then TabWidth.eight.next column
+  else if byte >= wcSpaceByte && byte < wcDelete then column + 1
+  else column
+
 /-- Only the current terminal column and maximum are needed for `-L`. -/
 def wcWidthChunk (locale : WcLocale) (state : WcWidthState)
     (input : ByteArray) : WcWidthState := Id.run do
@@ -378,14 +426,12 @@ def wcWidthChunk (locale : WcLocale) (state : WcWidthState)
   let mut maximum := state.maximum
   let mut decoder := state.decoder
   for byte in input do
-    let b := byte.toNat
-    if b < 128 then
+    if byte.toNat < wcAsciiLimit then
       if decoder.remaining > 0 then decoder := {}
-      if b == 10 || b == 13 || b == 12 then
+      if wcResetsColumn byte then
         maximum := max maximum column
         column := 0
-      else if b == 9 then column := (column / 8 + 1) * 8
-      else if b >= 32 && b < 127 then column := column + 1
+      else column := wcAdvanceColumn column byte
     else if locale == .utf8 then
       let (next, scalar) := decoder.feed byte
       decoder := next
@@ -413,22 +459,21 @@ def wcTextChunk (locale : WcLocale) (state : WcTextState)
   let mut decoder := state.decoder
   for byte in input do
     let b := byte.toNat
-    if b < 128 then
+    if b < wcAsciiLimit then
       if locale == .utf8 && decoder.remaining > 0 then
         if !inWord then
           words := words + 1
           inWord := true
         decoder := {}
-      if b == 10 then
+      if byte == wcLineFeed then
         lines := lines + 1
       chars := chars + 1
       if wcSpace byte gnuSpaces then inWord := false
       else if !inWord then
         words := words + 1
         inWord := true
-      if b == 10 || b == 13 || b == 12 then column := 0
-      else if b == 9 then column := (column / 8 + 1) * 8
-      else if b >= 32 && b < 127 then column := column + 1
+      if wcResetsColumn byte then column := 0
+      else column := wcAdvanceColumn column byte
       maxLine := max maxLine column
     else if locale == .c then
       if wcSpace byte gnuSpaces then inWord := false
@@ -436,7 +481,7 @@ def wcTextChunk (locale : WcLocale) (state : WcTextState)
         words := words + 1
         inWord := true
     else
-      if decoder.remaining > 0 && b >= 192 && !inWord then
+      if decoder.remaining > 0 && b >= wcContinuationLimit && !inWord then
         words := words + 1
         inWord := true
       let (next, scalar) := decoder.feed byte
@@ -476,6 +521,8 @@ private inductive WcTotalMode where
 private def wcTotalModes : List (String × WcTotalMode) :=
   [("auto", .automatic), ("always", .always), ("only", .onlyTotal), ("never", .never)]
 
+private def wcNonRegularMinWidth : Nat := 7
+
 /-- GNU aligns rows using the combined size of regular inputs, even when
 the byte count or the total row is hidden. Pipes need at least seven places. -/
 private def wcNumberWidth (files : List (Except String String)) (columns : List WcColumn)
@@ -489,7 +536,7 @@ private def wcNumberWidth (files : List (Except String String)) (columns : List 
     -- Report missing operands once, when reading them.
     let .ok md ← path.metadata.toBaseIO | continue
     if md.type == .file then bytes := bytes + md.byteSize.toNat
-    else minimum := 7
+    else minimum := wcNonRegularMinWidth
   return max minimum (toString bytes).length
 
 private inductive WcSource where
@@ -522,7 +569,7 @@ private def wcParse (prog : String) (unicode : Bool) (args : List String) :
       if a == "--version" then return .version
       let name := (a.splitOn "=").headD a
       let option := ["--total", "--files0-from"].find? (fun opt =>
-        name.length > 2 && opt.startsWith name)
+        name.length > "--".length && opt.startsWith name)
       if let some opt := option then
         let mut value := (a.drop (name.length + 1)).copy
         if name == a then
@@ -566,7 +613,8 @@ private def wcParse (prog : String) (unicode : Bool) (args : List String) :
 
 private def wcDiagnosticPath (path : String) (unicode : Bool) : String :=
   if path.isEmpty || path.startsWith "#" || path.startsWith "~" ||
-      path.toList.any (fun c => c.toNat < 33 || (c.toNat ≥ 127 && (!unicode || c.toNat < 160)) ||
+      path.toList.any (fun c => c.toNat ≤ wcSpaceByte.toNat ||
+        (c.toNat ≥ wcDelete.toNat && (!unicode || c.toNat < wcNoBreakSpace.toNat)) ||
         ":'\"\\$;&|<>*?[](){}!`".contains c) then shellQuotePath path unicode
   else path
 
@@ -589,6 +637,9 @@ private inductive WcInputs where
   | known (files : List (Except String String))
   | stream (label : String) (reader : DelimitedReader)
 
+private def wcFileListPreloadLimit : UInt64 := 10 * 1024 * 1024
+private def wcFileListTerminator : UInt8 := 0
+
 /-- As in GNU wc, pre-read regular lists up to 10 MiB for column alignment.
 For pipes and larger lists, count each file immediately with unpadded columns. -/
 private def wcInputs (source : WcSource) (unicode : Bool) : IO WcInputs := do
@@ -605,9 +656,10 @@ private def wcInputs (source : WcSource) (unicode : Bool) : IO WcInputs := do
       throw (IO.userError s!"cannot open {shellQuotePath path unicode} for reading: {describeError e}")
     -- A buffered read on a FIFO can block while the producer waits for output.
     let mut reader : DelimitedReader :=
-      { handle, terminator := 0, chunkSize := if regular.isSome then 65536 else 1 }
+      { handle, terminator := wcFileListTerminator,
+        chunkSize := if regular.isSome then ByteChunkSize.sixtyFourKiB.value else 1 }
     let some md := regular | return .stream label reader
-    if md.byteSize > 10 * 1024 * 1024 then return .stream label reader
+    if md.byteSize > wcFileListPreloadLimit then return .stream label reader
     let mut names : Array (Except String String) := #[]
     repeat
       let .ok (next, record) ← reader.next.toBaseIO

@@ -48,6 +48,11 @@ def parseQuery (args : List String) : Except String Query := do
   | .error msg => msg == "missing value for -F"
   | _ => false
 
+private def recordTerminator : UInt8 := 0
+private def fieldNameBoundary : UInt8 := 0x80
+private def keyValueSeparator : UInt8 := '='.toNat.toUInt8
+private def maxFieldNameBytes : Nat := 255
+
 /-- Only decode field names. Metadata values are byte strings and may repeat. -/
 private def moduleRecords (data : ByteArray) (fields : List String) :
     Array (String × ByteArray) := Id.run do
@@ -56,19 +61,21 @@ private def moduleRecords (data : ByteArray) (fields : List String) :
   let mut start := 0
   for h : i in [:data.size] do
     let byte := data[i]'h.2.1
-    if byte == 0 then
+    if byte == recordTerminator then
       if let some name := key then
         records := records.push (name, data.extract start i)
       key := none
       start := i + 1
-    else if key.isNone && byte == 0x80 then
+    else if key.isNone && byte == fieldNameBoundary then
       start := i + 1
-    else if key.isNone && byte == 61 && i - start <= 255 then
+    else if key.isNone && byte == keyValueSeparator && i - start <= maxFieldNameBytes then
       if let some name := String.fromUTF8? (data.extract start i) then
         if fields.contains name then
           key := some name
           start := i + 1
   return records
+
+private def fieldNameWidth : Nat := 15
 
 /-- Stream records in field order, preserving the original bytes within each field. -/
 @[specialize] private def report [Monad m] (q : Query) (file : String) (data : ByteArray)
@@ -77,7 +84,7 @@ private def moduleRecords (data : ByteArray) (fields : List String) :
   let labeled := decide (q.fields.length > 1)
   for name in q.fields do
     let emit (value : ByteArray) : m Unit := do
-      if labeled then text (name ++ ":" ++ TextApplet.spaces (15 - name.length))
+      if labeled then text (name ++ ":" ++ TextApplet.spaces (fieldNameWidth - name.length))
       write value
       text q.terminator
     if name == "filename" then emit file.toUTF8
