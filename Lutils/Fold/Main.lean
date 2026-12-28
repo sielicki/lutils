@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /- fold utility implementation. -/
+import Lutils.Shared.AsciiClass
 import Lutils.Shared.TextApplet
 import Lutils.Shared.Locale
 import Lutils.Shared.TabStops
@@ -9,11 +10,10 @@ namespace Lutils
 
 -- Every single-byte character except these cursor controls occupies one cell.
 private def foldColumn (column : Nat) (c : Char) : Nat :=
-  match c with
-  | '\t' => TabWidth.eight.next column
-  | '\r' => 0
-  | '\x08' => column - 1
-  | _ => column + (if c.utf8Size == 1 then 1 else unicodeScalarCells c.toNat)
+  if c == Ascii.Control.ht.char then TabWidth.eight.next column
+  else if c == Ascii.Control.cr.char then 0
+  else if c == Ascii.Control.bs.char then column - 1
+  else column + (if c.utf8Size == 1 then 1 else unicodeScalarCells c.toNat)
 
 private theorem foldColumn_tab (column : Nat) :
     foldColumn column '\t' = (column / 8 + 1) * 8 := by
@@ -73,17 +73,15 @@ theorem foldColumns_idempotent (text : String) (width : Nat) :
 #guard foldColumns "ab\x08c\rd" 2 == "ab\x08c\rd"
 #guard foldColumns "e\u0301界x" 3 == "e\u0301界\nx"
 
-private def lineFeed : UInt8 := '\n'.toNat.toUInt8
-
 private def foldBytes (data : ByteArray) (width : Nat) : ByteArray := Id.run do
   let mut output := ByteArray.empty
   let mut column := 0
   for byte in data do
-    if byte == lineFeed then
+    if byte == Ascii.Control.lf.byte then
       column := 0
     else
       if column == width then
-        output := output.push lineFeed
+        output := output.push Ascii.Control.lf.byte
         column := 0
       column := column + 1
     output := output.push byte
@@ -128,7 +126,8 @@ private theorem wrap_bound (width column : Nat) (wordColumn : Option Nat) (advan
 
 private def isBlank (c : Char) : Bool :=
   let n := c.toNat
-  c == ' ' || c == '\t' || n == 0x1680 || (0x2000 ≤ n && n ≤ 0x200a && n != 0x2007) ||
+  if n < UInt8.size then Ascii.Class.blank.test n.toUInt8
+  else n == 0x1680 || (0x2000 ≤ n && n ≤ 0x200a && n != 0x2007) ||
     n == 0x205f || n == 0x3000
 
 -- Only valid leading bytes can begin a scalar spanning two input chunks.
@@ -162,10 +161,10 @@ private def spacesChunk (width : Nat) (bytes unicode eof : Bool) (s : State)
     let decision := wrap width column wordColumn advance
     column := decision.column
     if decision.afterBlank then
-      out := (out.push lineFeed).fastAppend word
+      out := (out.push Ascii.Control.lf.byte).fastAppend word
       word := ByteArray.empty
       wordColumn := none
-    if decision.beforeChar then out := out.push lineFeed
+    if decision.beforeChar then out := out.push Ascii.Control.lf.byte
     if c == '\n' || isBlank c then
       out := emit (out.fastAppend word)
       word := ByteArray.empty
