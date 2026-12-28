@@ -27,12 +27,14 @@ def seconds (n : Nat) : Option Seconds :=
 
 theorem blockSize_valid (n : Nat) :
     (blockSize n).isSome = true ↔ 8 ≤ n ∧ n ≤ 65464 := by
-  unfold blockSize minBlockBytes maxBlockBytes
+  change (blockSize n).isSome = true ↔ minBlockBytes ≤ n ∧ n ≤ maxBlockBytes
+  unfold blockSize
   split <;> simp_all
 
 theorem seconds_valid (n : Nat) :
     (seconds n).isSome = true ↔ 1 ≤ n ∧ n ≤ 255 := by
-  unfold seconds minTimeoutSeconds maxTimeoutSeconds
+  change (seconds n).isSome = true ↔ minTimeoutSeconds ≤ n ∧ n ≤ maxTimeoutSeconds
+  unfold seconds
   split <;> simp_all
 
 /-- Option values are decimal strings, without signs, spaces or separators. -/
