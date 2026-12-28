@@ -2,10 +2,12 @@
 /- date utility implementation. -/
 import Lutils.Shared.DateFormat
 import Lutils.Shared.Locale
+import Lutils.Shared.TimeUnits
 import Lutils.Touch.Time
 
 namespace Lutils
 namespace Date
+open Lutils.TimeUnits
 
 inductive Input where
   | single (text : String)
@@ -110,12 +112,14 @@ def parse (text : String) : Except String UnixTime.Source := do
   | _ => false
 
 /-- An empty input denotes midnight at the start of the current UTC day. -/
-def midnight (seconds : Int) : Int := seconds / 86400 * 86400
+def midnight (seconds : Int) : Int := seconds / secondsPerDay * secondsPerDay
 
 theorem midnight_bounds (seconds : Int) :
     midnight seconds ≤ seconds ∧ seconds < midnight seconds + 86400 := by
-  unfold midnight
+  unfold midnight secondsPerDay
   omega
+
+#guard midnight (-1) == -86400 && midnight 86399 == 0 && midnight 86400 == 86400
 
 private def display (format : String) (stamp : UnixTime) : IO Unit := do
   let nanos := padLeft 9 '0' (toString stamp.nanos.val)

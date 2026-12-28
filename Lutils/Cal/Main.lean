@@ -2,9 +2,14 @@
 /- Gregorian calendars with Sunday or Monday week starts. -/
 import Lutils.Shared.Calendar
 import Lutils.Shared.Cli
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
 namespace Cal
+open Lutils.TimeUnits
+
+private abbrev daysPerWeek := 7
+private abbrev monthsPerYear := 12
 
 structure Period where
   year : Nat
@@ -20,7 +25,7 @@ structure Layout where
   deriving DecidableEq
 
 private def checkedPeriod (year : Nat) (month : Option Nat := none) : Except String Period := do
-  if year == 0 || year > 9999 || month.any (fun m => m == 0 || m > 12) then
+  if year == 0 || year > 9999 || month.any (fun m => m == 0 || m > monthsPerYear) then
     throw "invalid month or year"
   return ⟨year, month⟩
 
@@ -45,7 +50,7 @@ def options (args : List String) : Except String (Layout × Option Period) := do
             yearly := opts.has "-y" || opts.has "--year" }, period)
 
 def current (seconds : Int) : Except String Period :=
-  let date := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / 86400))
+  let date := Std.Time.PlainDate.ofEpochDay (.ofInt (seconds / secondsPerDay))
   checkedPeriod date.year.toInt.toNat (some date.month.val.toNat)
 
 private def monthSizes (year : Nat) : List Nat :=
@@ -62,7 +67,8 @@ def grid (mondayFirst : Bool) (month year : Nat) : Grid :=
   let past := year - 1
   -- January 1 of year 1 was a Monday in the proleptic Gregorian calendar.
   let offset := if mondayFirst then 0 else 1
-  let weekday := (offset + past + past / 4 - past / 100 + past / 400 + (sizes.take (month - 1)).sum) % 7
+  let jan := offset + past + past / 4 - past / 100 + past / 400
+  let weekday := (jan + (sizes.take (month - 1)).sum) % daysPerWeek
   ⟨weekday, (sizes[month - 1]?).getD 0⟩
 
 /-- A Gregorian cycle preserves both the start weekday and the month length. -/
@@ -73,7 +79,7 @@ theorem grid_cycle (mondayFirst : Bool) (month year : Nat) (h : 0 < year) :
     rw [show (year + 400) % 4 = year % 4 by omega,
         show (year + 400) % 100 = year % 100 by omega,
         show (year + 400) % 400 = year % 400 by omega]
-  simp only [grid, sizes]
+  simp only [grid, sizes, daysPerWeek]
   congr 1
   omega
 
@@ -91,8 +97,8 @@ theorem Grid.day_eq_some_iff (g : Grid) (slot day : Nat) :
 January 4, so the first and last rows can belong to a different ISO year. -/
 private def isoWeek (year row : Nat) : Nat :=
   let jan := (grid true 1 year).weekday
-  let first := (jan + 3) / 7
-  let next := (jan + (monthSizes year).sum + 3) / 7
+  let first := (jan + 3) / daysPerWeek
+  let next := (jan + (monthSizes year).sum + 3) / daysPerWeek
   if row < first then
     -- The preceding year had 53 weeks if January 1 falls on Friday,
     -- or on Saturday following a leap year.
@@ -103,14 +109,14 @@ private def isoWeek (year row : Nat) : Nat :=
 
 theorem january_fourth (year : Nat) :
     isoWeek year (((grid true 1 year).weekday + 3) / 7) = 1 := by
-  dsimp only [isoWeek]
+  dsimp only [isoWeek, daysPerWeek]
   split
   · omega
   · split <;> omega
 
 def Grid.row (g : Grid) (week : Nat) (offset : Nat := 0) (digits : Nat := 2) : String :=
-  let cells := (List.range 7).map fun column =>
-    let day := g.day? (week * 7 + column)
+  let cells := (List.range daysPerWeek).map fun column =>
+    let day := g.day? (week * daysPerWeek + column)
     padLeft digits ' ' ((day.map fun d => toString (offset + d)).getD "")
   " ".intercalate cells
 
@@ -118,28 +124,34 @@ private def centered (width : Nat) (title : String) : String :=
   let gap := width - title.length
   TextApplet.spaces ((gap + 1) / 2) ++ title ++ TextApplet.spaces (gap / 2)
 
+private def Layout.digits (layout : Layout) : Nat := if layout.ordinal then 3 else 2
+
 private def Layout.width (layout : Layout) : Nat :=
-  (if layout.ordinal then 27 else 20) + (if layout.weeks then 3 else 0)
+  let gaps := daysPerWeek - 1
+  daysPerWeek * layout.digits + gaps + (if layout.weeks then 3 else 0)
+
+#guard Layout.width {} == 20 && Layout.width { weeks := true } == 23
+#guard Layout.width { ordinal := true } == 27 && Layout.width { ordinal := true, weeks := true } == 30
 
 /-- A month index counts from January of year zero. Adjacent months then
 stay consecutive even when a three-month view crosses a year boundary. -/
 private def monthLines (layout : Layout) (index : Nat) : List String :=
-  let year := index / 12
-  let month := index % 12 + 1
+  let year := index / monthsPerYear
+  let month := index % monthsPerYear + 1
   let title := Calendar.monthName month ++
     if layout.yearly then "" else " " ++ padLeft 4 '0' (toString year)
   let days := if layout.mondayFirst then ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     else ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-  let digits := if layout.ordinal then 3 else 2
+  let digits := layout.digits
   let header := (if layout.weeks then "   " else "") ++
     " ".intercalate (days.map fun d => (d.take digits).copy)
   let g := grid layout.mondayFirst month year
   let before := ((monthSizes year).take (month - 1)).sum
-  let firstRow := (before + (grid layout.mondayFirst 1 year).weekday) / 7
+  let firstRow := (before + (grid layout.mondayFirst 1 year).weekday) / daysPerWeek
   let weeks := (List.range 6).map fun week =>
     let cells := g.row week (if layout.ordinal then before else 0) digits
     if !layout.weeks then cells
-    else if week * 7 ≥ g.weekday + g.days then "   " ++ cells
+    else if week * daysPerWeek ≥ g.weekday + g.days then "   " ++ cells
     else
       let row := firstRow + week
       let number := if layout.mondayFirst then isoWeek year row else row + 1
@@ -154,7 +166,7 @@ private def threeMonths (layout : Layout) (start : Nat) : String :=
   "\n".intercalate lines ++ "\n"
 
 def render (layout : Layout) (period : Period) : String :=
-  let jan := period.year * 12
+  let jan := period.year * monthsPerYear
   let selected := jan + (period.month.getD 1 - 1)
   if layout.yearly then
     let heading := centered (3 * layout.width + 6) (padLeft 4 '0' (toString period.year))
@@ -164,7 +176,7 @@ def render (layout : Layout) (period : Period) : String :=
   else if layout.three then threeMonths layout (selected - 1)
   else
     -- Preserve the stacked month format for a bare year.
-    let months := if period.month.isSome then [selected] else List.range' jan 12
+    let months := if period.month.isSome then [selected] else List.range' jan monthsPerYear
     String.join (months.map fun m => "\n".intercalate (monthLines layout m) ++ "\n")
 
 #guard options ["-m"] = .ok ({ mondayFirst := true }, none)

@@ -2,13 +2,16 @@
 import Lutils.Shared.Calendar
 import Lutils.Shared.Cli
 import Lutils.Shared.Linux
+import Lutils.Shared.TimeUnits
 
 namespace Lutils.Hwclock
+open Lutils.TimeUnits
 
 private def rtcIndex (path : String) : Except String Nat := do
-  if path == "/dev/rtc" then return 0
-  unless path.startsWith "/dev/rtc" do throw "invalid arguments (see --help)"
-  Linux.parseNumber (path.drop 8).copy
+  let device := "/dev/rtc"
+  if path == device then return 0
+  unless path.startsWith device do throw "invalid arguments (see --help)"
+  Linux.parseNumber (path.drop device.length).copy
 
 open scoped TextApplet in
 def queryPath (args : List String) : Except String System.FilePath := do
@@ -19,17 +22,19 @@ def queryPath (args : List String) : Except String System.FilePath := do
   let root := System.FilePath.mk (opts.get "--sysroot" "/")
   return root / "sys/class/rtc" / s!"rtc{i}" / "since_epoch"
 
--- The first second of 10000-01-01 is outside the four-digit year format.
-def checkedTime (seconds : Nat) : Except String (Fin 253402300800) :=
-  if h : seconds < 253402300800 then .ok ⟨seconds, h⟩
+/-- The first second of 10000-01-01 is outside the four-digit year format. -/
+abbrev rtcLimit : Nat := 253402300800
+
+def checkedTime (seconds : Nat) : Except String (Fin rtcLimit) :=
+  if h : seconds < rtcLimit then .ok ⟨seconds, h⟩
   else .error "RTC time out of range"
 
 theorem checkedTime_iff (seconds : Nat) :
     (checkedTime seconds).toOption.isSome = true ↔ seconds ≤ 253402300799 := by
-  unfold checkedTime
+  unfold checkedTime rtcLimit
   split <;> simp [Except.toOption] <;> omega
 
-theorem checkedTime_preserves (seconds : Nat) (t : Fin 253402300800)
+theorem checkedTime_preserves (seconds : Nat) (t : Fin rtcLimit)
     (h : checkedTime seconds = .ok t) : t.val = seconds := by
   unfold checkedTime at h
   split at h
@@ -37,11 +42,12 @@ theorem checkedTime_preserves (seconds : Nat) (t : Fin 253402300800)
     rfl
   · contradiction
 
-private def timestamp (t : Fin 253402300800) : String :=
-  let days := t.val / 86400
+private def timestamp (t : Fin rtcLimit) : String :=
+  let days := t.val / secondsPerDay
   let date := Std.Time.PlainDate.ofEpochDay (.ofInt (Int.ofNat days))
   let weekdays := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-  let weekday := (weekdays[(days + 4) % 7]?).getD ""
+  let epochThursday := 4
+  let weekday := (weekdays[(days + epochThursday) % weekdays.length]?).getD ""
   let month := ((Calendar.monthName date.month.val.toNat).take 3).copy
   let day := padLeft 2 ' ' (toString date.day.val)
   let clock := (Calendar.clock (Int.ofNat t.val)).render

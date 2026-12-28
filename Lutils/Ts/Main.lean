@@ -1,7 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.DateFormat
+import Lutils.Shared.TimeUnits
 
 namespace Lutils
+
+open Lutils.TimeUnits
 
 namespace Ts
 
@@ -41,14 +44,18 @@ example : tick .interval 1500000 1000000 = (1000000, -500000) := by decide
 end Ts
 
 private def microseconds : IO Int := do
-  return (← Std.Time.Timestamp.now).toNanosecondsSinceUnixEpoch.toInt / 1000
+  let nanosPerMicro := nanosPerSecond / microsPerSecond
+  return (← Std.Time.Timestamp.now).toNanosecondsSinceUnixEpoch.toInt / Int.ofNat nanosPerMicro
 
 private def stampLine (us : Int) (fmt : String) : Except String String := do
-  let micros := padLeft 6 '0' (toString (us % 1000000))
+  let micros := padLeft 6 '0' (toString (us % Int.ofNat microsPerSecond))
   let frac := fmt.endsWith "%.S" || fmt.endsWith "%.s"
   let fmt := if frac then (fmt.dropEnd 3).copy ++ (if fmt.endsWith "S" then "%S" else "%s") else fmt
-  let label ← formatDate (us / 1000000) (micros ++ "000") fmt
+  let label ← formatDate (us / Int.ofNat microsPerSecond) (micros ++ "000") fmt
   return if frac then label ++ "." ++ micros else label
+
+#guard (stampLine (-1) "%.S").toOption == some "59.999999"
+#guard (stampLine 1000001 "%.S").toOption == some "01.000001"
 
 private def readTsLine (input : IO.FS.Stream) : IO ByteArray := do
   let mut line := ByteArray.empty

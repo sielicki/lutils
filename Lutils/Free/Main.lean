@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Lutils.Shared.Linux
 import Lutils.Shared.LinuxMemory
+import Lutils.Shared.RoundUp
 
 namespace Lutils
 
@@ -45,20 +46,32 @@ private def freeError (msg : String) : IO UInt32 := do
   IO.eprintln freeUsage
   return exitFail
 
--- Parse decimal seconds with either radix character. IO.sleep takes milliseconds.
-private def freeInterval (raw : String) : IO Nat := do
+private def microsPerMillisecond : Nat := 1000
+private def millisPerSecond : Nat := 1000
+private def microsecondDigits : Nat := 6
+private def maxSleepMillis := 60 * millisPerSecond
+
+-- Truncate to microseconds before rounding up to IO.sleep's milliseconds.
+private def freeInterval (raw : String) : Except String Nat := do
   let failure := s!"seconds argument failed: '{raw}'"
   let chars := raw.toList.dropWhile isAsciiSpace
   let negative := chars.head? == some '-'
   let digits := if negative || chars.head? == some '+' then chars.tail else chars
   let (whole, rest) := digits.span Char.isDigit
   if !rest.isEmpty && rest.head? != some '.' && rest.head? != some ',' then
-    throw (IO.userError (failure ++ ": Invalid argument"))
-  if raw.isEmpty || !rest.tail.all Char.isDigit then throw (IO.userError failure)
-  let fraction := (rest.tail.take 6 ++ "000000".toList).take 6
-  let us := (String.ofList whole).toNat?.getD 0 * 1000000 + (String.ofList fraction).toNat?.getD 0
-  if negative || us == 0 then throw (IO.userError s!"seconds argument `{raw}' is not positive number")
-  return (us + 999) / 1000
+    throw (failure ++ ": Invalid argument")
+  if raw.isEmpty || !rest.tail.all Char.isDigit then throw failure
+  let digits := rest.tail.take microsecondDigits
+  let fraction := digits ++ List.replicate (microsecondDigits - digits.length) '0'
+  let us := (String.ofList whole).toNat?.getD 0 * 10^microsecondDigits +
+    (String.ofList fraction).toNat?.getD 0
+  if negative || us == 0 then throw s!"seconds argument `{raw}' is not positive number"
+  return ceilDiv us microsPerMillisecond
+
+#guard (freeInterval "0.0000009").toOption.isNone
+#guard (freeInterval "0.000001").toOption == some 1
+#guard (freeInterval "1,001").toOption == some 1001
+#guard (freeInterval "1.001001").toOption == some 1002
 
 private def freeCount (raw : String) : IO Nat := do
   let failure := s!"failed to parse count argument: '{raw}'"
@@ -66,26 +79,36 @@ private def freeCount (raw : String) : IO Nat := do
   let negative := chars.head? == some '-'
   let digits := if negative || chars.head? == some '+' then chars.tail else chars
   let some count := (String.ofList digits).toNat? | throw (IO.userError failure)
-  if negative || count == 0 || count >= 2^31 then
+  if negative || count == 0 || count > Int32.maxValue.toInt.toNat then
     throw (IO.userError (failure ++ ": Numerical result out of range"))
   return count
 
--- Human output fits three numeric characters. Keep one decimal when it fits.
+private def bytesPerKiB : Nat := 1024
+private def bytesPerKB : Nat := 1000
+
+-- Three display characters allow 999 or 9.9, regardless of the unit base.
+private def humanIntegerLimit : Nat := 1000
+private def humanTenthsLimit : Nat := 100
+
 private def freeSize (base power : Nat) (human : Bool) (kib : Nat) : String := Id.run do
-  let bytes := kib * 1024
+  let bytes := kib * bytesPerKiB
   if !human then return toString (bytes / base^power)
-  if bytes < 1000 then return s!"{bytes}B"
+  if bytes < humanIntegerLimit then return s!"{bytes}B"
   let mut divisor := 1
   for unit in ["K", "M", "G", "T", "P"] do
     divisor := divisor * base
-    let suffix := if base == 1000 then unit else unit ++ "i"
+    let suffix := if base == bytesPerKB then unit else unit ++ "i"
     let tenths := bytes * 10 / divisor
     let rem := bytes * 10 % divisor
     let roundUp := rem * 2 > divisor || (rem * 2 == divisor && tenths % 2 == 1)
     let rounded := if roundUp then tenths + 1 else tenths
-    if rounded < 100 then return s!"{rounded / 10}.{rounded % 10}{suffix}"
-    if bytes / divisor < 1000 || unit == "P" then return s!"{bytes / divisor}{suffix}"
+    if rounded < humanTenthsLimit then return s!"{rounded / 10}.{rounded % 10}{suffix}"
+    if bytes / divisor < humanIntegerLimit || unit == "P" then return s!"{bytes / divisor}{suffix}"
   return toString bytes
+
+#guard freeSize 1024 1 true 999 == "999Ki"
+#guard freeSize 1024 1 true 1000 == "1.0Mi"
+#guard freeSize 1000 1 true 1000 == "1.0M"
 
 namespace Free
 
@@ -132,7 +155,7 @@ end Free
 private def freeSnapshot (flags : List String) (power : Nat) : IO Unit := do
   let info ← memInfo
   let s ← IO.ofExcept (Free.snapshot info)
-  let base := if flags.contains "si" then 1000 else 1024
+  let base := if flags.contains "si" then bytesPerKB else bytesPerKiB
   let format := freeSize base power (flags.contains "human")
   let column := fun n => padLeft 11 ' ' (format n)
   if flags.contains "line" then
@@ -204,7 +227,7 @@ def runFree : Applet := fun prog args => do
             raw := value
             rest := remaining
           if name == "count" then count := some (← freeCount raw)
-          else interval := some (← freeInterval raw)
+          else interval := some (← IO.ofExcept (freeInterval raw))
           break
         if long && attached then return ← freeError s!"option '--{name}' doesn't allow an argument"
         if name == "help" then
@@ -229,10 +252,11 @@ def runFree : Applet := fun prog args => do
       remaining := remaining - 1
       unless flags.contains "line" do IO.println ""
       (← IO.getStdout).flush
-      let mut delay := interval.getD 1000
+      let mut delay := interval.getD millisPerSecond
       while delay > 0 do
-        IO.sleep (min delay 60000).toUInt32
-        delay := delay - 60000
+        let chunk := min delay maxSleepMillis
+        IO.sleep chunk.toUInt32
+        delay := delay - chunk
   catch e =>
     if isBrokenPipe e then return exitOk
     reportError prog (describeError e)
