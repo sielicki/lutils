@@ -53,11 +53,11 @@ private def word (data : ByteArray) (start count : Nat) : Nat := Id.run do
 Subtract one full range to recover the signed integer before padding. -/
 def signedWord (bytes value : Nat) : Int :=
   let modulus := UInt8.size ^ bytes
-  if 2 * value < modulus then Int.ofNat value
-  else Int.ofNat value - Int.ofNat modulus
+  if 2 * value < modulus then (value : Int)
+  else (value : Int) - (modulus : Int)
 
 theorem signedWord_bounds (bytes value : Nat) (fits : value < UInt8.size ^ bytes) :
-    let modulus := Int.ofNat (UInt8.size ^ bytes);
+    let modulus : Int := ↑(UInt8.size ^ bytes);
     -modulus ≤ 2 * signedWord bytes value ∧ 2 * signedWord bytes value < modulus := by
   dsimp only [signedWord]
   split <;> omega
