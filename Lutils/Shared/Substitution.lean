@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.Ascii
 import Lutils.Shared.Regex
 
 namespace Lutils
@@ -156,22 +157,17 @@ theorem sedExpand_whole (input out : ByteArray) (bounds : Array Nat) (copied : N
 
 def SedCase.convert (mode : SedCase) (b : UInt8) : UInt8 :=
   match mode with
-  | .upper => if 97 ≤ b && b ≤ 122 then b - 32 else b
-  | .lower => PosixRegex.fold true b
+  | .upper => Ascii.toUpper b
+  | .lower => Ascii.toLower b
   | .keep => b
 
 /-- C-locale case conversion preserves every byte of a multibyte UTF-8 character. -/
 theorem SedCase.convert_nonAscii (mode : SedCase) (b : UInt8) (h : 128 ≤ b.toNat) :
     mode.convert b = b := by
-  have notUpper : ¬ b ≤ 90 := by
-    rw [UInt8.le_iff_toNat_le]
-    change ¬ b.toNat ≤ 90
-    omega
-  have notLower : ¬ b ≤ 122 := by
-    rw [UInt8.le_iff_toNat_le]
-    change ¬ b.toNat ≤ 122
-    omega
-  cases mode <;> simp [SedCase.convert, PosixRegex.fold, notUpper, notLower]
+  cases mode with
+  | upper => exact (Ascii.case_nonAscii b h).1
+  | lower => exact (Ascii.case_nonAscii b h).2
+  | keep => rfl
 
 /-- Convert only the newly expanded bytes, without a temporary copy of large captures. -/
 private def appendSection (input : ByteArray) (bounds : Array Nat) (out : ByteArray)

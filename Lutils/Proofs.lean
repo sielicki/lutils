@@ -87,7 +87,7 @@ open scoped Lutils
 #guard_proofs Lutils.Getfacl.body_length
 #guard_proofs Lutils.Getsebool.validNames_iff, Lutils.Getsebool.parseQuery_after_terminator, Lutils.Getsebool.parseBit_iff, Lutils.Getsebool.renderState_iff
 #guard_proofs Lutils.Ascii.Control.ofByte_byte, Lutils.Ascii.Control.byte_injective, Lutils.Ascii.control_not_printable
-#guard_proofs Lutils.Ascii.Class.mem_members
+#guard_proofs Lutils.Ascii.Class.mem_members, Lutils.Ascii.case_nonAscii
 #guard_proofs Lutils.Caret.key_printable, Lutils.Caret.key_involutive, Lutils.Caret.append_bounds
 #guard_proofs Lutils.Hexdump.signedWord_bounds
 #guard_proofs Lutils.Install.permissions_override

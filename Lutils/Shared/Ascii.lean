@@ -89,6 +89,18 @@ def toUpper (b : UInt8) : UInt8 := if isLower b then b - caseOffset else b
 def foldCase (insensitive : Bool) (b : UInt8) : UInt8 :=
   if insensitive then toLower b else b
 
+/-- Neither case conversion can change a byte of a multibyte UTF-8 sequence. -/
+theorem case_nonAscii (b : UInt8) (h : 128 ≤ b.toNat) : toUpper b = b ∧ toLower b = b := by
+  have outside (lo hi : Char) (bound : hi.toNat.toUInt8.toNat < 128) :
+      between lo hi b = false := by
+    have above : ¬ b ≤ hi.toNat.toUInt8 := by
+      rw [UInt8.le_iff_toNat_le]
+      omega
+    simp [between, above]
+  have lower : isLower b = false := outside 'a' 'z' (by decide)
+  have upper : isUpper b = false := outside 'A' 'Z' (by decide)
+  simp [toUpper, toLower, lower, upper]
+
 theorem control_not_printable (c : Control) : isPrintable c.byte = false := by
   cases c <;> decide
 
