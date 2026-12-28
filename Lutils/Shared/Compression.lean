@@ -2,6 +2,7 @@
 import Lutils.Compression.Bzip2Decode
 import Lutils.Compression.Bzip2Encode
 import Lutils.Compression.Gzip
+import Lutils.Compression.Lzop
 import Lutils.Compression.Xz
 import Lutils.Compression.Zstd
 import Lutils.Shared.Common
@@ -9,7 +10,7 @@ import Lutils.Shared.Common
 namespace Lutils
 
 inductive Compression where
-  | raw | gzip | bzip2 | xz | zstd | lzma
+  | raw | gzip | bzip2 | xz | zstd | lzma | lzop
   deriving BEq, Inhabited
 
 namespace Compression
@@ -22,6 +23,7 @@ def decode : Compression → ByteArray → Except String ByteArray
   | .xz => xzDecode
   | .zstd => zstdDecode
   | .lzma => lzmaDecode
+  | .lzop => Lzop.decode
 
 def encode : Compression → ByteArray → Except String ByteArray
   | .raw => Except.ok
@@ -30,6 +32,7 @@ def encode : Compression → ByteArray → Except String ByteArray
   | .xz => xzEncode
   | .zstd => zstdEncode
   | .lzma => lzmaEncode
+  | .lzop => fun data => .ok (Lzop.encode data)
 
 def detect (data : ByteArray) : Compression :=
   let magic := (data.extract 0 6).toList
@@ -37,6 +40,7 @@ def detect (data : ByteArray) : Compression :=
   else if [66, 90, 104].isPrefixOf magic then .bzip2
   else if magic == [0xfd, 55, 122, 88, 90, 0] then .xz
   else if [0x28, 0xb5, 0x2f, 0xfd].isPrefixOf magic then .zstd
+  else if data.extract 0 Lzop.magic.size == Lzop.magic then .lzop
   else .raw
 
 end Compression

@@ -23,6 +23,7 @@ private def outputName (codec : Compression) (mode : FilterMode) (path : String)
     Except String String := do
   let suffix ← match codec with
     | .gzip => pure ".gz"
+    | .lzop => pure ".lzo"
     | .bzip2 => pure ".bz2"
     | _ => throw "use -c to write named inputs to stdout"
   if mode = .encode then return path ++ suffix
@@ -55,7 +56,7 @@ def parseCommand (codec : Compression) (action : Action) (args : List String) :
   let mut stdout := action == .cat
   let mut encode := action == .encode
   let mut testOnly := false
-  let mut keep := false
+  let mut keep := codec == .lzop
   for arg in options do
     match arg with
     | "--stdout" | "--to-stdout" => stdout := true
@@ -100,6 +101,8 @@ theorem FilterMode.test_output (codec : Compression) (path : String) (data : Byt
   dsimp only [FilterMode.output, FilterMode.transform]
   cases decodeInput codec path data <;> rfl
 
+#guard parseCommand .lzop .encode ["f"] = .ok ⟨.encode, true, [("f", some "f.lzo")]⟩
+#guard parseCommand .lzop .decode ["f.lzo"] = .ok ⟨.decode, true, [("f.lzo", some "f")]⟩
 #guard parseCommand .gzip .encode [] = .ok ⟨.encode, false, [("-", none)]⟩
 #guard parseCommand .gzip .encode ["a"] = .ok ⟨.encode, false, [("a", some "a.gz")]⟩
 #guard parseCommand .bzip2 .encode ["-k", "a", "-"] =
@@ -116,7 +119,7 @@ theorem FilterMode.test_output (codec : Compression) (path : String) (data : Byt
 
 /-- Read and emit one operand at a time, after validating the entire command. -/
 def command (codec : Compression) (action : Action) : Applet :=
-    TextApplet.run (if codec == .gzip || codec == .bzip2 then "[OPTIONS] [-ck] [FILE...]"
+    TextApplet.run (if codec == .gzip || codec == .bzip2 || codec == .lzop then "[OPTIONS] [-ck] [FILE...]"
                     else "[OPTIONS] [-c FILE...]") fun args => do
   let plan ← IO.ofExcept (parseCommand codec action args)
   for (path, target) in plan.operands do
