@@ -1,7 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.ByteUnits
 import Lutils.Shared.Cli
 import Lutils.Shared.FileType
 import Lutils.Shared.Glob
+import Lutils.Shared.RoundUp
 import Lutils.Shared.TextApplet
 
 namespace Lutils
@@ -107,10 +109,13 @@ private def skipPadding (input : IO.FS.Stream) (offset count : Nat) : IO Nat := 
   discard <| cpioRead input (pad count)
   return advance offset count
 
-private def reportBlockSize : Nat := 512
-
+/-- The summary counts even a partial final block, independently of newc alignment. -/
 private def reportedBlocks (bytes : Nat) : Nat :=
-  (bytes + reportBlockSize - 1) / reportBlockSize
+  ceilDiv bytes ByteUnits.blockBytes
+
+private theorem reportedBlocks_bounds (bytes : Nat) :
+    bytes ≤ reportedBlocks bytes * 512 ∧ reportedBlocks bytes * 512 < bytes + 512 :=
+  ceilDiv_bounds bytes (d := ByteUnits.blockBytes) (by decide)
 
 #guard (options ["-i"]).toOption.isNone
 #guard (options ["-it", "-Farchive", "--quiet", "--", "-name"]).toOption.any fun opts =>
@@ -123,6 +128,7 @@ private def sampleHeader (nameSize check : String) : ByteArray :=
 
 #guard headerSize == 110
 #guard advance 0 113 == 116 && advance 0 116 == 116
+#guard reportedBlocks 0 == 0 && reportedBlocks 1 == 1
 #guard reportedBlocks 512 == 1 && reportedBlocks 513 == 2
 #guard (parseHeader (sampleHeader "00000002" "00000000")).toOption.any fun h =>
   h.mode == 0o100644 && h.size == 175 && h.nameSize == 2

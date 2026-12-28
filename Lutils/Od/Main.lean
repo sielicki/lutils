@@ -3,6 +3,7 @@
 import Lutils.Shared.Cli
 import Lutils.Shared.Dump
 import Lutils.Shared.HeadTail
+import Lutils.Shared.RoundUp
 
 namespace Lutils
 namespace Od
@@ -36,6 +37,10 @@ private def parseFormat (s : String) : Except String Format := do
     | _ => throw "unsupported dump format"
   return .unsigned radix size
 
+/-- The count parser admits letters only in hex, where A through F follow 9. -/
+private def countDigit (c : Char) : Nat :=
+  if c.isDigit then c.toNat - '0'.toNat else 10 + (c.toLower.toNat - 'a'.toNat)
+
 /-- Byte counts use C integer prefixes and the same scale suffixes as head. -/
 private def count? (raw : String) : Option Nat := do
   let s := if raw.startsWith "+" then (raw.drop 1).copy else raw
@@ -47,13 +52,13 @@ private def count? (raw : String) : Option Nat := do
   let scale ← sizeSuffixMultiplier (String.ofList suffix)
   let mut n := if digits.isEmpty then 1 else 0
   for c in digits do
-    let d := if c.isDigit then c.toNat - 48 else c.toLower.toNat - 87
+    let d := countDigit c
     guard (d < base)
     n := n * base + d
   return n * scale
 
 private def defaultFormat : Format := .unsigned .octal shortBytes
-private def defaultWidth : Nat := 16
+private def defaultWidth : Nat := Dump.bytesPerRow
 private def bareWidth : Nat := 32
 private def hexAddressWidth : Nat := 6
 
@@ -121,13 +126,29 @@ private def character (b : UInt8) : String :=
   | _ => if 32 ≤ b && b < 127 then String.singleton (Char.ofNat b.toNat)
          else Dump.digits .octal octalByteDigits b.toNat
 
+/-- The accumulator consumes the most significant byte first. A little-endian
+unit therefore visits its byte positions in reverse order. -/
+private def bytePosition (big : Bool) (size j : Nat) : Nat :=
+  if big then j else size - 1 - j
+
+private theorem bytePosition_involution (big : Bool) (size j : Nat) (h : j < size) :
+    bytePosition big size (bytePosition big size j) = j := by
+  cases big
+  · change size - 1 - (size - 1 - j) = j
+    omega
+  · rfl
+
 /-- Zero-fill a short final unit before interpreting the byte order. -/
 private def unsigned (row : ByteArray) (start size : Nat) (big : Bool) : Nat := Id.run do
   let mut n := 0
   for j in [:size] do
-    let i := start + (if big then j else size - 1 - j)
+    let i := start + bytePosition big size j
     n := n * UInt8.size + (row.data.getD i 0).toNat
   return n
+
+/-- A fixed field must fit the largest value of this many unsigned bytes. -/
+private def unsignedWidth (radix : Dump.Radix) (size : Nat) : Nat :=
+  (Dump.digits radix 0 (UInt8.size ^ size - 1)).length
 
 private def render (opts : Options) (pos : Nat) (row : ByteArray) : String := Id.run do
   let mut text := Dump.offset opts.address pos
@@ -135,8 +156,8 @@ private def render (opts : Options) (pos : Nat) (row : ByteArray) : String := Id
   | .chars =>
     for b in row do text := text ++ padLeft (octalByteDigits + 1) ' ' (character b)
   | .unsigned radix size =>
-    let width := (Dump.digits radix 0 (UInt8.size ^ size - 1)).length
-    for i in [:(row.size + size - 1) / size] do
+    let width := unsignedWidth radix size
+    for i in [:ceilDiv row.size size] do
       let n := unsigned row (i * size) size opts.bigEndian
       let cell := match radix with
         | .decimal => padLeft width ' ' (toString n)
@@ -198,9 +219,13 @@ def finish (opts : Options) (state : State) : Except String String := do
   return tail ++ Dump.offset opts.address state.pos ++ "\n"
 
 #guard count? "0x1b" == some 27
+#guard count? "0XAF" == some 175
+#guard unsignedWidth .decimal 2 == 5 && unsignedWidth .hex 8 == 16
+#guard render { address := .none, format := .unsigned .hex 2 } 0 ⟨#[1, 2, 3]⟩ == " 0201 0003\n"
 #guard count? "010" == some 8
 #guard count? "2KiB" == some 2048
 #guard (count? "08").isNone
+#guard (parse []).toOption.map (·.width) == some 16
 #guard (parse ["-w", "--", "-j"]).toOption.any (fun o => o.width == 32 && o.files == ["-j"])
 #guard (parse ["--endian=native"]).toOption.isNone
 #guard match parse ["--endian=big", "-tu2", "-Ad", "-w2", "-j1", "-N3"] with
