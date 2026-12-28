@@ -6,6 +6,12 @@ namespace Lutils.Split
 
 open TextApplet
 
+private def defaultLinesPerFile : Nat := 1000
+private def defaultSuffixWidth : Nat := 2
+
+-- Bound the ASCII suffix to one filename component before computing its capacity.
+private def maxSuffixWidth : Nat := 255
+
 inductive Mode where
   | lines | bytes | lineBytes | chunks | lineChunks | roundRobin
   deriving BEq
@@ -23,13 +29,16 @@ private def Alphabet.base : Alphabet → Nat
 
 private def Alphabet.digit (alphabet : Alphabet) (n : Nat) : Char :=
   match alphabet with
-  | .letters => Char.ofNat (97 + n)
-  | _ => Char.ofNat ((if n < 10 then 48 else 87) + n)
+  | .letters => Char.ofNat ('a'.toNat + n)
+  | _ =>
+    let decimalDigits := Alphabet.base .decimal
+    if n < decimalDigits then Char.ofNat ('0'.toNat + n)
+    else Char.ofNat ('a'.toNat + (n - decimalDigits))
 
 structure Names where
   stem : String := "x"
   alphabet : Alphabet := .letters
-  width : Nat := 2
+  width : Nat := defaultSuffixWidth
   autoGrow : Bool := true
   start : Nat := 0
   extra : String := ""
@@ -42,12 +51,14 @@ def Names.path (names : Names) (index : Nat) : Except String String := do
   let mut width := names.width
   let mut n := names.start + index
   if names.autoGrow then
-    let mut group := (base - 1) * base
+    -- Reserve the last leading digit for the next group, so yz is followed by zaaa.
+    let reservedDigit := base - 1
+    let mut groupSize := reservedDigit * base ^ (defaultSuffixWidth - 1)
     for _ in [:index] do
-      if n < group then break
-      stem := stem.push (names.alphabet.digit (base - 1))
-      n := n - group
-      group := group * base
+      if n < groupSize then break
+      stem := stem.push (names.alphabet.digit reservedDigit)
+      n := n - groupSize
+      groupSize := groupSize * base
       width := width + 1
   let mut suffix := []
   for _ in [:width] do
@@ -122,27 +133,29 @@ def parse (args : List String) : Except String Options := do
     | _ =>
       if size.isSome then throw "conflicting split modes"
       size := some (← sizeMode key raw)
-  let (mode, count) := size.getD (.lines, 1000)
+  let (mode, count) := size.getD (.lines, defaultLinesPerFile)
   if count == 0 then throw "split size must be positive"
   let start := fromValue.getD 0
   let autoGrow := width == 0 && fromValue.isNone && !mode.numbered
   if mode.numbered then
     let last := count - 1 + (if start < count then start else 0)
     let needed := (Nat.toDigits alphabet.base last).length
-    if width == 0 then width := max 2 needed
+    if width == 0 then width := max defaultSuffixWidth needed
     if width < needed then throw "suffix length too short for chunk count"
-  if width == 0 then width := 2
-  if width > 255 || start >= alphabet.base ^ width then throw "invalid suffix length"
+  if width == 0 then width := defaultSuffixWidth
+  if width > maxSuffixWidth || start >= alphabet.base ^ width then throw "invalid suffix length"
   let stem := (opts.operands.drop 1).headD "x"
   let names : Names := { stem, alphabet, width, autoGrow, start, extra }
   let input := opts.operands.headD "-"
   let elide := opts.has "-e" || opts.has "--elide-empty-files"
-  return { mode, count, names, input, separator := separator.getD 10, elide }
+  return { mode, count, names, input, separator := separator.getD '\n'.toNat.toUInt8, elide }
 
 #guard (Names.path {} 649).toOption == some "xyz"
 #guard (Names.path {} 650).toOption == some "xzaaa"
 #guard (Names.path { alphabet := .decimal } 90).toOption == some "x9000"
 #guard (Names.path { width := 1, autoGrow := false } 26).toOption.isNone
+#guard (parse ["-a255"]).toOption.isSome
+#guard (parse ["-a256"]).toOption.isNone
 #guard ((parse ["-l2", "--numeric-suffixes=7", "--additional-suffix=.txt"]).toOption.bind
   (fun opts => (opts.names.path 1).toOption)) == some "x08.txt"
 #guard (parse ["--additional-suffix=../bad"]).toOption.isNone
