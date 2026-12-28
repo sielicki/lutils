@@ -39,7 +39,8 @@ def weekdayOfEpochDay (day : Int) : Weekday :=
 theorem weekdayOfEpochDay_periodic (day : Int) :
     weekdayOfEpochDay (day + 7) = weekdayOfEpochDay day := by
   unfold weekdayOfEpochDay daysPerWeek
-  rw [show (day + 7) % 7 = day % 7 by omega]
+  apply congrArg (advanceWeekday .thursday)
+  omega
 
 def weekNames (first : Weekday) : List String :=
   (List.range daysPerWeek).map fun i => weekdayName (advanceWeekday first i)
