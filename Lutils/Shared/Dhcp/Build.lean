@@ -6,7 +6,8 @@ namespace Lutils.Dhcp
 /-- Build a known option from its logical payload, allowing long values.
 The constant code checks are discharged at each call site. -/
 def emit (code : UInt8) (v : Option Bytes)
-    (hp : code ≠ 0 := by decide) (he : code ≠ 255 := by decide) : List Fragment :=
+    (hp : code ≠ OptionCode.pad := by decide)
+    (he : code ≠ OptionCode.endMarker := by decide) : List Fragment :=
   match v with
   | none => []
   | some bs => fragment code hp he bs
@@ -18,30 +19,40 @@ theorem emit_lookup (c : UInt8) (bs : Option Bytes) (hp : c ≠ 0) (he : c ≠ 2
   | some v => exact lookup_fragment c hp he v
 
 def Parameters.fragments (p : Parameters) : List Fragment :=
-  emit 53 (some [p.kind.code]) ++
-  emit 1 (p.subnet.map Codec.ip.put) ++
-  emit 3 (p.routers.map (·.flatMap Codec.ip.put)) ++
-  emit 6 (p.dns.map (·.flatMap Codec.ip.put)) ++
-  emit 12 p.host ++ emit 15 p.domain ++
-  emit 28 (p.broadcast.map Codec.ip.put) ++
-  emit 42 (p.ntp.map (·.flatMap Codec.ip.put)) ++
-  emit 50 (p.requested.map Codec.ip.put) ++
-  emit 51 (p.duration.map Codec.word32.put) ++
-  emit 54 (p.server.map Codec.ip.put) ++
-  emit 55 p.requestList ++ emit 56 p.message ++
-  emit 57 (p.maximum.map Codec.word16.put) ++
-  emit 58 (p.t1.map Codec.word32.put) ++ emit 59 (p.t2.map Codec.word32.put) ++
-  emit 60 p.vendorClass ++ emit 61 p.clientId ++ emit 66 p.tftp ++ emit 67 p.bootfile
+  emit OptionCode.messageType (some [p.kind.code]) ++
+  emit OptionCode.subnetMask (p.subnet.map Codec.ip.put) ++
+  emit OptionCode.router (p.routers.map (·.flatMap Codec.ip.put)) ++
+  emit OptionCode.dnsServers (p.dns.map (·.flatMap Codec.ip.put)) ++
+  emit OptionCode.hostName p.host ++
+  emit OptionCode.domainName p.domain ++
+  emit OptionCode.broadcastAddress (p.broadcast.map Codec.ip.put) ++
+  emit OptionCode.ntpServers (p.ntp.map (·.flatMap Codec.ip.put)) ++
+  emit OptionCode.requestedAddress (p.requested.map Codec.ip.put) ++
+  emit OptionCode.leaseTime (p.duration.map Codec.word32.put) ++
+  emit OptionCode.serverId (p.server.map Codec.ip.put) ++
+  emit OptionCode.requestList p.requestList ++
+  emit OptionCode.message p.message ++
+  emit OptionCode.maximumSize (p.maximum.map Codec.word16.put) ++
+  emit OptionCode.renewalTime (p.t1.map Codec.word32.put) ++
+  emit OptionCode.rebindingTime (p.t2.map Codec.word32.put) ++
+  emit OptionCode.vendorClass p.vendorClass ++
+  emit OptionCode.clientId p.clientId ++
+  emit OptionCode.tftpServerName p.tftp ++
+  emit OptionCode.bootfileName p.bootfile
+
+private def minimumBootpBytes : Nat := 300
+private def minimumFieldBytes : Nat := minimumBootpBytes - Packet.leading.width
 
 /-- Fill to the traditional 300-byte BOOTP minimum when sending.
 Never truncate options or require that minimum when receiving. -/
 def sendingField (xs : List Fragment) : Field :=
   let items := xs.map Item.tlv
-  ⟨items, 59 - (Field.body items).length⟩
+  let used := (Field.body items).length + 1 -- Include the end marker.
+  ⟨items, minimumFieldBytes - used⟩
 
 theorem sending_size (xs : List Fragment) :
     (sendingField xs).encode.length = max 60 ((Field.body (xs.map Item.tlv)).length + 1) := by
-  simp only [Field.size, sendingField]
+  simp only [Field.size, sendingField, show minimumFieldBytes = 60 by rfl]
   omega
 
 theorem sending_preserves (xs : List Fragment) : (sendingField xs).fragments = xs := by
@@ -119,9 +130,9 @@ def Transmission.build (t : Transmission) (c : Client) (secs : UInt16 := 0) : Op
         change n + (hardwareCapacity - n) = hardwareCapacity
         omega⟩
     let h : Header := {
-      op := 1, htype := c.htype, hlen := UInt8.ofNat n, xid := t.xid,
+      op := bootRequest, htype := c.htype, hlen := UInt8.ofNat n, xid := t.xid,
       secs := if final then 0 else secs, ciaddr := t.source, chaddr,
-      flags := if c.broadcast && !final && t.source == .zero then 0x8000 else 0 }
+      flags := if c.broadcast && !final && t.source == .zero then broadcastFlag else 0 }
     Message.build h {
       kind := t.kind, requested := t.requested, server := t.server,
       clientId := c.id, requestList := if final then none else c.requestList }

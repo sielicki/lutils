@@ -1,10 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
+import Lutils.Shared.TimeUnits
+
 namespace Lutils.Dhcp
+open TimeUnits
 
 def infiniteLease : UInt32 := 0xffffffff
-def retryFloorMs : Nat := 60000
-def backoffCapMs : Nat := 64000
-def conflictWaitMs : Nat := 10000
+def retryFloorMs : Nat := secondsPerMinute * millisPerSecond
+
+/-- RFC 2131 §4.4.1 delays rediscovery after DHCPDECLINE by at least ten seconds. -/
+def conflictWaitMs : Nat := 10 * millisPerSecond
 
 /-- All local times are monotonic milliseconds. DHCP supplies seconds.
 Use unbounded arithmetic even for the last finite 32-bit lease time. -/
@@ -29,15 +33,25 @@ inductive Phase where
 
 namespace Schedule
 
+private def toMillis (seconds : UInt32) : Nat := seconds.toNat * millisPerSecond
+
+-- T1 and T2 default to 1/2 and 7/8 of the lease. Scale one second
+-- before multiplying so even an odd duration loses no precision.
+private def renewalMsPerSecond : Nat := millisPerSecond / 2
+private def rebindingMsPerSecond : Nat := 7 * millisPerSecond / 8
+
+private def timerMs (duration : UInt32) (rate : Nat) (hint : Option UInt32) : Nat :=
+  (hint.map toMillis).getD (duration.toNat * rate)
+
 /-- RFC 2131 §4.4.5. Measure from transmission of DHCPREQUEST. The defaults
 are exact even for a one-second lease. Reject inconsistent explicit timers.
 The infinity sentinel has no finite deadlines and ignores timer hints. -/
 def make (sent : Nat) (duration : UInt32) (t1 t2 : Option UInt32) : Option Schedule :=
   if duration = infiniteLease then some .forever
   else
-    let renew := sent + (t1.map (·.toNat * 1000)).getD (duration.toNat * 500)
-    let rebind := sent + (t2.map (·.toNat * 1000)).getD (duration.toNat * 875)
-    let expire := sent + duration.toNat * 1000
+    let renew := sent + timerMs duration renewalMsPerSecond t1
+    let rebind := sent + timerMs duration rebindingMsPerSecond t2
+    let expire := sent + toMillis duration
     if h : sent < renew ∧ renew < rebind ∧ rebind < expire then
       some (.finite ⟨sent, renew, rebind, expire, h.1, h.2.1, h.2.2⟩)
     else none
@@ -65,10 +79,17 @@ theorem defaults (sent : Nat) (n : UInt32) (pos : 0 < n.toNat) (finite : n ≠ i
     ∃ d : Deadlines, make sent n none none = some (.finite d) ∧
       d.renew = sent + n.toNat * 500 ∧ d.rebind = sent + n.toNat * 875 ∧
       d.expire = sent + n.toNat * 1000 := by
-  simp only [make, ite_eq_right finite, Option.map, Option.getD]
-  split
-  · exact ⟨_, rfl, rfl, rfl, rfl⟩
-  · omega
+  let renew := sent + timerMs n renewalMsPerSecond none
+  let rebind := sent + timerMs n rebindingMsPerSecond none
+  let expire := sent + toMillis n
+  have valid : sent < renew ∧ renew < rebind ∧ rebind < expire := by
+    change sent < sent + n.toNat * 500 ∧
+      sent + n.toNat * 500 < sent + n.toNat * 875 ∧
+      sent + n.toNat * 875 < sent + n.toNat * 1000
+    omega
+  refine ⟨⟨sent, renew, rebind, expire, valid.1, valid.2.1, valid.2.2⟩, ?_, rfl, rfl, rfl⟩
+  simp only [make, ite_eq_right finite]
+  rw [dite_eq_left valid]
 
 def phase (now : Nat) : Schedule → Phase
   | .forever => .bound
@@ -120,7 +141,7 @@ def retryAt (now deadline : Nat) : Nat :=
 
 theorem retry_bounds (now deadline : Nat) (early : now < deadline) :
     now < retryAt now deadline ∧ retryAt now deadline ≤ deadline := by
-  unfold retryAt retryFloorMs
+  unfold retryAt retryFloorMs secondsPerMinute millisPerSecond
   omega
 
 theorem retry_last_minute (now deadline : Nat) (short : deadline ≤ now + retryFloorMs) :
@@ -128,15 +149,27 @@ theorem retry_last_minute (now deadline : Nat) (short : deadline ≤ now + retry
   unfold retryAt
   omega
 
+private def initialBackoffMs : Nat := 4 * millisPerSecond
+private def maxDoublings : Nat := 4
+def backoffCapMs : Nat := 64 * millisPerSecond
+
+/-- The base interval reaches the cap after four doublings. Bound the
+exponent before computing the power, even for a huge attempt number. -/
+private def baseDelayMs (attempt : Nat) : Nat :=
+  initialBackoffMs * 2 ^ min attempt maxDoublings
+
+-- Both endpoints of the ±1 second jitter window are possible.
+abbrev JitterSample := Fin (2 * millisPerSecond + 1)
+
 /-- RFC 2131 §4.1 acquisition backoff. A caller supplies a fresh uniform
-sample in 0..2000 to apply ±1 second of jitter before the 64-second cap. -/
-def backoff (attempt : Nat) (sample : Fin 2001) : Nat :=
-  min backoffCapMs (4000 * 2 ^ min attempt 4 - 1000 + sample.val)
+sample in 0..2000. Apply the jitter before the 64-second cap. -/
+def backoff (attempt : Nat) (sample : JitterSample) : Nat :=
+  min backoffCapMs (baseDelayMs attempt - millisPerSecond + sample.val)
 
 theorem backoff_bounds (attempt : Nat) (sample : Fin 2001) :
     3000 ≤ backoff attempt sample ∧ backoff attempt sample ≤ backoffCapMs := by
-  have h : 0 < 2 ^ min attempt 4 := Nat.pow_pos (by decide)
-  unfold backoff backoffCapMs
+  have h : 0 < 2 ^ min attempt maxDoublings := Nat.pow_pos (by decide)
+  unfold backoff baseDelayMs initialBackoffMs backoffCapMs millisPerSecond
   omega
 
 #guard Schedule.make 10 0 none none = none
@@ -147,11 +180,15 @@ theorem backoff_bounds (attempt : Nat) (sample : Fin 2001) :
 #guard (Schedule.make 4000 1 none none).any fun s =>
   [4499, 4500, 4874, 4875, 4999, 5000].map (Schedule.phase · s) ==
     [.bound, .renewing, .renewing, .rebinding, .rebinding, .expired]
+#guard (Schedule.make 10 8 (some 3) (some 6)).any fun s =>
+  [3009, 3010, 6009, 6010, 8010].map (Schedule.phase · s) ==
+    [.bound, .renewing, .renewing, .rebinding, .expired]
 #guard (Schedule.make 4294967296 0xfffffffe none none).any fun s =>
   Schedule.phase (4294967296 + 4294967294 * 1000 - 1) s == .rebinding
 #guard retryAt 50 200050 == 100050
 #guard retryAt 50 90050 == 60050
 #guard retryAt 50 1050 == 1050
 #guard backoff 0 0 == 3000 && backoff 0 2000 == 5000 && backoff 5000 1000 == 64000
+#guard backoff 3 1000 == 32000 && backoff 4 0 == 63000 && backoff 4 2000 == 64000
 
 end Lutils.Dhcp
