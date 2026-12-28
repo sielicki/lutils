@@ -39,10 +39,7 @@ def runLsblk : Applet := linuxApplet "lsblk [-b] [-n|--noheadings] [DEVICE...]" 
     let result ← (System.FilePath.mk arg).metadata.toBaseIO
     let reason := match result with
       | .ok _ => "not a block device"
-      | .error (.inappropriateType _ 20 _) => "Not a directory"
-      | .error (.invalidArgument _ 36 _) => "File name too long"
-      | .error (.invalidArgument _ 40 _) => "Too many levels of symbolic links"
-      | .error e => describeError e
+      | .error e => describeLookupError e
     reportError "lsblk" s!"{arg}: {reason}"
   -- util-linux distinguishes a partial match (64) from no matches (32).
   return if missing.isEmpty then exitOk else if printed then 64 else 32

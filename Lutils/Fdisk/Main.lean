@@ -18,8 +18,8 @@ private def readFirstSector (path : String) : IO (Option ByteArray) := do
     return some sector
   catch e =>
     let reason := match e with
-      | .inappropriateType _ 20 _ => "Not a directory"
-      | .inappropriateType _ 21 _ => "Is a directory"
+      | .inappropriateType _ Errno.enotdir _ => "Not a directory"
+      | .inappropriateType _ Errno.eisdir _ => "Is a directory"
       | _ => describeError e
     reportError "fdisk" s!"cannot open {path}: {reason}"
     return none

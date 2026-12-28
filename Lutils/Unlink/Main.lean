@@ -20,8 +20,8 @@ def runUnlink : Applet :=
       return exitOk
     catch e =>
       let reason := match e with
-        | .inappropriateType _ 21 _ => "Is a directory"
-        | .inappropriateType _ 20 _ => "Not a directory"
+        | .inappropriateType _ Errno.eisdir _ => "Is a directory"
+        | .inappropriateType _ Errno.enotdir _ => "Not a directory"
         | _ => describeError e
       reportError prog s!"cannot unlink '{file}': {reason}"
       return exitFail

@@ -132,12 +132,6 @@ def diagnosticName (path : String) (unicode : Bool) : String :=
       path.toList.any special then shellQuotePath path unicode
   else path
 
-def reason : IO.Error → String
-  | .inappropriateType _ 20 _ => "Not a directory"
-  | .invalidArgument _ 36 _ => "File name too long"
-  | .invalidArgument _ 40 _ => "Too many levels of symbolic links"
-  | e => describeError e
-
 def run (prog : String) (opts : Options) (paths : List String) : IO UInt32 := do
   let term := terminator opts paths
   if opts.noNewline && term.isSome then
@@ -150,7 +144,7 @@ def run (prog : String) (opts : Options) (paths : List String) : IO UInt32 := do
       status := exitFail
       if opts.verbose then
         let name := diagnosticName path unicode
-        reportError prog s!"{name}: {reason e}"
+        reportError prog s!"{name}: {describeLookupError e}"
     | .ok bytes =>
       try writeStdout (record term bytes)
       catch e =>
