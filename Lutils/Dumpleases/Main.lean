@@ -19,13 +19,7 @@ private def leaseTime (expires now : Nat) (absolute decimal : Bool) : String := 
   if !absolute then
     let days := left / secondsPerDay
     return (if days == 0 then "" else s!"{days} days ") ++ leaseClock left
-  let days := expires / secondsPerDay
-  let date := Std.Time.PlainDate.ofEpochDay (.ofInt (Int.ofNat days))
-  let weekdays := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-  let weekday := (weekdays[(days + 4) % 7]?).getD ""
-  let month := ((Calendar.monthName date.month.val.toNat).take 3).copy
-  let day := padLeft 2 ' ' (toString date.day.val)
-  return s!"{weekday} {month} {day} {leaseClock expires} {date.year.toInt}"
+  return Calendar.asctimeUTC (Int.ofNat expires)
 
 #guard leaseTime 86401 2 false false == "23:59:59"
 #guard leaseTime 86401 1 false false == "1 days 00:00:00"

@@ -108,6 +108,7 @@ open scoped Lutils
 #guard_proofs Lutils.LineEndings.convert_append, Lutils.LineEndings.convert_twice
 #guard_proofs Lutils.TabColumnState.advance_ascii, Lutils.TabColumnState.advance_le, Lutils.unexpandFinish_noPending
 #guard_proofs Lutils.grepClass_span, Lutils.GrepAtom.literal_accepts_self
+#guard_proofs Lutils.Calendar.weekdayOfEpochDay_periodic, Lutils.Calendar.clock_exact, Lutils.Calendar.clock_eq_iff
 #guard_proofs Lutils.Time.secondParts_exact, Lutils.Time.clockParts_exact
 #guard_proofs Lutils.Linux.elapsedParts_exact, Lutils.formatNanos_length
 #guard_proofs Lutils.Install.permissions_override

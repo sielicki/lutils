@@ -8,7 +8,7 @@ namespace Lutils
 namespace Cal
 open Lutils.TimeUnits
 
-private abbrev daysPerWeek := 7
+open Calendar (daysPerWeek)
 private abbrev monthsPerYear := 12
 private abbrev leapInterval := 4
 private abbrev centuryYears := 100
@@ -217,8 +217,7 @@ private def monthLines (layout : Layout) (index : Nat) : List String :=
   let (year, month) := yearMonth index
   let title := Calendar.monthName month ++
     if layout.yearly then "" else " " ++ padLeft yearDigits '0' (toString year)
-  let days := if layout.mondayFirst then ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    else ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  let days := Calendar.weekNames (if layout.mondayFirst then .monday else .sunday)
   let digits := layout.digits
   let header := layout.weekPrefix ++ " ".intercalate (days.map fun d => (d.take digits).copy)
   let g := grid layout.mondayFirst month year

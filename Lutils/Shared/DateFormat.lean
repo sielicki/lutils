@@ -11,23 +11,6 @@ private abbrev nanosDigits : Nat := 9
 /-- Limit the padding a single %N directive can request. -/
 private def maxNanosWidth : Nat := 1024
 
-private abbrev daysPerWeek : Nat := 7
-
-/-- Unix day zero was Thursday, with Sunday numbered zero. Take the
-remainder before converting to Nat so weekdays wrap before the epoch. -/
-private def weekdayIndex (day : Int) : Fin daysPerWeek :=
-  let epochThursday : Int := 4
-  ⟨((day + epochThursday) % daysPerWeek).toNat, by unfold daysPerWeek; omega⟩
-
-private theorem weekdayIndex_periodic (day : Int) :
-    weekdayIndex (day + 7) = weekdayIndex day := by
-  apply Fin.ext
-  dsimp only [weekdayIndex, daysPerWeek]
-  omega
-
-private def weekdayName (day : Int) : String :=
-  ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].get (weekdayIndex day)
-
 private def formatNanos (nanos : String) (width : Nat) : String :=
   (nanos.take width).copy ++ String.ofList (List.replicate (width - nanosDigits) '0')
 
@@ -76,7 +59,7 @@ def formatDate (seconds : Int) (nanos format : String) : Except String String :=
       | 'T' => pure clock.render
       | 'Z' => pure "UTC"
       | 'z' => pure "+0000"
-      | 'a' => pure (weekdayName day)
+      | 'a' => pure (Calendar.weekdayName (Calendar.weekdayOfEpochDay day))
       | 'b' => pure ((Calendar.monthName date.month.val.toNat).take 3).copy
       | 'e' => pure (padLeft 2 ' ' (toString date.day.val))
       | _ => throw s!"unsupported format: %{c}"

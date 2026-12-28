@@ -2,10 +2,8 @@
 import Lutils.Shared.Calendar
 import Lutils.Shared.Cli
 import Lutils.Shared.Linux
-import Lutils.Shared.TimeUnits
 
 namespace Lutils.Hwclock
-open Lutils.TimeUnits
 
 private def rtcIndex (path : String) : Except String Nat := do
   let device := "/dev/rtc"
@@ -42,21 +40,10 @@ theorem checkedTime_preserves (seconds : Nat) (t : Fin rtcLimit)
     rfl
   · contradiction
 
-private def timestamp (t : Fin rtcLimit) : String :=
-  let days := t.val / secondsPerDay
-  let date := Std.Time.PlainDate.ofEpochDay (.ofInt (Int.ofNat days))
-  let weekdays := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-  let epochThursday := 4
-  let weekday := (weekdays[(days + epochThursday) % weekdays.length]?).getD ""
-  let month := ((Calendar.monthName date.month.val.toNat).take 3).copy
-  let day := padLeft 2 ' ' (toString date.day.val)
-  let clock := (Calendar.clock (Int.ofNat t.val)).render
-  s!"{weekday} {month} {day} {clock} {date.year.toInt}"
-
 def report (input : String) : Except String String := do
   let seconds ← Linux.parseNumber input.trimAscii.copy
   let t ← checkedTime seconds
-  return s!"{timestamp t}  0.000000 seconds"
+  return s!"{Calendar.asctimeUTC (Int.ofNat t.val)}  0.000000 seconds"
 
 #guard (rtcIndex "/dev/rtc").toOption == some 0
 #guard (rtcIndex "/dev/rtc10").toOption == some 10
