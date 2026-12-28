@@ -33,8 +33,10 @@ open scoped Lutils
 #guard_proofs Lutils.Install.comparable_regular
 #guard_proofs Lutils.Compression.copyMatch_size, Lutils.Compression.copyMatch_prefix
 #guard_proofs Lutils.Compression.copyMatch_repeats
-#guard_proofs Lutils.Compression.Lzo.match_bounds, Lutils.Compression.Lzo.decoded_size
-#guard_proofs Lutils.Compression.Lzo.extension_exact
+#guard_proofs Lutils.Compression.Lzo.short_context, Lutils.Compression.Lzo.copy_valid
+#guard_proofs Lutils.Compression.Lzo.instruction_size, Lutils.Compression.Lzo.step_bounded
+#guard_proofs Lutils.Compression.Lzo.decoded_size, Lutils.Compression.Lzo.extension_exact
+#guard_proofs Lutils.Compression.Lzo.offset_roundtrip
 #guard_proofs Lutils.Compression.Lzop.validBlock_bounds
 #guard_proofs Lutils.Join.selectField_at, Lutils.Join.splitRun_exact
 #guard_proofs Lutils.Mkfifo.permissions_ok
