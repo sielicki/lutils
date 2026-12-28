@@ -63,8 +63,7 @@ def maskHash (n : Nat) : Nat :=
 
 /-- The offsets for dot, dot-dot and end of directory are never hashes. -/
 theorem maskHash_range (n : Nat) : 3 ≤ maskHash n ∧ maskHash n < slotLimit := by
-  simp only [maskHash, slotLimit]
-  split <;> omega
+  by_cases small : n % slotLimit < 3 <;> simp [maskHash, small] <;> unfold slotLimit at * <;> omega
 
 /-- R5 consumes signed bytes. For a negative byte, subtracting 256 from the
 unsigned value changes the shifted terms by 4096 and 16 respectively. -/

@@ -75,9 +75,9 @@ theorem read_write (w : Width) (n : Nat) (fits : n < 256 ^ w.bytes) :
   have size : b.size = w.bytes := by
     change (digits w.bytes n).toArray.size = _
     simp [digits_size]
-  refine ⟨b, if_pos fits, size, ?_⟩
+  refine ⟨b, ite_eq_left fits, size, ?_⟩
   have entire : slice b 0 w.bytes = .ok b := by
-    rw [← size, slice, Nat.zero_add, if_pos (Nat.le_refl _), ByteArray.extract_zero_size]
+    rw [← size, slice, Nat.zero_add, ite_eq_left (Nat.le_refl _), ByteArray.extract_zero_size]
   rw [readLE, entire]
   change (.ok (value (digits w.bytes n)) : Result Nat) = .ok n
   rw [value_digits _ _ fits]
